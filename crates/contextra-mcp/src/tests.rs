@@ -1371,6 +1371,27 @@ async fn contextra_erase_abgelehnt_ohne_allow_erase_oder_confirm() {
     }
 }
 
+/// `B-105`: Kryptolöschung gibt es noch nicht; die Anfrage darf nie als Erfolg erscheinen.
+#[tokio::test]
+async fn contextra_erase_lehnt_crypto_erased_ab() {
+    let (base, _tmp) = create_mock_server_with_write(true).await;
+    let server =
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true);
+    let resp = server
+        .handle(make_request(
+            "contextra_erase",
+            json!({
+                "scope": "document", "id": "doc1", "reason": "user_request",
+                "await": "crypto_erased", "confirm": true
+            }),
+        ))
+        .await;
+    assert!(resp.result.is_none(), "{:?}", resp.result);
+    let err = resp.error.expect("Ablehnung");
+    assert!(err.message.contains("mcp.erase_crypto"), "{}", err.message);
+}
+
 /// L-06, L-07, L-10: Ein gemischter Stapel meldet nie `purged`, Ausnahmen aus dem Siegel und
 /// Ableitungen stehen in der Antwort.
 #[tokio::test]
@@ -1417,6 +1438,62 @@ async fn contextra_erase_meldet_teilerfolg_und_ausnahmen_ehrlich() {
         ausnahmen.iter().any(|e| e == "OutOfScopeExternalCopies"),
         "{ganz}"
     );
+    // `B-804`: Vorschau und Zustand je Dokument.
+    let vorschau = read(
+        server
+            .handle(make_request(
+                "contextra_erase_dry_run",
+                json!({"scope": "document", "ids": ["e2", "nie"]}),
+            ))
+            .await,
+    );
+    assert_eq!(vorschau["results"][0]["found"], false, "{vorschau}");
+    assert_eq!(vorschau["results"][1]["found"], false, "{vorschau}");
+    for (id, state) in [("e2", "purged"), ("nie", "unknown")] {
+        let status = read(
+            server
+                .handle(make_request("contextra_erase_status", json!({ "id": id })))
+                .await,
+        );
+        assert_eq!(status["state"], state, "{status}");
+        assert_eq!(status["purged"], state == "purged");
+        assert_eq!(
+            status["exceptions"].is_array(),
+            state == "purged",
+            "{status}"
+        );
+    }
     let falsch = server.handle(erase(json!(["e2"]), "egal")).await;
     assert_eq!(falsch.error.expect("derived ungültig").code, -32602);
+}
+
+/// `B-804`: MCP prüft wie die CLI die Platte und meldet bei einem Rest nie `purged`.
+#[tokio::test]
+async fn contextra_erase_meldet_bei_rest_nie_purged() {
+    let (base, tmp) = create_mock_server_with_write(true).await;
+    let server =
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true);
+    let text = "kanarie-mcp-rest-0c4a bleibt absichtlich als Kopie liegen";
+    let resp = server
+        .handle(make_request(
+            "contextra_insert",
+            json!({"id": "r1", "text": text}),
+        ))
+        .await;
+    assert!(resp.error.is_none(), "{:?}", resp.error);
+    std::fs::create_dir_all(tmp.path().join("segment-loss")).expect("segment-loss");
+    std::fs::write(tmp.path().join("segment-loss/rest.bin"), text).expect("Rest schreiben");
+    let resp = server
+        .handle(make_request(
+            "contextra_erase",
+            json!({
+                "scope": "document", "id": "r1", "reason": "user_request",
+                "await": "purged", "confirm": true
+            }),
+        ))
+        .await;
+    let result = resp.result.expect("Antwort");
+    assert_eq!(result["purged"], false, "{result}");
+    assert_eq!(result["state"], "purging", "{result}");
 }

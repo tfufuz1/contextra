@@ -5,20 +5,6 @@ use contextra_types::ProvenanceRecord;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Request payload for `contextra_explain`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ExplainRequest {
-    /// Target document identifier.
-    pub id: String,
-    /// Target collection name (defaults to "default").
-    #[serde(default = "default_collection")]
-    pub collection: String,
-}
-
-fn default_collection() -> String {
-    "default".to_string()
-}
-
 /// Response payload for `contextra_explain`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExplainResponse {

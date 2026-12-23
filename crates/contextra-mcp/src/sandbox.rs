@@ -181,14 +181,14 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_erase_status",
         category: ToolCategory::DatabaseRead,
-        description: "Read the state and guarantees of an erase operation.",
-        input_schema: || json!({"type":"object","properties":{"erasure_id":{"type":"string"}},"required":["erasure_id"]}),
+        description: "Read the erase state of one document: unknown, active, retired, pending or purged. For purged documents it names exceptions and kept derived documents from the receipt (\"unknown\" for older receipts).",
+        input_schema: || json!({"type":"object","properties":{"collection":{"type":"string"},"id":{"type":"string"}},"required":["id"]}),
     },
     ToolDefinition {
         name: "contextra_erase_dry_run",
         category: ToolCategory::DatabaseRead,
-        description: "Preview counts for a proposed erase operation.",
-        input_schema: || json!({"type":"object","properties":{"scope":{"type":"string","enum":["document","collection"]},"collection":{"type":"string"},"id":{"type":"string"}},"required":["scope"]}),
+        description: "Preview what contextra_erase would affect, without changing anything.",
+        input_schema: || json!({"type":"object","properties":{"scope":{"type":"string","enum":["document","collection"]},"collection":{"type":"string"},"id":{"type":"string"},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256},"derived":{"type":"string","enum":["reject","cascade","keep"],"default":"reject"}},"required":["scope"]}),
     },
     ToolDefinition {
         name: "contextra_recall",

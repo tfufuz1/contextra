@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use contextra::{
-    CollectionName, Contextra, ContextraError, ErasureEvidence, ProviderStatus, SourceEraseOptions,
+    CollectionName, Contextra, ContextraError, EraseOptions, ErasureEvidence, ProviderStatus,
+    SourceEraseOptions,
 };
 
 use crate::config;
@@ -98,7 +99,6 @@ pub async fn delete(
 ) -> Result<String, CliError> {
     let collection = collection_name(&args.collection)?;
     let json = args.json;
-    let source_hash = contextra::source_hash(&args.source);
     let db = open_db(data_dir, None, _env).await?;
     let options = SourceEraseOptions {
         derived: args.derived,
@@ -109,7 +109,7 @@ pub async fn delete(
 
     if let Some(report_path) = &args.report {
         let timestamp = contextra::unix_timestamp_s();
-        let content = output::format_delete_report(&source_hash, &report, timestamp)?;
+        let content = output::format_delete_report(&report, timestamp)?;
         std::fs::write(report_path, content).map_err(|e| {
             CliError::internal(
                 format!("Bericht nicht schreibbar ({}): {e}", report_path.display()),
@@ -134,8 +134,9 @@ pub async fn delete(
 }
 
 /// Führt `contextra erase` aus: mehrere Quellen in einem Löschauftrag (`--stage purged`) oder
-/// nur logisch (`--stage retired`). Liefert Text und Exit-Code: `0`, sonst der Code der ersten
-/// gescheiterten Quelle bzw. `7`, wenn der Plattenscan Reste findet. Ein nicht möglicher
+/// nur logisch (`--stage retired`). Liefert Text und Exit-Code: `7`, wenn der Plattenscan Reste
+/// findet (bei `--resume` auch bei offener Löschung, ausstehender Datei oder Hardlink), sonst der
+/// Code der ersten gescheiterten Quelle, sonst `0`. Ein nicht möglicher
 /// Plattenscan ist kein Löschfehler: Der Nachweis steht in `stage`, der Grund in `disk_check`.
 ///
 /// # Errors
@@ -146,17 +147,47 @@ pub async fn erase(
     args: EraseArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<(String, u8), CliError> {
+    // Vor dem Öffnen: Eine nicht erfüllbare Stufe darf nichts verändern.
+    let soft = match args.stage {
+        EraseStageArg::Retired => true,
+        EraseStageArg::Purged => false,
+        EraseStageArg::CryptoErased => {
+            return Err(CliError::from_contextra(
+                &ContextraError::capability_unsupported(
+                    "cli.erase_crypto",
+                    "Kryptolöschung ist noch nicht umgesetzt",
+                ),
+            ))
+        }
+    };
     if args.resume {
         let db = open_db(data_dir, None, env).await?;
         let result = db.resume_erasures().await;
         let backlog = finish_db(db, result).await?;
-        let out = output::format_backlog(&backlog, args.json)?;
-        return Ok((out, if backlog.is_empty() { 0 } else { EXIT_FINDING }));
+        let hardlinked = contextra::hardlinked_files(data_dir)
+            .map_err(|e| CliError::from_contextra(&e))?
+            .len();
+        let out = output::format_backlog(&backlog, hardlinked, args.json)?;
+        let done = backlog.is_empty() && hardlinked == 0;
+        return Ok((out, if done { 0 } else { EXIT_FINDING }));
     }
     let collection = collection_name(&args.collection)?;
     let db = open_db(data_dir, None, env).await?;
+    if args.dry_run {
+        let options = EraseOptions {
+            reason: args.reason,
+            derived: args.derived,
+            ..EraseOptions::default()
+        };
+        let result = match db.collection(&collection).await {
+            Ok(col) => contextra::erase_preview(&col, &args.sources, &options).await,
+            Err(e) => Err(e),
+        };
+        let previews = finish_db(db, result).await?;
+        return Ok((output::format_preview(&previews, args.json)?, 0));
+    }
     let options = SourceEraseOptions {
-        soft: args.stage == EraseStageArg::Retired,
+        soft,
         reason: args.reason,
         derived: args.derived,
         ..SourceEraseOptions::default()
@@ -181,7 +212,12 @@ pub async fn erase(
         .iter()
         .find_map(|s| s.outcome.as_ref().err())
         .map(|e| exit_code(e.class()));
-    let code = failed.unwrap_or(if residue { EXIT_FINDING } else { 0 });
+    // Ein Rest wiegt schwerer als eine unbekannte oder abgewiesene Quelle.
+    let code = if residue {
+        EXIT_FINDING
+    } else {
+        failed.unwrap_or(0)
+    };
     let out = output::format_erase_batch(&batch, args.json, true, timestamp)?;
     Ok((out, code))
 }

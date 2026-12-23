@@ -13,8 +13,8 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use contextra_engine::{
-    CollectionHandle, DerivedPolicy, EraseOptions, EraseStage, ErasureEvidence, ErasureMarks,
-    ExpectedVersion, Principal, MAX_ERASE_BATCH_DOCS,
+    BatchEraseItem, CollectionHandle, DerivedPolicy, EraseOptions, EraseOutcome, ErasePreview,
+    EraseStage, ErasureEvidence, ErasureMarks, ExpectedVersion, Principal, MAX_ERASE_BATCH_DOCS,
 };
 use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::{
@@ -64,6 +64,8 @@ pub struct SourceEraseOptions {
     pub policy: ErasurePolicy,
     /// Umgang mit abgeleiteten Dokumenten; Standard: Löschung abweisen.
     pub derived: DerivedPolicy,
+    /// Stufe, bis zu der ohne `soft` gewartet wird; der Plattenscan läuft nur bei `Purged`.
+    pub await_level: AwaitLevel,
 }
 
 impl Default for SourceEraseOptions {
@@ -73,6 +75,7 @@ impl Default for SourceEraseOptions {
             reason: ErasureReason::UserRequest,
             policy: ErasurePolicy::default(),
             derived: DerivedPolicy::Reject,
+            await_level: AwaitLevel::Purged,
         }
     }
 }
@@ -86,14 +89,40 @@ impl From<bool> for SourceEraseOptions {
     }
 }
 
+/// Was [`Contextra::erase_batch`](crate::Contextra::erase_batch) löschen soll: Quellen wie beim
+/// Einlesen oder, für Aufrufer mit eigenen Schlüsseln (MCP), Dokumentschlüssel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EraseSelection {
+    /// Pfade beziehungsweise URIs der Quellen.
+    Sources(Vec<String>),
+    /// Dokumentschlüssel.
+    Documents(Vec<DocKey>),
+}
+
+impl From<Vec<String>> for EraseSelection {
+    fn from(sources: Vec<String>) -> Self {
+        Self::Sources(sources)
+    }
+}
+
+impl From<Vec<DocKey>> for EraseSelection {
+    fn from(keys: Vec<DocKey>) -> Self {
+        Self::Documents(keys)
+    }
+}
+
 /// Ergebnis einer Quelle in [`Contextra::erase_batch`](crate::Contextra::erase_batch).
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct SourceErasure {
-    /// Quelle wie übergeben.
+    /// Quelle wie übergeben, bei Auswahl nach Schlüsseln der Schlüssel als Text.
     pub source: String,
     /// Betroffene Abschnitte oder der Grund, warum diese Quelle nicht gelöscht wurde.
     pub outcome: Result<usize, ContextraError>,
+    /// Stufe und Ausnahmen aus dem Löschkern; `None` bei weichem Löschen oder Fehler.
+    pub detail: Option<EraseOutcome>,
+    /// Mitgelöschte Ableitung; nur bei Auswahl nach Schlüsseln als eigener Eintrag.
+    pub derived: bool,
 }
 
 /// Bericht von [`Contextra::erase_batch`](crate::Contextra::erase_batch).
@@ -102,7 +131,8 @@ pub struct SourceErasure {
 pub struct BatchEraseReport {
     /// Gesamtnachweis; `report.stage` ist nur gesetzt, wenn jede Quelle gelöscht wurde.
     pub report: EraseReport,
-    /// Je übergebener Quelle ein Eintrag in Eingabereihenfolge.
+    /// Je übergebener Quelle ein Eintrag in Eingabereihenfolge. Bei Auswahl nach Schlüsseln
+    /// je verschiedenem Schlüssel einer, danach die mitgelöschten Ableitungen.
     pub sources: Vec<SourceErasure>,
 }
 
@@ -112,7 +142,7 @@ pub struct BatchEraseReport {
 #[non_exhaustive]
 pub struct EraseReport {
     /// Niedrigste erreichte Stufe aller Quellen. `Retired`: nur ausgeblendet. `Purged`:
-    /// physisch entfernt. `None`: mindestens eine Quelle ist gescheitert.
+    /// physisch entfernt. Findet der Plattenscan Reste, höchstens `Purging` (`D-222` Nr. 9). `None`: mindestens eine Quelle ist gescheitert.
     pub stage: Option<EraseStage>,
     /// Betroffene Abschnitte, bei `Purged` samt früheren Fassungen.
     pub chunks: usize,
@@ -147,6 +177,11 @@ pub struct VerifyReport {
     /// Dateien des Datenverzeichnisses mit mehr als einem Hardlink (`D-193`; außerhalb Unix
     /// leer): Über den zweiten Namen können gelöschte Bytes erhalten bleiben.
     pub hardlinked_files: Vec<PathBuf>,
+    /// Ausnahmen aus den Löschbelegen; nur bei belegtem `Purged` aussagekräftig. `None` heißt
+    /// dann unbekannt (Beleg älterer Fassung), nicht „keine“.
+    pub exceptions: Option<Vec<ErasureException>>,
+    /// Behaltene Ableitungen laut Beleg; `None` wie bei `exceptions`.
+    pub derived_kept: Option<usize>,
 }
 
 /// Ergebnis von [`scan_bytes`]. Keine Aussage über eine Löschung, nur über Treffer.
@@ -165,11 +200,6 @@ pub struct ByteScanReport {
     pub timestamp: u64,
     /// Geprüfte Dateien mit mehr als einem Hardlink (`D-193`; außerhalb Unix leer).
     pub hardlinked_files: Vec<PathBuf>,
-}
-
-/// Stabiler BLAKE3-Hash einer Quellenkennung (ohne Klartext).
-pub fn source_hash(source: &str) -> String {
-    blake3::hash(source.as_bytes()).to_hex().to_string()
 }
 
 /// Aktueller Unix-Zeitstempel in Sekunden über den `Clock`-Port.
@@ -206,6 +236,22 @@ pub fn scan_bytes(data_dir: &Path, marker: &str) -> Result<ByteScanReport, Conte
     })
 }
 
+/// Dateien unter `data_dir` mit mehr als einem Hardlink, sortiert (außerhalb Unix leer).
+///
+/// # Fehler
+/// I/O-Fehler beim Durchlaufen des Verzeichnisses.
+pub fn hardlinked_files(data_dir: &Path) -> Result<Vec<PathBuf>, ContextraError> {
+    let mut files = Vec::new();
+    for_each_file(data_dir, |path| {
+        if has_multiple_hardlinks(path)? {
+            files.push(path.to_path_buf());
+        }
+        Ok(())
+    })?;
+    files.sort();
+    Ok(files)
+}
+
 /// Rang für „der ungünstigste Befund zählt“, wenn eine Quelle in mehreren Collections liegt.
 fn evidence_rank(evidence: &ErasureEvidence) -> u8 {
     match evidence {
@@ -228,8 +274,13 @@ pub(crate) async fn verify_erased(
         ));
     }
     let mut evidence = ErasureEvidence::Unknown;
+    let mut receipts = Vec::new();
     for col in &collections {
-        let found = col.erasure_evidence(&resolve(col, source).await?).await?;
+        let key = resolve(col, source).await?;
+        let found = col.erasure_evidence(&key).await?;
+        if matches!(found, ErasureEvidence::Purged { .. }) {
+            receipts.extend(col.erasure_receipt(&key).await?);
+        }
         if evidence_rank(&found) > evidence_rank(&evidence) {
             evidence = found;
         }
@@ -241,24 +292,58 @@ pub(crate) async fn verify_erased(
         _ => None,
     };
     let root = data_dir.to_path_buf();
-    let hardlinked_files = crate::ingest::blocking(move || {
-        let mut files = Vec::new();
-        for_each_file(&root, |path| {
-            if has_multiple_hardlinks(path)? {
-                files.push(path.to_path_buf());
-            }
-            Ok(())
-        })?;
-        files.sort();
-        Ok::<_, ContextraError>(files)
-    })
-    .await??;
+    let hardlinked_files = crate::ingest::blocking(move || hardlinked_files(&root)).await??;
     Ok(VerifyReport {
         evidence,
         stage,
         timestamp: unix_timestamp_s(),
         hardlinked_files,
+        // Ein Beleg ohne Angabe macht die Summe unbekannt.
+        exceptions: receipts
+            .iter()
+            .map(|r| r.exceptions.as_ref())
+            .collect::<Option<Vec<_>>>()
+            .filter(|all| !all.is_empty())
+            .map(|all| {
+                let mut union: Vec<ErasureException> = Vec::new();
+                for exception in all.into_iter().flatten() {
+                    if !union.contains(exception) {
+                        union.push(exception.clone());
+                    }
+                }
+                union
+            }),
+        derived_kept: receipts
+            .iter()
+            .map(|r| r.derived_kept)
+            .collect::<Option<Vec<_>>>()
+            .filter(|all| !all.is_empty())
+            .map(|all| all.into_iter().fold(0, usize::saturating_add)),
     })
+}
+
+/// Vorschau auf das Löschen von Quellen: je verschiedener Quelle, was betroffen wäre. Schreibt
+/// nichts und sperrt nichts.
+///
+/// # Fehler
+/// Wie [`CollectionHandle::erase_preview`].
+pub async fn erase_preview(
+    col: &CollectionHandle,
+    sources: &[String],
+    options: &EraseOptions,
+) -> Result<Vec<(String, ErasePreview)>, ContextraError> {
+    let mut keys = Vec::with_capacity(sources.len());
+    let mut names = BTreeMap::new();
+    for source in sources {
+        let key = resolve(col, source).await?;
+        names.entry(key.clone()).or_insert_with(|| source.clone());
+        keys.push(key);
+    }
+    let previews = col.erase_preview(&keys, options).await?;
+    Ok(previews
+        .into_iter()
+        .filter_map(|p| names.remove(&p.doc_key).map(|name| (name, p)))
+        .collect())
 }
 
 /// Alle Collections für den Abgleich der Marken, dazu Ort und Verschlüsselung des Stores.
@@ -274,7 +359,8 @@ pub(crate) async fn delete_source(
     source: &str,
     options: SourceEraseOptions,
 ) -> Result<EraseReport, ContextraError> {
-    let mut batch = erase_batch(col, scan, vec![source.to_string()], options).await?;
+    let selection = EraseSelection::Sources(vec![source.to_string()]);
+    let mut batch = erase_batch(col, scan, selection, options).await?;
     match batch.sources.pop().map(|s| s.outcome) {
         Some(Ok(_)) => Ok(batch.report),
         Some(Err(e)) => Err(e),
@@ -285,84 +371,150 @@ pub(crate) async fn delete_source(
 pub(crate) async fn erase_batch(
     col: &CollectionHandle,
     scan: ScanContext<'_>,
-    sources: Vec<String>,
+    selection: EraseSelection,
     options: SourceEraseOptions,
 ) -> Result<BatchEraseReport, ContextraError> {
-    if sources.len() > MAX_ERASE_BATCH_DOCS {
+    let count = match &selection {
+        EraseSelection::Sources(sources) => sources.len(),
+        EraseSelection::Documents(keys) => keys.len(),
+    };
+    if count > MAX_ERASE_BATCH_DOCS {
         return Err(ContextraError::InvalidInput(
-            format!(
-                "erase_batch: {} Quellen überschreiten {MAX_ERASE_BATCH_DOCS}",
-                sources.len()
-            )
-            .into(),
+            format!("erase_batch: {count} Quellen überschreiten {MAX_ERASE_BATCH_DOCS}").into(),
         ));
     }
-    let mut keys = Vec::with_capacity(sources.len());
-    for source in &sources {
-        keys.push(resolve(col, source).await?);
-    }
+    let (sources, keys) = match selection {
+        EraseSelection::Sources(sources) => {
+            let mut keys = Vec::with_capacity(sources.len());
+            for source in &sources {
+                keys.push(resolve(col, source).await?);
+            }
+            (Some(sources), keys)
+        }
+        EraseSelection::Documents(keys) => (None, keys),
+    };
 
+    let physical = !options.soft && options.await_level == AwaitLevel::Purged;
     let mut report = EraseReport::default();
     let mut stage: Option<EraseStage> = None;
+    let mut all_ok = true;
     let mut by_key: BTreeMap<DocKey, Result<usize, ContextraError>> = BTreeMap::new();
+    let mut details: BTreeMap<DocKey, EraseOutcome> = BTreeMap::new();
+    let mut derived_keys = Vec::new();
     let mut marks = ErasureMarks::default();
     if options.soft {
         hide_batch(col, &keys, options.derived, &mut by_key, &mut report).await?;
         stage = Some(EraseStage::Retired);
     } else {
-        let engine_options = EraseOptions {
-            reason: options.reason,
-            policy: options.policy,
-            derived: options.derived,
-        };
-        let (items, found) = col
-            .erase_batch_with_marks(keys.clone(), AwaitLevel::Purged, &engine_options)
-            .await?;
+        let (items, found) = erase_in_engine(col, keys.clone(), &options).await?;
         marks = found;
         for item in items {
-            if let Ok(outcome) = &item.outcome {
-                stage = Some(stage.map_or(outcome.stage, |s| lower_stage(s, outcome.stage)));
-                report.derived_kept = report.derived_kept.saturating_add(outcome.derived_kept);
-                if !keys.contains(&item.doc_key) {
-                    report.derived_erased = report.derived_erased.saturating_add(1);
-                    report.chunks = report.chunks.saturating_add(outcome.affected_slots);
-                }
-                for exception in &outcome.exceptions {
-                    if !report.exceptions.contains(exception) {
-                        report.exceptions.push(exception.clone());
+            let is_derived = !keys.contains(&item.doc_key);
+            match &item.outcome {
+                Ok(outcome) => {
+                    stage = Some(stage.map_or(outcome.stage, |s| lower_stage(s, outcome.stage)));
+                    report.derived_kept = report.derived_kept.saturating_add(outcome.derived_kept);
+                    if is_derived {
+                        report.derived_erased = report.derived_erased.saturating_add(1);
+                        report.chunks = report.chunks.saturating_add(outcome.affected_slots);
                     }
+                    for exception in &outcome.exceptions {
+                        if !report.exceptions.contains(exception) {
+                            report.exceptions.push(exception.clone());
+                        }
+                    }
+                    details.insert(item.doc_key.clone(), outcome.clone());
                 }
+                // Eine gescheiterte Ableitung hält Inhalt der Quelle: keine Stufe.
+                Err(_) => all_ok &= !is_derived,
+            }
+            if is_derived {
+                derived_keys.push(item.doc_key.clone());
             }
             by_key.insert(item.doc_key, item.outcome.map(|o| o.affected_slots));
         }
     }
 
-    let mut results = Vec::with_capacity(sources.len());
-    let mut erased = BTreeSet::new();
-    let mut all_ok = true;
-    for (source, key) in sources.into_iter().zip(keys) {
-        // Eine mehrfach genannte Quelle meldet beim zweiten Mal `NotFound`; gelöscht ist sie.
-        let outcome = by_key
-            .remove(&key)
-            .unwrap_or_else(|| Err(ContextraError::NotFound(format!("{key:?}").into())));
-        match &outcome {
-            Ok(n) => {
-                report.chunks = report.chunks.saturating_add(*n);
-                erased.insert(key);
+    let mut results = Vec::with_capacity(keys.len());
+    if let Some(sources) = sources {
+        let mut erased = BTreeSet::new();
+        for (source, key) in sources.into_iter().zip(keys) {
+            // Eine mehrfach genannte Quelle meldet beim zweiten Mal `NotFound`; gelöscht ist sie.
+            let outcome = by_key
+                .remove(&key)
+                .unwrap_or_else(|| Err(ContextraError::NotFound(format!("{key:?}").into())));
+            let detail = details.remove(&key);
+            match &outcome {
+                Ok(n) => {
+                    report.chunks = report.chunks.saturating_add(*n);
+                    erased.insert(key);
+                }
+                // Eine gescheiterte Quelle darf nicht hinter dem Erfolg der übrigen verschwinden.
+                Err(_) => all_ok &= erased.contains(&key),
             }
-            // Eine gescheiterte Quelle darf nicht hinter dem Erfolg der übrigen verschwinden.
-            Err(_) => all_ok &= erased.contains(&key),
+            results.push(SourceErasure {
+                source,
+                outcome,
+                detail,
+                derived: false,
+            });
         }
-        results.push(SourceErasure { source, outcome });
+    } else {
+        let requested = keys.into_iter().map(|key| (key, false));
+        for (key, derived) in requested.chain(derived_keys.into_iter().map(|key| (key, true))) {
+            // Doppelt genannte Schlüssel stehen nur einmal im Bericht.
+            let Some(outcome) = by_key.remove(&key) else {
+                continue;
+            };
+            match &outcome {
+                Ok(n) if !derived => report.chunks = report.chunks.saturating_add(*n),
+                Ok(_) => {}
+                Err(_) => all_ok = false,
+            }
+            results.push(SourceErasure {
+                source: String::from_utf8_lossy(key.as_bytes()).into_owned(),
+                outcome,
+                detail: details.remove(&key),
+                derived,
+            });
+        }
     }
     report.stage = stage.filter(|_| all_ok);
-    if !options.soft && results.iter().any(|s| s.outcome.is_ok()) {
+    if physical && results.iter().any(|s| s.outcome.is_ok()) {
         check_disk(&scan, marks, &mut report).await?;
+        if report.occurrences > 0 {
+            for detail in results.iter_mut().filter_map(|s| s.detail.as_mut()) {
+                detail.stage = lower_stage(detail.stage, EraseStage::Purging);
+            }
+        }
     }
     Ok(BatchEraseReport {
         report,
         sources: results,
     })
+}
+
+/// Löschauftrag an den Kern; Marken für den Plattenscan gibt es nur bei `Purged`.
+async fn erase_in_engine(
+    col: &CollectionHandle,
+    keys: Vec<DocKey>,
+    options: &SourceEraseOptions,
+) -> Result<(Vec<BatchEraseItem>, ErasureMarks), ContextraError> {
+    let engine_options = EraseOptions {
+        reason: options.reason,
+        policy: options.policy.clone(),
+        derived: options.derived,
+    };
+    let level = options.await_level;
+    if level == AwaitLevel::Purged {
+        col.erase_batch_with_marks(keys, level, &engine_options)
+            .await
+    } else {
+        let items = col
+            .erase_batch_with_options(keys, level, &engine_options)
+            .await?;
+        Ok((items, ErasureMarks::default()))
+    }
 }
 
 /// Fortschritt einer Stufe; `Restricted` ist keine Löschung.
@@ -371,8 +523,9 @@ fn stage_rank(stage: EraseStage) -> u8 {
         EraseStage::Restricted => 0,
         EraseStage::Retired => 1,
         EraseStage::Gated => 2,
-        EraseStage::Purging => 3,
-        EraseStage::Purged => 4,
+        EraseStage::CryptoErased => 3,
+        EraseStage::Purging => 4,
+        EraseStage::Purged => 5,
     }
 }
 
@@ -396,6 +549,9 @@ async fn hide_batch(
         if by_key.contains_key(key) {
             continue;
         }
+        // Nur sichtbare: Ausblenden soll verhindern, dass der Inhalt der Quelle weiter geliefert
+        // wird, und schon ausgeblendete Ableitungen liefern nichts. Ihre Bytes bleiben wie die
+        // der Quelle liegen; `erase(…, Purged)` bezieht sie ein (`B-723`).
         let mut dependents = col.derived_documents(key, false).await?;
         dependents.retain(|d| !keys.contains(d));
         match derived {
@@ -538,6 +694,10 @@ async fn check_disk(
         }),
         (None, None) => not_possible(NotCheckable::TextTooShort),
     };
+    // Bei gefundenem Rest nie `Purged` melden (`D-222` Nr. 9).
+    if report.occurrences > 0 {
+        report.stage = report.stage.map(|s| lower_stage(s, EraseStage::Purging));
+    }
     Ok(())
 }
 

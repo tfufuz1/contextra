@@ -435,3 +435,29 @@ async fn verify_erased_meldet_hardlink_klone_nach_erase() {
         "Hardlink auf {active_file:?} nicht gemeldet: {verify:?}"
     );
 }
+
+/// `D-222` Nr. 9: Findet der Plattenscan einen Rest, meldet niemand `Purged`.
+#[tokio::test]
+async fn gefundener_rest_ergibt_purging() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let text = format!("Notiz mit {CANARY} im Text, die als Rest liegen bleibt.");
+    let datei = docs.path().join("geheim.txt");
+    std::fs::write(&datei, &text).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    // `segment-loss/` hat eine eigene Fristregel und hält das Siegel nicht auf (`B-571`).
+    std::fs::create_dir_all(data.path().join("segment-loss")).unwrap();
+    std::fs::write(data.path().join("segment-loss/rest.bin"), &text).unwrap();
+
+    let batch = db
+        .erase_batch(&name(), vec![datei.to_str().unwrap().to_string()], false)
+        .await
+        .unwrap();
+    assert!(batch.report.occurrences > 0, "{batch:?}");
+    assert_eq!(batch.report.stage, Some(EraseStage::Purging), "{batch:?}");
+    let detail = batch.sources[0].detail.as_ref().unwrap();
+    assert_eq!(detail.stage, EraseStage::Purging);
+    db.close().await.unwrap();
+}

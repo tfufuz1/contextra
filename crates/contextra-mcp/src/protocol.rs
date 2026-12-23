@@ -38,10 +38,6 @@ impl McpError {
         Self::InvalidRequest(msg.into())
     }
 
-    pub fn method_not_found(msg: impl Into<String>) -> Self {
-        Self::MethodNotFound(msg.into())
-    }
-
     pub fn invalid_params(msg: impl Into<String>) -> Self {
         Self::InvalidParams(msg.into())
     }

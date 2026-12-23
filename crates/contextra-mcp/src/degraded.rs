@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use contextra::{
-    CollectionHandle, DocKey, DocumentWrite, ExpectedVersion, IngestChunk, Principal, ScopeOpts,
+    CollectionHandle, DocKey, DocumentWrite, ExpectedVersion, IngestChunk, KeyVersion, Principal,
+    ScopeOpts,
 };
 use contextra_ports::{BoxFuture, EmbeddingError, EmbeddingProvider};
 use contextra_types::ContextraError;
@@ -268,7 +269,7 @@ impl McpServer {
                 .into_iter()
                 .map(String::into_boxed_str)
                 .collect(),
-            expected_version: ExpectedVersion::Exactly(doc.version),
+            expected_version: ExpectedVersion::Exactly(KeyVersion::try_from(doc.version)?),
             embedding_fingerprint: self.fingerprint_bytes(),
             ingested_at_ms: doc.manifest.ingested_at_ms,
         };

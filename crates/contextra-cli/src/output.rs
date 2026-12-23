@@ -1,8 +1,9 @@
 //! Ausgabeformatierung (JSON und Text) für `ingest`, `search` und `delete`.
 
 use contextra::{
-    BatchEraseReport, ByteScanReport, DiskCheck, EraseReport, EraseStage, ErasureBacklog,
-    ErasureEvidence, ErasureException, IngestReport, NotCheckable, SearchResponse, VerifyReport,
+    BatchEraseReport, ByteScanReport, DiskCheck, ErasePreview, EraseReport, EraseStage,
+    ErasureBacklog, ErasureEvidence, ErasureException, IngestReport, NotCheckable, SearchResponse,
+    VerifyReport,
 };
 use contextra::{DoctorReport, WalSegment};
 use serde::Serialize;
@@ -54,8 +55,7 @@ struct DeleteJson {
 }
 
 #[derive(Serialize)]
-struct DeleteReportJson<'a> {
-    source_hash: &'a str,
+struct DeleteReportJson {
     stage: &'static str,
     chunks: usize,
     files_scanned: usize,
@@ -84,6 +84,7 @@ fn stage_label(stage: EraseStage) -> &'static str {
     match stage {
         EraseStage::Retired => "retired",
         EraseStage::Gated => "gated",
+        EraseStage::CryptoErased => "crypto_erased",
         EraseStage::Purging => "purging",
         EraseStage::Purged => "purged",
         EraseStage::Restricted => "restricted",
@@ -254,8 +255,8 @@ fn notes(report: &EraseReport) -> String {
     out
 }
 
-/// Formatiert den Bericht von `erase` je Quelle. Ohne `plain` erscheinen nur Quellen-Hashes
-/// (für `--report`, ohne Klartext).
+/// Formatiert den Bericht von `erase` je Quelle. Ohne `plain` steht statt der Quelle ihre
+/// Position im Aufruf (für `--report`, ohne Klartext und ohne Hash, `D-222` Nr. 8).
 ///
 /// # Errors
 /// Bei einem Serialisierungsfehler.
@@ -265,25 +266,28 @@ pub fn format_erase_batch(
     plain: bool,
     timestamp: u64,
 ) -> Result<String, CliError> {
-    let name = |source: &str| {
-        if plain {
-            source.to_string()
-        } else {
-            contextra::source_hash(source)
-        }
-    };
     let report = &batch.report;
     if json {
         let sources: Vec<_> = batch
             .sources
             .iter()
-            .map(|s| match &s.outcome {
-                Ok(chunks) => serde_json::json!({
-                    "source": name(&s.source), "ok": true, "chunks": chunks
-                }),
-                Err(e) => serde_json::json!({
-                    "source": name(&s.source), "ok": false, "error": format!("{:?}", e.class())
-                }),
+            .enumerate()
+            .map(|(index, s)| {
+                let mut entry = match &s.outcome {
+                    Ok(chunks) => serde_json::json!({ "ok": true, "chunks": chunks }),
+                    Err(e) => serde_json::json!({
+                        "ok": false, "error": format!("{:?}", e.class())
+                    }),
+                };
+                if let Some(map) = entry.as_object_mut() {
+                    let (key, value) = if plain {
+                        ("source", serde_json::json!(s.source))
+                    } else {
+                        ("position", serde_json::json!(index.saturating_add(1)))
+                    };
+                    map.insert(key.to_string(), value);
+                }
+                entry
             })
             .collect();
         return to_json(&serde_json::json!({
@@ -304,9 +308,19 @@ pub fn format_erase_batch(
     let mut lines: Vec<String> = batch
         .sources
         .iter()
-        .map(|s| match &s.outcome {
-            Ok(chunks) => format!("ok chunks={chunks} {}", name(&s.source)),
-            Err(e) => format!("fehler {} ({e})", name(&s.source)),
+        .enumerate()
+        .map(|(index, s)| {
+            let name = if plain {
+                s.source.clone()
+            } else {
+                format!("#{}", index.saturating_add(1))
+            };
+            match &s.outcome {
+                Ok(chunks) => format!("ok chunks={chunks} {name}"),
+                // Die Meldung kann den Schlüssel nennen: ohne Klartext nur die Klasse.
+                Err(e) if !plain => format!("fehler {name} ({:?})", e.class()),
+                Err(e) => format!("fehler {name} ({e})"),
+            }
         })
         .collect();
     lines.push(format!(
@@ -327,13 +341,8 @@ pub fn format_erase_batch(
 ///
 /// # Errors
 /// Bei einem Serialisierungsfehler.
-pub fn format_delete_report(
-    source_hash: &str,
-    report: &EraseReport,
-    timestamp: u64,
-) -> Result<String, CliError> {
+pub fn format_delete_report(report: &EraseReport, timestamp: u64) -> Result<String, CliError> {
     let payload = DeleteReportJson {
-        source_hash,
         stage: stage_or_none(report.stage),
         chunks: report.chunks,
         files_scanned: report.files_scanned,
@@ -374,8 +383,16 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
             ))
         }
     };
+    // Nur ein Beleg sagt etwas über Ausnahmen; fehlt die Angabe darin, heißt sie unbekannt.
+    let purged = receipt.is_some();
+    let exceptions = report.exceptions.as_deref().map(exception_labels);
     if json {
+        let known = |value: Option<serde_json::Value>| {
+            purged.then(|| value.unwrap_or_else(|| serde_json::json!("unknown")))
+        };
         return to_json(&serde_json::json!({
+            "exceptions": known(exceptions.map(Into::into)),
+            "derived_kept": known(report.derived_kept.map(Into::into)),
             "evidence": evidence,
             "stage": report.stage.map(stage_label),
             "remaining_records": records,
@@ -395,6 +412,12 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
     }
     if let Some((id, at)) = receipt {
         out.push_str(&format!(" erasure_id={id} completed_at_ms={at}"));
+        let unknown = || "unbekannt".to_string();
+        out.push_str(&format!(
+            " exceptions={} derived_kept={}",
+            exceptions.map_or_else(unknown, |e| e.join(",")),
+            report.derived_kept.map_or_else(unknown, |n| n.to_string())
+        ));
     }
     if !report.hardlinked_files.is_empty() {
         out.push_str(&format!(
@@ -428,13 +451,14 @@ pub fn format_byte_scan(report: &ByteScanReport, json: bool) -> Result<String, C
 
 fn backlog_line(backlog: &ErasureBacklog) -> String {
     format!(
-        "open_erasures={} pending_documents={} oldest_age_ms={} outstanding_files={}",
+        "open_erasures={} pending_documents={} oldest_age_ms={} outstanding_files={} stuck_documents={}",
         backlog.open_jobs,
         backlog.pending_documents,
         backlog
             .oldest_age_ms
             .map_or_else(|| "-".to_string(), |ms| ms.to_string()),
-        backlog.outstanding_files
+        backlog.outstanding_files,
+        backlog.stuck_documents
     )
 }
 
@@ -444,18 +468,72 @@ fn backlog_json(backlog: &ErasureBacklog) -> serde_json::Value {
         "pending_documents": backlog.pending_documents,
         "oldest_age_ms": backlog.oldest_age_ms,
         "outstanding_files": backlog.outstanding_files,
+        "stuck_documents": backlog.stuck_documents,
     })
+}
+
+/// Formatiert die Vorschau von `erase --dry-run`.
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_preview(previews: &[(String, ErasePreview)], json: bool) -> Result<String, CliError> {
+    let derived = |p: &ErasePreview| -> Vec<String> {
+        p.derived
+            .iter()
+            .map(|k| String::from_utf8_lossy(k.as_bytes()).into_owned())
+            .collect()
+    };
+    if json {
+        let sources: Vec<_> = previews
+            .iter()
+            .map(|(source, p)| {
+                serde_json::json!({
+                    "source": source, "found": p.found, "records": p.records,
+                    "derived": derived(p), "rejected": p.rejected
+                })
+            })
+            .collect();
+        return to_json(&serde_json::json!({ "dry_run": true, "sources": sources }));
+    }
+    Ok(previews
+        .iter()
+        .map(|(source, p)| {
+            let mut line = format!(
+                "vorschau found={} records={} derived={} rejected={} {source}",
+                p.found,
+                p.records,
+                p.derived.len(),
+                p.rejected
+            );
+            for key in derived(p) {
+                line.push_str(&format!("\n  abgeleitet: {key}"));
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// Formatiert den Rückstand der Löschkette (`erase --resume`).
 ///
 /// # Errors
 /// Bei einem Serialisierungsfehler.
-pub fn format_backlog(backlog: &ErasureBacklog, json: bool) -> Result<String, CliError> {
+pub fn format_backlog(
+    backlog: &ErasureBacklog,
+    hardlinked_files: usize,
+    json: bool,
+) -> Result<String, CliError> {
     if json {
-        return to_json(&backlog_json(backlog));
+        let mut value = backlog_json(backlog);
+        if let Some(map) = value.as_object_mut() {
+            map.insert("hardlinked_files".to_string(), hardlinked_files.into());
+        }
+        return to_json(&value);
     }
-    Ok(backlog_line(backlog))
+    Ok(format!(
+        "{} hardlinked_files={hardlinked_files}",
+        backlog_line(backlog)
+    ))
 }
 
 #[derive(Serialize)]

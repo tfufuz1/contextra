@@ -15,7 +15,7 @@ contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 contextra-engine = { workspace = true }
 contextra-store = { workspace = true }
-contextra-ingest = { path = "../contextra-ingest", features = ["fmt-pdf", "fmt-docx"] }
+contextra-ingest = { path = "../contextra-ingest", default-features = false }
 blake3 = { workspace = true }
 tokio = { workspace = true }
 contextra-infer-http = { workspace = true, optional = true }
@@ -28,7 +28,9 @@ tempfile = { workspace = true }
 contextra-sys = { workspace = true }
 
 [features]
-default = ["http-embeddings"]
+default = ["http-embeddings", "ingest-office"]
+# PDF, DOCX, E-Mail, RTF und LaTeX (`SPEC §6.2`); schlanke Geräte-Builds wählen es ab.
+ingest-office = ["contextra-ingest/ingest-office"]
 # Provider-Fabrik (`D-138`, `D-141`): Embeddings über Ollama/OpenAI-kompatibles HTTP.
 http-embeddings = ["dep:contextra-infer-http"]
 

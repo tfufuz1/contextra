@@ -1,13 +1,18 @@
-//! MCP-Handler für das Löschen über die Engine-Löschkette (`CollectionHandle::erase`, `AP-13`).
+//! MCP-Handler für das Löschen über die Löschkette der Fassade (`Contextra::erase_batch`).
 //!
 //! `contextra_erase` entfernt Dokumente: `await = accepted|gated` blendet sie aus,
 //! `await = purged` entfernt sie physisch. Das logische Löschen ohne Bestätigung ist
-//! `contextra_delete`. Collection-Scope, `erase_status` und `erase_dry_run` haben kein
-//! Engine-Gegenstück und werden mit `CapabilityUnsupported` abgewiesen (`FA-01`).
+//! `contextra_delete`, der Zustand je Dokument `contextra_erase_status`, die Vorschau
+//! `contextra_erase_dry_run`. Collection-Scope hat kein Engine-Gegenstück und wird mit
+//! `CapabilityUnsupported` abgewiesen (`FA-01`).
 
-use crate::store_access::{doc_key, unsupported};
+use crate::store_access::{collection_name, doc_key, unsupported};
 use crate::{protocol::McpError, server::McpServer, validation::validate_collection_name};
-use contextra::{CollectionHandle, DerivedPolicy, EraseOptions, EraseStage, ErasureReason};
+use contextra::DocKey;
+use contextra::{
+    CollectionHandle, Contextra, DerivedPolicy, EraseOptions, EraseStage, ErasureEvidence,
+    ErasureReason, SourceEraseOptions,
+};
 use contextra_types::AwaitLevel;
 use serde_json::{json, Value};
 
@@ -102,20 +107,10 @@ fn stage_label(stage: EraseStage) -> &'static str {
     match stage {
         EraseStage::Retired => "retired",
         EraseStage::Gated => "gated",
+        EraseStage::CryptoErased => "crypto_erased",
         EraseStage::Purging => "purging",
         EraseStage::Purged => "purged",
         EraseStage::Restricted => "restricted",
-    }
-}
-
-/// Fortschritt einer Stufe; `Restricted` ist keine Löschung.
-fn stage_rank(stage: EraseStage) -> u8 {
-    match stage {
-        EraseStage::Restricted => 0,
-        EraseStage::Retired => 1,
-        EraseStage::Gated => 2,
-        EraseStage::Purging => 3,
-        EraseStage::Purged => 4,
     }
 }
 
@@ -142,76 +137,61 @@ fn derived_policy(args: &Value) -> Result<DerivedPolicy, McpError> {
     }
 }
 
-/// Führt den Auftrag aus. Die gemeldete Stufe ist die niedrigste aller Dokumente und `null`,
-/// sobald eines gescheitert ist: Teilerfolg heißt nie `purged`.
+/// Führt den Auftrag über den geprüften Weg der Fassade aus (wie die CLI, samt Plattenscan).
+/// Die gemeldete Stufe ist die niedrigste aller Dokumente und `null`, sobald eines gescheitert
+/// ist: Teilerfolg heißt nie `purged`, ein gefundener Rest auch nicht.
 async fn erase_documents(
-    col: &CollectionHandle,
+    db: &Contextra,
     target: &DocumentErase<'_>,
-    level: AwaitLevel,
-    options: &EraseOptions,
+    options: SourceEraseOptions,
 ) -> Result<Value, McpError> {
     let keys = target
         .ids
         .iter()
         .map(|id| doc_key(id))
         .collect::<Result<Vec<_>, _>>()?;
-    let items = col
-        .erase_batch_with_options(keys.clone(), level, options)
+    let batch = db
+        .erase_batch(&collection_name(target.collection)?, keys, options)
         .await
         .map_err(McpError::from)?;
-    let mut stage: Option<EraseStage> = None;
     let mut all_ok = true;
-    let (mut affected, mut derived_erased, mut derived_kept) = (0usize, 0usize, 0usize);
-    let mut exceptions: Vec<String> = Vec::new();
-    let mut results = Vec::with_capacity(items.len());
-    for item in items {
-        let id = String::from_utf8_lossy(item.doc_key.as_bytes()).into_owned();
-        let is_derived = !keys.contains(&item.doc_key);
-        let outcome = match item.outcome {
-            Ok(outcome) => outcome,
+    let mut results = Vec::with_capacity(batch.sources.len());
+    for entry in batch.sources {
+        let id = entry.source;
+        match entry.outcome {
             // Ein einzelnes `id` meldet seinen Fehler direkt.
             Err(e) if !target.batch => return Err(McpError::from(e)),
             Err(e) => {
                 all_ok = false;
                 results
                     .push(json!({ "id": id, "ok": false, "error": McpError::from(e).to_string() }));
-                continue;
             }
-        };
-        stage = Some(match stage {
-            Some(s) if stage_rank(s) <= stage_rank(outcome.stage) => s,
-            _ => outcome.stage,
-        });
-        affected = affected.saturating_add(outcome.affected_slots);
-        derived_erased = derived_erased.saturating_add(usize::from(is_derived));
-        derived_kept = derived_kept.saturating_add(outcome.derived_kept);
-        for exception in &outcome.exceptions {
-            let label = format!("{exception:?}");
-            if !exceptions.contains(&label) {
-                exceptions.push(label);
-            }
+            Ok(affected) => results.push(json!({
+                "id": id,
+                "ok": true,
+                "state": entry.detail.map(|d| stage_label(d.stage)),
+                "affected_slots": affected,
+                "derived": entry.derived
+            })),
         }
-        results.push(json!({
-            "id": id,
-            "ok": true,
-            "state": stage_label(outcome.stage),
-            "affected_slots": outcome.affected_slots,
-            "derived": is_derived
-        }));
     }
-    let stage = stage.filter(|_| all_ok);
-    let label = stage.map(stage_label);
+    let report = batch.report;
+    let label = report.stage.map(stage_label);
     let mut response = json!({
         "ok": all_ok,
         "state": label,
         "guarantee": label,
-        "gated": stage.is_some_and(|s| stage_rank(s) >= stage_rank(EraseStage::Gated)),
-        "purged": stage == Some(EraseStage::Purged),
+        "gated": matches!(
+            report.stage,
+            Some(EraseStage::Gated | EraseStage::Purging | EraseStage::Purged)
+        ),
+        "purged": report.stage == Some(EraseStage::Purged),
         "crypto_erased": false,
-        "affected_slots": affected,
-        "derived_erased": derived_erased,
-        "derived_kept": derived_kept,
-        "exceptions": exceptions
+        "affected_slots": report.chunks,
+        "derived_erased": report.derived_erased,
+        "derived_kept": report.derived_kept,
+        "residue_hits": report.occurrences,
+        "exceptions": report.exceptions.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>()
     });
     if let (true, Some(map)) = (target.batch, response.as_object_mut()) {
         map.insert("results".to_string(), Value::Array(results));
@@ -228,42 +208,130 @@ impl McpServer {
             return Err(McpError::invalid_params("confirm must be explicitly true"));
         }
         let target = target(args)?;
-        let options = EraseOptions {
-            reason: reason(args)?,
-            derived: derived_policy(args)?,
-            ..EraseOptions::default()
-        };
+        let reason = reason(args)?;
+        let derived = derived_policy(args)?;
         let level = match args.get("await").and_then(Value::as_str).unwrap_or("gated") {
             "accepted" => AwaitLevel::Accepted,
             "gated" => AwaitLevel::Gated,
             "purged" => AwaitLevel::Purged,
+            "crypto_erased" => {
+                return Err(McpError::from(unsupported(
+                    "mcp.erase_crypto",
+                    "Kryptolöschung ist noch nicht umgesetzt",
+                )))
+            }
             _ => {
                 return Err(McpError::invalid_params(
                     "await must be accepted, gated, or purged",
                 ))
             }
         };
-        let col = self
-            .find_collection(target.collection)
+        self.require_collection(target.collection).await?;
+        let options = SourceEraseOptions {
+            reason,
+            derived,
+            await_level: level,
+            ..SourceEraseOptions::default()
+        };
+        erase_documents(&self.db, &target, options).await
+    }
+
+    async fn require_collection(&self, name: &str) -> Result<CollectionHandle, McpError> {
+        self.find_collection(name)
             .await?
-            .ok_or_else(|| {
-                McpError::invalid_params(format!("collection not found: {}", target.collection))
-            })?;
-        erase_documents(&col, &target, level, &options).await
+            .ok_or_else(|| McpError::invalid_params(format!("collection not found: {name}")))
     }
 
-    pub(crate) async fn handle_erase_status(&self, _args: &Value) -> Result<Value, McpError> {
-        Err(McpError::from(unsupported(
-            "mcp.erase_status",
-            "die Engine führt keine abfragbaren Löschaufträge (FA-01)",
-        )))
+    /// Löschzustand eines Dokuments aus Journal und Bestand. Bei `purged` kommen Ausnahmen und
+    /// behaltene Ableitungen aus dem Beleg; `"unknown"` heißt nicht „keine“.
+    pub(crate) async fn handle_erase_status(&self, args: &Value) -> Result<Value, McpError> {
+        let id = args
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| McpError::invalid_params("erase_status requires id"))?;
+        let collection = args
+            .get("collection")
+            .and_then(Value::as_str)
+            .unwrap_or("default");
+        validate_collection_name(collection)?;
+        let col = self.require_collection(collection).await?;
+        let key = doc_key(check_id(id)?)?;
+        let evidence = col.erasure_evidence(&key).await.map_err(McpError::from)?;
+        let (state, erasure_id, completed_at_ms) = match evidence {
+            ErasureEvidence::Unknown => ("unknown", None, None),
+            ErasureEvidence::Active => ("active", None, None),
+            ErasureEvidence::Retired { .. } => ("retired", None, None),
+            ErasureEvidence::Pending => ("pending", None, None),
+            ErasureEvidence::Purged {
+                erasure_id,
+                completed_at_ms,
+            } => ("purged", Some(erasure_id), Some(completed_at_ms)),
+            other => {
+                return Err(McpError::internal_error(format!(
+                    "unbekannter Löschbeleg {other:?}"
+                )))
+            }
+        };
+        let (mut exceptions, mut derived_kept) = (Value::Null, Value::Null);
+        if state == "purged" {
+            let receipt = col.erasure_receipt(&key).await.map_err(McpError::from)?;
+            let (found, kept) = receipt.map_or((None, None), |r| (r.exceptions, r.derived_kept));
+            exceptions = found.map_or_else(
+                || json!("unknown"),
+                |all| json!(all.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>()),
+            );
+            derived_kept = kept.map_or_else(|| json!("unknown"), |n| json!(n));
+        }
+        // Hängende Dokumente zählt nur der Rückstand der ganzen Instanz.
+        let stuck_documents = if state == "pending" {
+            let doctor = self.db.doctor().await.map_err(McpError::from)?;
+            Some(doctor.erasures.stuck_documents)
+        } else {
+            None
+        };
+        Ok(json!({
+            "id": id,
+            "state": state,
+            "pending": state == "pending",
+            "purged": state == "purged",
+            "erasure_id": erasure_id,
+            "completed_at_ms": completed_at_ms,
+            "exceptions": exceptions,
+            "derived_kept": derived_kept,
+            "stuck_documents": stuck_documents
+        }))
     }
 
+    /// Vorschau auf `contextra_erase`: schreibt nichts.
     pub(crate) async fn handle_erase_dry_run(&self, args: &Value) -> Result<Value, McpError> {
-        target(args)?;
-        Err(McpError::from(unsupported(
-            "mcp.erase_dry_run",
-            "die Engine bietet keine Löschvorschau (FA-01)",
-        )))
+        let target = target(args)?;
+        let options = EraseOptions {
+            derived: derived_policy(args)?,
+            ..EraseOptions::default()
+        };
+        let keys = target
+            .ids
+            .iter()
+            .map(|id| doc_key(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let col = self.require_collection(target.collection).await?;
+        let previews = col
+            .erase_preview(&keys, &options)
+            .await
+            .map_err(McpError::from)?;
+        let text = |k: &DocKey| String::from_utf8_lossy(k.as_bytes()).into_owned();
+        let results: Vec<_> = previews
+            .iter()
+            .map(|p| {
+                json!({
+                    "id": text(&p.doc_key),
+                    "found": p.found,
+                    "records": p.records,
+                    "derived": p.derived.iter().map(text).collect::<Vec<_>>(),
+                    "rejected": p.rejected
+                })
+            })
+            .collect();
+        Ok(json!({ "dry_run": true, "results": results }))
     }
 }

@@ -12,11 +12,13 @@ autotests = false
 ring = "4"
 
 [features]
-default = []
+default = ["ingest-office"]
+ingest-office = ["contextra/ingest-office"]
 test-utils = []
 
 [dependencies]
-contextra = { workspace = true }
+# Ohne Vorgaben, damit `--no-default-features` die Office-Parser wirklich abwählt.
+contextra = { path = "../contextra", default-features = false, features = ["http-embeddings"] }
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
 tokio = { workspace = true }

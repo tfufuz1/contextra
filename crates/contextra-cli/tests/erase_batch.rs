@@ -144,3 +144,111 @@ fn kill_waehrend_des_loeschens_wird_fortgesetzt() {
     }
     assert!(unterbrochen > 0, "kein Lauf wurde abgebrochen");
 }
+
+/// `B-105`: Eine noch nicht umgesetzte Stufe wird abgelehnt, bevor der Store geöffnet wird.
+#[test]
+fn erase_stage_crypto_erased_ist_nicht_unterstuetzt() {
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path().to_str().unwrap();
+    let out = run(&["erase", "a", "--stage", "crypto_erased", "--data-dir", dir]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("cli.erase_crypto"),
+        "{out:?}"
+    );
+    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+}
+
+/// `B-854`: Ein Rest ergibt Exit 7, keine Stufe `purged` und im Bericht weder Quelle noch Hash.
+#[test]
+fn rest_meldet_nie_purged_und_bericht_ohne_quelle() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let out_dir = tempfile::tempdir().unwrap();
+    let report = out_dir.path().join("r.json");
+    let text = "kanarie-rest-5d1e bleibt absichtlich als Kopie liegen";
+    let a = docs.path().join("a.txt");
+    std::fs::write(&a, text).unwrap();
+    let data_dir = data.path().to_str().unwrap();
+    let docs_dir = docs.path().to_str().unwrap();
+    assert!(run(&[
+        "ingest",
+        docs_dir,
+        "--data-dir",
+        data_dir,
+        "--embedder",
+        "none"
+    ])
+    .status
+    .success());
+    std::fs::create_dir_all(data.path().join("segment-loss")).unwrap();
+    std::fs::write(data.path().join("segment-loss/rest.bin"), text).unwrap();
+
+    let out = run(&[
+        "erase",
+        a.to_str().unwrap(),
+        "/gibt/es/nicht",
+        "--data-dir",
+        data_dir,
+        "--report",
+        report.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_ne!(json["stage"], "purged");
+    let raw = std::fs::read_to_string(&report).unwrap();
+    assert!(!raw.contains("a.txt") && !raw.contains("gibt/es"), "{raw}");
+    let written: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(written["sources"][1]["position"], 2);
+}
+
+/// `B-854`: `--resume` endet mit 7, solange eine Datei einen zweiten Namen hat.
+#[cfg(unix)]
+#[test]
+fn resume_meldet_hardlink() {
+    let data = tempfile::tempdir().unwrap();
+    let data_dir = data.path().to_str().unwrap();
+    let resume = || run(&["erase", "--resume", "--data-dir", data_dir]);
+    assert_eq!(resume().status.code(), Some(0));
+    let original = data.path().join("fremd.bin");
+    std::fs::write(&original, b"x").unwrap();
+    std::fs::hard_link(&original, data.path().join("zweiter-name.bin")).unwrap();
+    assert_eq!(resume().status.code(), Some(7));
+}
+
+/// `B-854`: Die Vorschau verändert nichts; der Beleg nennt danach Ausnahmen.
+#[test]
+fn vorschau_und_beleg() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let a = docs.path().join("a.txt");
+    std::fs::write(&a, "kanarie-vorschau-3b9c liegt hier").unwrap();
+    let data = data.path().to_str().unwrap();
+    let a = a.to_str().unwrap();
+    let docs = docs.path().to_str().unwrap();
+    assert!(
+        run(&["ingest", docs, "--data-dir", data, "--embedder", "none"])
+            .status
+            .success()
+    );
+
+    let out = run(&["erase", a, "--dry-run", "--data-dir", data, "--json"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["sources"][0]["found"], true, "{json}");
+    let verify = || run(&["verify-erased", a, "--data-dir", data, "--json"]);
+    assert_eq!(
+        verify().status.code(),
+        Some(7),
+        "Vorschau darf nicht löschen"
+    );
+
+    assert!(run(&["erase", a, "--data-dir", data]).status.success());
+    let out = verify();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let exceptions = json["exceptions"].as_array().unwrap();
+    assert!(exceptions.iter().any(|e| e == "OutOfScopeExternalCopies"));
+    assert_eq!(json["derived_kept"], 0);
+}

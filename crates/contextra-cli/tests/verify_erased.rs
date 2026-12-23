@@ -101,10 +101,9 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         Some("purged")
     );
     assert_eq!(zahl("hits"), 0);
-    assert!(report_json
-        .get("source_hash")
-        .and_then(Value::as_str)
-        .is_some_and(|s| s.len() == 64));
+    // `D-222` Nr. 8: weder Klartext noch ungeschlüsselter Hash der Quelle.
+    assert!(report_json.get("source_hash").is_none());
+    assert!(!report_raw.contains("geheim.txt"));
     assert!(zahl("files_scanned") > 0);
     assert!(zahl("bytes_scanned") > 0);
     assert!(zahl("timestamp") > 0);

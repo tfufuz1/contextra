@@ -107,7 +107,8 @@ async fn f05_any_ist_last_writer_wins() {
             let col = col.clone();
             tokio::spawn(async move {
                 let mut w = write("c", "a", &format!("e{i}"), None, b"");
-                w.expected_version = ExpectedVersion::Exactly(33);
+                w.expected_version =
+                    ExpectedVersion::Exactly(contextra::KeyVersion::try_new(33).unwrap());
                 col.upsert(w).await
             })
         })

@@ -171,3 +171,39 @@ async fn mehr_abschnitte_treffer_nur_passender_abschnitt_quelle_und_seite_erhalt
     assert_eq!(paged_hits[0].chunk_index, 1);
     db.close().await.unwrap();
 }
+
+/// `B-753`: Jedes freigeschaltete Format ist nach `ingest_path` auffindbar.
+#[cfg(feature = "ingest-office")]
+#[tokio::test]
+async fn weitere_formate_sind_auffindbar() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let dateien = [
+        ("a.rtf", r"{\rtf1\ansi Kennwort rtfkanarie.\par}", "rtfkanarie"),
+        ("a.tex", "\\section{Fristen}\nKennwort texkanarie.\n", "texkanarie"),
+        ("a.rst", "Fristen\n=======\n\nKennwort rstkanarie.\n", "rstkanarie"),
+        ("a.adoc", "= Fristen\n\nKennwort adockanarie.\n", "adockanarie"),
+        (
+            "a.eml",
+            "From: a@example.com\r\nTo: b@example.com\r\nSubject: Frist\r\n\r\nKennwort emlkanarie.\r\n",
+            "emlkanarie",
+        ),
+        (
+            "a.mbox",
+            "From a@example.com Mon Jan 5 09:30:00 2026\nFrom: a@example.com\nSubject: Frist\n\nKennwort mboxkanarie.\n",
+            "mboxkanarie",
+        ),
+    ];
+    for (name, inhalt, _) in dateien {
+        std::fs::write(docs.path().join(name), inhalt).unwrap();
+    }
+    let col = contextra::CollectionName::try_new("formate".to_string()).unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    let report = db.ingest_path(&col, docs.path()).await.unwrap();
+    assert_eq!((report.added, report.skipped.len()), (6, 0), "{report:?}");
+    for (name, _, kennwort) in dateien {
+        let hits = db.search_text(&col, kennwort, 5).await.unwrap().hits;
+        assert!(hits.iter().any(|h| h.source.ends_with(name)), "{name}");
+    }
+    db.close().await.unwrap();
+}

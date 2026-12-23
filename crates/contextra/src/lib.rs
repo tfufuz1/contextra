@@ -35,26 +35,28 @@ mod ingest;
 pub mod provider;
 mod wal;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use builder::ContextraBuilder;
 use contextra_engine::Engine;
 pub use contextra_engine::{
-    BatchEraseItem, DerivedPolicy, EraseOptions, ErasureBacklog, ErasureEvidence, QuiesceReport,
-    MAX_ERASE_BATCH_DOCS,
+    BatchEraseItem, DerivedPolicy, EraseOptions, ErasePreview, ErasureBacklog, ErasureEvidence,
+    ErasureReceipt, QuiesceReport, MAX_ERASE_BATCH_DOCS,
 };
 pub use contextra_engine::{
     BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,
-    DegradePolicy, DocumentManifest, DocumentWrite, DurabilityMode, EraseOutcome, EraseStage,
-    EraseTarget, ErasureConfig, ExpectedVersion, ExplainResponse, HydratedHit, IngestChunk,
-    KeyProvider, KeyResolveContext, LoadedDocument, ManifestSource, MetadataScalar,
-    PassphraseProvider, Principal, RecallContext, RecallEvidence, RecallOptions, RecordFlags,
-    SameDevicePolicy, ScopeOpts, SearchQuery, SearchResponse, SecretString, WriteOutcome,
+    DegradePolicy, DegradedSignal, DocumentManifest, DocumentWrite, DurabilityMode, EraseOutcome,
+    EraseStage, EraseTarget, ErasureConfig, ExpectedVersion, ExplainResponse, HydratedHit,
+    IngestChunk, KeyProvider, KeyResolveContext, KeyVersion, LoadedDocument, ManifestSource,
+    MetadataScalar, PassphraseProvider, Principal, RecallContext, RecallEvidence, RecallOptions,
+    RecordFlags, SameDevicePolicy, ScopeOpts, SearchQuery, SearchResponse, SecretString,
+    WriteOutcome,
 };
 pub use contextra_engine::{
-    CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, TimeScope,
-    RELATIONS_KEY,
+    CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, RelationScope,
+    TimeScope, RELATIONS_KEY,
 };
 pub use contextra_ingest::sections::Section;
 pub use contextra_store::{OpenReport, WalTailLossReport, WalTailPolicy};
@@ -63,8 +65,9 @@ pub use contextra_types::{
     ErasureReason, ErrorClass, TenantId,
 };
 pub use erase::{
-    scan_bytes, source_hash, unix_timestamp_s, BatchEraseReport, ByteScanReport, DiskCheck,
-    EraseReport, NotCheckable, SourceEraseOptions, SourceErasure, VerifyReport,
+    erase_preview, hardlinked_files, scan_bytes, unix_timestamp_s, BatchEraseReport,
+    ByteScanReport, DiskCheck, EraseReport, EraseSelection, NotCheckable, SourceEraseOptions,
+    SourceErasure, VerifyReport,
 };
 pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
@@ -172,7 +175,8 @@ impl Contextra {
         self.engine.collections(self.tenant).await
     }
 
-    /// Liest eine Datei oder einen Ordner ein (TXT, Markdown, PDF, DOCX).
+    /// Liest eine Datei oder einen Ordner ein (TXT, Markdown, RST, AsciiDoc; mit Feature
+    /// `ingest-office` auch PDF, DOCX, RTF, LaTeX, EML und MBOX).
     ///
     /// Idempotent je Quelle: Unveränderte Dateien werden übersprungen, geänderte ersetzt,
     /// fehlende zurückgezogen. Die Collection wird bei Bedarf angelegt.
@@ -224,8 +228,19 @@ impl Contextra {
         let handle = self.collection(collection).await?;
         let (search, degraded) = self.build_query(&handle, query, k).await;
         let mut response = handle.search(search).await?;
-        response.degraded |= degraded || self.engine.health().text_index_rebuilding;
+        self.mark_degraded(degraded, &mut response.degraded_signals);
+        response.degraded = !response.degraded_signals.is_empty();
         Ok(response)
+    }
+
+    /// Trägt nach, was nur die Fassade weiß: ausgefallenes Embedding, unvollständiger Textindex.
+    fn mark_degraded(&self, embedder: bool, signals: &mut BTreeSet<DegradedSignal>) {
+        if embedder {
+            signals.insert(DegradedSignal::Embedder);
+        }
+        if self.engine.health().text_index_rebuilding {
+            signals.insert(DegradedSignal::Text);
+        }
     }
 
     /// Baut aus Text eine Suchanfrage; Providerfehler geben `degraded = true` zurück
@@ -261,7 +276,8 @@ impl Contextra {
         let handle = self.collection(collection).await?;
         let (search, degraded) = self.build_query(&handle, query, opts.candidate_k).await;
         let mut context = handle.recall(search, opts).await?;
-        context.degraded |= degraded || self.engine.health().text_index_rebuilding;
+        self.mark_degraded(degraded, &mut context.degraded_signals);
+        context.degraded = !context.degraded_signals.is_empty();
         Ok(context)
     }
 
@@ -334,17 +350,17 @@ impl Contextra {
     /// logisch. Eine unbekannte Quelle bricht den Stapel nicht ab.
     ///
     /// # Fehler
-    /// `InvalidInput` bei mehr als [`MAX_ERASE_BATCH_DOCS`] Quellen; Commit- und Kernfehler
+    /// `InvalidInput` bei mehr als [`MAX_ERASE_BATCH_DOCS`] Quellen oder Schlüsseln; Commit- und Kernfehler
     /// gelten für den ganzen Aufruf, ein Wiederholen ist gefahrlos.
     pub async fn erase_batch(
         &self,
         collection: &CollectionName,
-        sources: Vec<String>,
+        selection: impl Into<EraseSelection>,
         options: impl Into<SourceEraseOptions>,
     ) -> Result<BatchEraseReport, ContextraError> {
         let handle = self.collection(collection).await?;
         let scan = self.scan_context().await?;
-        erase::erase_batch(&handle, scan, sources, options.into()).await
+        erase::erase_batch(&handle, scan, selection.into(), options.into()).await
     }
 
     /// Wartet höchstens `timeout` auf Hintergrundarbeit und meldet die Reste (`B-750`).

@@ -19,11 +19,13 @@ path = "src/main.rs"
 doc = false
 
 [features]
-default = []
+default = ["ingest-office"]
+ingest-office = ["contextra/ingest-office", "contextra-mcp/ingest-office"]
 
 [dependencies]
-contextra = { workspace = true }
-contextra-mcp = { workspace = true }
+# Ohne Vorgaben, damit `--no-default-features` die Office-Parser wirklich abwählt.
+contextra = { path = "../contextra", default-features = false, features = ["http-embeddings"] }
+contextra-mcp = { path = "../contextra-mcp", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

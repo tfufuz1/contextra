@@ -40,7 +40,7 @@ mod tests;
 pub use config::*;
 pub use degraded::NoEmbedder;
 
-pub use explain::{ExplainRequest, ExplainResponse};
+pub use explain::ExplainResponse;
 
 pub use io::{read_line_bounded, MAX_RPC_BYTES, MAX_SEARCH_QUERY_BYTES};
 

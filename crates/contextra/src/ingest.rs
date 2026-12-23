@@ -6,7 +6,9 @@
 //! Verweise und das eigene Datenverzeichnis), je Datei den BLAKE3-Hash vergleichen,
 //! geänderte Dateien extrahieren, in Abschnitte zerlegen und als **ein** Dokument
 //! committen. Quellen unter der Wurzel, deren Datei fehlt, werden zurückgezogen (Retire).
-//! Was nicht gelesen werden kann, bleibt unverändert im Bestand und steht im Bericht.
+//! Was nicht aufgenommen wird, steht im Bericht. Hat sich eine solche Datei geändert (zu groß,
+//! nicht zerlegbar, zu groß für einen Commit), wird ihr alter Stand ausgeblendet; bei Lese- und
+//! Provider-Fehlern, die vorübergehen können, bleibt er stehen.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -19,23 +21,31 @@ use contextra_engine::{
 use contextra_ingest::detect::{detect, DetectHints};
 use contextra_ingest::extractor::{ExtractContext, ResourceBudget};
 use contextra_ingest::format::FormatId;
-use contextra_ingest::limits::{ExtractPolicy, IngestLimits};
+use contextra_ingest::limits::{ExtractPolicy, IngestLimits, MAX_INGEST_DOC_BYTES};
 use contextra_ingest::registry::ExtractorRegistry;
-use contextra_ingest::sections::{sections, Section};
-use contextra_types::{ContextraError, DocKey};
+use contextra_ingest::sections::{sections, Section, MIN_CHARS};
+use contextra_types::{ContextraError, DocKey, ErrorClass};
 
 use crate::ProviderStatus;
 
 /// Version der Zerlegung; eine Erhöhung liest alle Quellen neu ein.
-pub const CHUNKER_VERSION: u32 = 2;
+pub const CHUNKER_VERSION: u32 = 3;
 
 /// Zerlegt freien Text (einschließlich Markdown-Überschriften) mit demselben Chunker wie `ingest_path`.
 pub fn chunk_text(text: &str) -> Vec<Section> {
     let ir = contextra_ingest::formats::text::markdown::parse_markdown(text);
     sections(&ir)
 }
-/// Höchstzahl der Abschnitte je Dokument (die Extraktion begrenzt nur Bytes und Seiten).
-const MAX_SECTIONS_PER_DOCUMENT: usize = 4096;
+/// Höchstzahl der Abschnitte je Dokument: So viele Abschnitte der Mindestgröße ergibt das
+/// größte Rohdokument. Ein Dokument ist ein Commit, also ein WAL-Rahmen (64 MiB im Store);
+/// trägt der es samt Vektoren nicht, wird es ganz abgewiesen, nie zum Teil sichtbar.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "10 MiB passen in jedes usize"
+)]
+const MAX_SECTIONS_PER_DOCUMENT: usize = (MAX_INGEST_DOC_BYTES as usize) / MIN_CHARS;
+/// Abschnitte je Anfrage an den Embedding-Provider.
+const EMBED_BATCH: usize = 256;
 const HASH_KEY: &str = "source_hash";
 const PAGE_KEY: &str = "page";
 /// Größte Länge eines Dokumentschlüssels; längere Pfade werden gehasht.
@@ -116,16 +126,29 @@ pub(crate) async fn run(
         };
         let bytes = match read {
             Ok(bytes) => bytes,
-            Err(reason) => {
-                report.skipped.push(skipped(&path, &reason));
+            // Über der Grenze war die Datei noch nie aufnehmbar: Der Bestand ist veraltet.
+            Err(ReadError::TooLarge(limit)) => {
+                let reason = format!("größer als {limit} Bytes");
+                reject(col, &mut report, &path, reason, previous.as_ref()).await?;
+                continue;
+            }
+            Err(ReadError::Io(e)) => {
+                report.skipped.push(skipped(&path, &e.to_string()));
                 continue;
             }
         };
         let hash = format!("{CHUNKER_VERSION}:{}", blake3::hash(&bytes).to_hex());
+        // Ausgeblendet wird nur, was sich geändert hat: Eine neue `CHUNKER_VERSION` oder ein
+        // Build ohne Office-Parser darf unveränderte Quellen nicht entfernen.
+        let mut stale = None;
         if let Some(key) = &previous {
-            if stored_hash(col, key, &principal).await?.as_deref() == Some(hash.as_str()) {
+            let stored = stored_hash(col, key, &principal).await?;
+            if stored.as_deref() == Some(hash.as_str()) {
                 report.unchanged += 1;
                 continue;
+            }
+            if stored.as_deref().map(content_hash) != Some(content_hash(&hash)) {
+                stale = Some(key);
             }
         }
         let extracted = {
@@ -135,7 +158,7 @@ pub(crate) async fn run(
         let extracted = match extracted {
             Ok(extracted) => extracted,
             Err(reason) => {
-                report.skipped.push(skipped(&path, &reason));
+                reject(col, &mut report, &path, reason, stale).await?;
                 continue;
             }
         };
@@ -158,10 +181,15 @@ pub(crate) async fn run(
                 continue;
             }
         };
-        match col.upsert(write).await? {
-            WriteOutcome::Unchanged { .. } => report.unchanged += 1,
-            WriteOutcome::Committed { .. } if previous.is_some() => report.updated += 1,
-            WriteOutcome::Committed { .. } => report.added += 1,
+        match col.upsert(write).await {
+            Ok(WriteOutcome::Unchanged { .. }) => report.unchanged += 1,
+            Ok(WriteOutcome::Committed { .. }) if previous.is_some() => report.updated += 1,
+            Ok(WriteOutcome::Committed { .. }) => report.added += 1,
+            // Zu groß für einen Commit oder sonst ungültig: betrifft nur diese Datei.
+            Err(e) if e.class() == ErrorClass::Input => {
+                reject(col, &mut report, &path, e.to_string(), stale).await?;
+            }
+            Err(e) => return Err(e),
         }
     }
 
@@ -195,6 +223,28 @@ fn skipped(path: &Path, reason: &str) -> SkippedFile {
         path: path.to_string_lossy().into_owned(),
         reason: reason.to_string(),
     }
+}
+
+/// Inhaltsanteil des gespeicherten Hashs (ohne die Version der Zerlegung).
+fn content_hash(stored: &str) -> &str {
+    stored.split_once(':').map_or(stored, |(_, hash)| hash)
+}
+
+/// Meldet eine nicht aufnehmbare Datei und blendet ihren veralteten Stand aus (`B-757`).
+async fn reject(
+    col: &CollectionHandle,
+    report: &mut IngestReport,
+    path: &Path,
+    mut reason: String,
+    stale: Option<&DocKey>,
+) -> Result<(), ContextraError> {
+    if let Some(key) = stale {
+        col.delete(key, ExpectedVersion::Any).await?;
+        report.removed += 1;
+        reason.push_str("; alter Stand ausgeblendet");
+    }
+    report.skipped.push(skipped(path, &reason));
+    Ok(())
 }
 
 /// Listet die Dateien unter `root` in stabiler Reihenfolge auf.
@@ -243,16 +293,21 @@ fn list(root: &Path, data_dir: &Path) -> Result<Listing, ContextraError> {
     Ok(listing)
 }
 
-fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
+enum ReadError {
+    TooLarge(u64),
+    Io(std::io::Error),
+}
+
+fn read_limited(path: &Path) -> Result<Vec<u8>, ReadError> {
     use std::io::Read;
     let limit = IngestLimits::default().max_document_bytes;
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = std::fs::File::open(path).map_err(ReadError::Io)?;
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+        .map_err(ReadError::Io)?;
     if bytes.len() as u64 > limit {
-        return Err(format!("größer als {limit} Bytes"));
+        return Err(ReadError::TooLarge(limit));
     }
     Ok(bytes)
 }
@@ -269,6 +324,12 @@ fn extract(registry: &ExtractorRegistry, path: &Path, bytes: &[u8]) -> Result<Ex
         FormatId::Markdown => "text/markdown",
         FormatId::Pdf => "application/pdf",
         FormatId::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        FormatId::Rtf => "application/rtf",
+        FormatId::Tex => "application/x-tex",
+        FormatId::Rst => "text/x-rst",
+        FormatId::AsciiDoc => "text/asciidoc",
+        FormatId::Eml => "message/rfc822",
+        FormatId::Mbox => "application/mbox",
         _ => return Err("Dateityp wird nicht unterstützt".to_string()),
     };
     let limits = IngestLimits::default();
@@ -330,10 +391,14 @@ async fn document(
     let mut fingerprint = Vec::new();
     if let Some((embedder, bound)) = provider.ready().filter(|_| col.dimension() > 0) {
         let texts: Vec<&str> = extracted.sections.iter().map(|s| s.text.as_str()).collect();
-        vectors = embedder
-            .embed_batch(&texts)
-            .await
-            .map_err(|e| format!("Embedding fehlgeschlagen: {e}"))?;
+        for part in texts.chunks(EMBED_BATCH) {
+            vectors.extend(
+                embedder
+                    .embed_batch(part)
+                    .await
+                    .map_err(|e| format!("Embedding fehlgeschlagen: {e}"))?,
+            );
+        }
         if vectors.len() != texts.len() {
             return Err(format!(
                 "Embedding-Provider lieferte {} statt {} Vektoren",
@@ -541,6 +606,98 @@ mod tests {
         let report = db.ingest_path(&col, docs.path()).await.unwrap();
         assert_eq!(report.removed, 1, "{report:?}");
         assert_eq!(report.skipped.len(), 1, "{report:?}");
+        db.close().await.unwrap();
+    }
+
+    /// `B-752`: Ein Dokument knapp unter der Eingabegrenze wird ganz aufgenommen.
+    #[tokio::test]
+    async fn neun_mib_text_wird_aufgenommen() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let satz = "Dieser Satz füllt das Dokument mit gewöhnlichem Fließtext. ";
+        let mut text = satz.repeat(9 * 1024 * 1024 / satz.len());
+        text.push_str("Schlussmarke xylophonkanarie.");
+        std::fs::write(docs.path().join("gross.txt"), text).unwrap();
+        let col = CollectionName::try_new("gross".to_string()).unwrap();
+
+        let db = crate::open(data.path()).await.unwrap();
+        let report = db.ingest_path(&col, docs.path()).await.unwrap();
+        assert_eq!((report.added, report.skipped.len()), (1, 0), "{report:?}");
+        let hits = db.search_text(&col, "xylophonkanarie", 5).await.unwrap();
+        assert_eq!(hits.hits.len(), 1);
+        db.close().await.unwrap();
+    }
+
+    /// `B-751`: Eine Quelle mit dem Hash einer älteren Zerlegung wird neu eingelesen.
+    #[tokio::test]
+    async fn alte_zerlegung_wird_neu_eingelesen() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let inhalt = "Alpha Inhalt";
+        std::fs::write(docs.path().join("a.txt"), inhalt).unwrap();
+        let col = CollectionName::try_new("alt".to_string()).unwrap();
+
+        let db = crate::open(data.path()).await.unwrap();
+        db.ingest_path(&col, docs.path()).await.unwrap();
+        let handle = db.collection(&col).await.unwrap();
+        let principal = Principal::for_tenant(db.tenant());
+        let (key, source) = handle.sources(&principal).unwrap().pop().unwrap();
+        let alt = format!("2:{}", blake3::hash(inhalt.as_bytes()).to_hex());
+        let extracted = Extracted {
+            sections: chunk_text(inhalt),
+            mime: "text/plain",
+        };
+        let write = document(&handle, &db.provider, key, source.uri, extracted, &alt)
+            .await
+            .unwrap();
+        handle.upsert(write).await.unwrap();
+
+        let report = db.ingest_path(&col, docs.path()).await.unwrap();
+        assert_eq!((report.updated, report.unchanged), (1, 0), "{report:?}");
+        db.close().await.unwrap();
+    }
+
+    /// `B-757`: Eine geänderte, jetzt zu große Datei bleibt nicht mit altem Inhalt suchbar.
+    #[tokio::test]
+    async fn zu_grosse_datei_blendet_alten_stand_aus() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let datei = docs.path().join("a.txt");
+        std::fs::write(&datei, "altkanarie").unwrap();
+        let col = CollectionName::try_new("gross".to_string()).unwrap();
+
+        let db = crate::open(data.path()).await.unwrap();
+        db.ingest_path(&col, docs.path()).await.unwrap();
+        std::fs::write(
+            &datei,
+            vec![b'x'; usize::try_from(MAX_INGEST_DOC_BYTES).unwrap() + 1],
+        )
+        .unwrap();
+        let report = db.ingest_path(&col, docs.path()).await.unwrap();
+        assert_eq!((report.removed, report.skipped.len()), (1, 1), "{report:?}");
+        let hits = db.search_text(&col, "altkanarie", 5).await.unwrap().hits;
+        assert!(hits.is_empty(), "{hits:?}");
+        db.close().await.unwrap();
+    }
+
+    /// `B-757`: Ein Lesefehler kann vorübergehen; der Bestand bleibt.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn lesefehler_laesst_alten_stand_stehen() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let datei = docs.path().join("a.txt");
+        std::fs::write(&datei, "altkanarie").unwrap();
+        let col = CollectionName::try_new("sperre".to_string()).unwrap();
+
+        let db = crate::open(data.path()).await.unwrap();
+        db.ingest_path(&col, docs.path()).await.unwrap();
+        std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let report = db.ingest_path(&col, docs.path()).await.unwrap();
+        assert_eq!((report.removed, report.skipped.len()), (0, 1), "{report:?}");
+        let hits = db.search_text(&col, "altkanarie", 5).await.unwrap().hits;
+        assert_eq!(hits.len(), 1);
         db.close().await.unwrap();
     }
 

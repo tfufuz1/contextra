@@ -24,6 +24,7 @@ Nutzung:
   contextra ingest <ORDNER|DATEI> [--data-dir <PFAD>] [--collection <NAME>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra search <FRAGE> [--data-dir <PFAD>] [--collection <NAME>] [-k <N>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra erase <QUELLE>... [--stage purged|retired] [--reason <GRUND>] [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
+  contextra erase <QUELLE>... --dry-run [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--json]
   contextra erase --resume [--data-dir <PFAD>] [--json]
   contextra delete <QUELLE> [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra verify-erased <QUELLE> [--collection <NAME>] [--data-dir <PFAD>] [--json]
@@ -129,6 +130,8 @@ pub struct DeleteArgs {
 pub enum EraseStageArg {
     /// Nur logisch ausblenden.
     Retired,
+    /// Schlüssel widerrufen; noch nicht umgesetzt, der Befehl lehnt ab.
+    CryptoErased,
     /// Physisch entfernen.
     Purged,
 }
@@ -140,6 +143,8 @@ pub struct EraseArgs {
     pub sources: Vec<String>,
     /// Offene Löschungen fortsetzen statt neue zu beginnen.
     pub resume: bool,
+    /// Nur Vorschau: nichts verändern.
+    pub dry_run: bool,
     /// Zielstufe.
     pub stage: EraseStageArg,
     /// Löschgrund für das Journal.
@@ -522,6 +527,7 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
     let mut parsed = EraseArgs {
         sources: Vec::new(),
         resume: false,
+        dry_run: false,
         reason: ErasureReason::UserRequest,
         derived: DerivedPolicy::Reject,
         stage: EraseStageArg::Purged,
@@ -537,6 +543,7 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
             Some("--report") => parsed.report = Some(args.next().ok_or(USAGE)?.into()),
             Some("--json") => parsed.json = true,
             Some("--resume") => parsed.resume = true,
+            Some("--dry-run") => parsed.dry_run = true,
             Some("--cascade") => set_derived(&mut derived, DerivedPolicy::Cascade)?,
             Some("--keep-derived") => set_derived(&mut derived, DerivedPolicy::Keep)?,
             Some("--reason") => {
@@ -553,6 +560,7 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
                 parsed.stage = match next_text(&mut args)?.as_str() {
                     "purged" => EraseStageArg::Purged,
                     "retired" => EraseStageArg::Retired,
+                    "crypto_erased" => EraseStageArg::CryptoErased,
                     _ => return Err(USAGE),
                 }
             }
@@ -562,6 +570,10 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
     }
     // Entweder neue Löschungen oder Wiederaufnahme, nie beides oder keins.
     if parsed.sources.is_empty() != parsed.resume {
+        return Err(USAGE);
+    }
+    // Eine Vorschau hat weder Bericht noch etwas fortzusetzen.
+    if parsed.dry_run && (parsed.resume || parsed.report.is_some()) {
         return Err(USAGE);
     }
     parsed.derived = derived.unwrap_or_default();
