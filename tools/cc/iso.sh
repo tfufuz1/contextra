@@ -120,6 +120,8 @@ exec 8>&-
 
 # /tmp ist tmpfs und zählt als RAM.
 export TMPDIR="$PWD/target/tmp"
+# Der inkrementelle Zwischenspeicher wuchs an einem halben Tag auf 21 GB; die Platte ist knapp.
+export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 export CARGO_BUILD_JOBS="$CPUS" RUST_TEST_THREADS="${ISO_TEST_THREADS:-1}"
 
 exec systemd-run --user --scope --quiet --collect \
