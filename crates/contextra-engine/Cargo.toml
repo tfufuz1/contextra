@@ -152,3 +152,7 @@ required-features = ["test-utils"]
 [[test]]
 name = "vector_durability"
 path = "tests/vector_durability.rs"
+
+[[test]]
+name = "reopen_cutover"
+path = "tests/reopen_cutover.rs"

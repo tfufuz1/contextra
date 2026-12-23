@@ -895,6 +895,26 @@ async fn reload_collections_single_scan(
     Ok(pending)
 }
 
+/// Ein lebendes Manifest verweist auf einen Slot, den die Sicht nie gesehen hat: Ein Cutover
+/// wurde ohne die alten Manifeste wiedereingespielt (`B-758`).
+fn view_lacks_slots(
+    view: &CollectionView,
+    visible: &roaring::RoaringBitmap,
+    live: &roaring::RoaringBitmap,
+) -> bool {
+    let lacks = live
+        .iter()
+        .any(|slot| !visible.contains(slot) && !view.vis.is_retired(ChunkSlot(slot)));
+    if lacks {
+        tracing::warn!(
+            tenant = view.tenant.0,
+            collection = view.col.0,
+            "Abgeleitete Sicht unvollständig, wird aus den Datensätzen neu aufgebaut"
+        );
+    }
+    lacks
+}
+
 /// Sicht und Altstand der Texte, die im Hintergrund nachzuziehen sind.
 type PendingText = (Arc<CollectionView>, Vec<(ChunkSlot, String)>);
 
@@ -915,7 +935,10 @@ async fn reload_one_collection_single_scan(
     }
 
     let applied_seq = applier.applied_seq();
-    let skip_text_rebuild = view.state.read().text.is_restored_from_segments();
+    let mut derived_rebuild_needed = derived_rebuild_needed;
+    let mut skip_text_rebuild = view.state.read().text.is_restored_from_segments();
+    // Die Manifeste sortieren vor den Datensätzen; danach steht fest, ob die Sicht vollständig ist.
+    let mut checked = false;
     let vis_from_view = view
         .vis
         .visible_bitmap(applied_seq, view.next_slot.load(Ordering::Acquire));
@@ -952,6 +975,7 @@ async fn reload_one_collection_single_scan(
         .await?;
     let scan_count = 1usize;
 
+    let mut live_slots = roaring::RoaringBitmap::new();
     while let Some((key, value)) = cursor.advance()? {
         #[cfg(test)]
         if decode_vector_key(key).is_some() {
@@ -962,13 +986,26 @@ async fn reload_one_collection_single_scan(
                 continue;
             }
             let manifest = DocumentManifest::decode(value)?;
-            if derived_rebuild_needed && manifest.gen == view.gen {
+            if manifest.gen == view.gen {
                 for &slot in &manifest.chunk_slots {
-                    kv_visible.insert(slot.as_u32());
+                    live_slots.insert(slot.as_u32());
                 }
             }
             manifests.push((doc_key, manifest));
             continue;
+        }
+        if !checked {
+            checked = true;
+            if !derived_rebuild_needed && view_lacks_slots(&view, &vis_from_view, &live_slots) {
+                derived_rebuild_needed = true;
+                skip_text_rebuild = false;
+            }
+            if derived_rebuild_needed {
+                kv_visible = live_slots
+                    .iter()
+                    .filter(|&slot| !view.vis.is_retired(ChunkSlot(slot)))
+                    .collect();
+            }
         }
         if !key.starts_with(&records) {
             // Manifeste sortieren vor allen Generationen; hier beginnt eine abgelöste.
@@ -1004,13 +1041,31 @@ async fn reload_one_collection_single_scan(
         }
     }
 
+    // Kein Datensatz gelesen: trotzdem keine Lücke stillschweigend übernehmen.
+    if !checked && !derived_rebuild_needed && view_lacks_slots(&view, &vis_from_view, &live_slots) {
+        derived_rebuild_needed = true;
+        skip_text_rebuild = false;
+    }
+    if !checked && derived_rebuild_needed {
+        kv_visible = live_slots
+            .iter()
+            .filter(|&slot| !view.vis.is_retired(ChunkSlot(slot)))
+            .collect();
+    }
+
     if derived_rebuild_needed {
+        // Was `restore` und Wiedereinspielen an Text geliefert haben, ist hier nicht belegt
+        // vollständig: aus den Datensätzen neu aufbauen (`B-758`).
+        if !skip_text_rebuild {
+            view.state.write().text = TextView::default();
+        }
         // Synchroner Nachzug der `VisTable` (`MandatorySync`) aus den lebenden Manifesten.
         for slot_u32 in kv_visible.iter() {
             let slot = contextra_types::ChunkSlot(slot_u32);
             view.observe_slot(slot);
             if !view.vis.visible(slot, applied_seq) {
                 view.vis.record_insert(slot, applied_seq);
+                view.total_slots.fetch_add(1, Ordering::AcqRel);
             }
         }
         applier.reload_manifests(tenant, col, manifests, tainted, None, (metadata, relations));
