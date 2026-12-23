@@ -369,50 +369,6 @@ impl PostingSource for TextTail {
     }
 }
 
-impl contextra_ports::SyncTextIndex for TextTail {
-    fn search_slots(
-        &self,
-        query: &str,
-        k: usize,
-        allowed: &dyn Fn(ChunkSlot) -> bool,
-    ) -> contextra_types::Result<Vec<(ChunkSlot, f64)>> {
-        let terms =
-            crate::analyzer::analyze_query(query, &crate::analyzer::AnalyzerConfig::default())
-                .map_err(contextra_types::ContextraError::from)?;
-        let mut allowed_bitmap = RoaringBitmap::new();
-        for (idx, entry) in self.docs.iter().enumerate() {
-            if entry.is_some() {
-                if let Ok(raw) = u32::try_from(idx) {
-                    let slot = ChunkSlot(raw);
-                    if allowed(slot) {
-                        allowed_bitmap.insert(raw);
-                    }
-                }
-            }
-        }
-        let sources: [&dyn PostingSource; 1] = [self];
-        let stats = CorpusStats::over(&allowed_bitmap, &sources);
-        let hits = crate::search::search(
-            &sources,
-            &terms,
-            &allowed_bitmap,
-            &stats,
-            &crate::search::Bm25Params::default(),
-            k,
-        )
-        .map_err(contextra_types::ContextraError::from)?;
-        Ok(hits.into_iter().map(|h| (h.slot, h.score)).collect())
-    }
-
-    fn stats(&self) -> contextra_ports::TextIndexStats {
-        contextra_ports::TextIndexStats {
-            num_documents: usize::try_from(self.stats.n).unwrap_or(usize::MAX),
-            num_tokens: usize::try_from(self.stats.total_len).unwrap_or(usize::MAX),
-            memory_usage_bytes: self.bytes,
-        }
-    }
-}
-
 /// Eingefrorene `(postings, doc_lengths)` eines Textsegments.
 pub type FrozenTextParts = (Vec<(String, Vec<(ChunkSlot, u32)>)>, Vec<(ChunkSlot, u32)>);
 

@@ -1,5 +1,4 @@
 //! `TextTail`, `PostingSource` und `search`: I-TXT-2, I-TXT-6, I-TXT-7, I-TXT-8.
-#![cfg(feature = "types-compat")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use contextra_text::{
@@ -187,7 +186,7 @@ fn k_und_parameter_werden_geprueft() {
     let allowed: RoaringBitmap = [0u32].into_iter().collect();
     let stats = tail.totals();
     let p = Bm25Params::default();
-    for k in [0, contextra_types::MAX_SEARCH_K + 1] {
+    for k in [0, contextra_text::LOCAL_MAX_SEARCH_K + 1] {
         let res = search(&[&tail], &q, &allowed, &stats, &p, k);
         assert!(matches!(res, Err(TextError::InvalidInput(_))), "k={k}");
     }
@@ -337,36 +336,4 @@ proptest::proptest! {
             proptest::prop_assert!(matches!(res, Err(TextError::Corrupt(_))));
         }
     }
-}
-
-/// S6: `TextTail` implementiert den synchronen Port `SyncTextIndex` (auch hinter `Arc<dyn SyncTextIndex>`).
-#[test]
-fn text_tail_implementiert_sync_text_index() {
-    use contextra_ports::SyncTextIndex;
-    use std::sync::Arc;
-
-    let mut tail = TextTail::new(TextTailLimits::default());
-    tail.insert(ChunkSlot(0), &analysis("arbeitsvertrag kuendigung"))
-        .unwrap();
-    tail.insert(ChunkSlot(1), &analysis("datenschutz speicherung"))
-        .unwrap();
-    tail.insert(ChunkSlot(2), &analysis("arbeitsvertrag probezeit"))
-        .unwrap();
-
-    let port: Arc<dyn SyncTextIndex> = Arc::new(tail);
-    let stats = port.stats();
-    assert_eq!(stats.num_documents, 3);
-    assert!(stats.num_tokens >= 6);
-    assert!(stats.memory_usage_bytes > 0);
-
-    // Slot 0 ausschließen: nur Slot 2 bleibt für "arbeitsvertrag".
-    let hits = port
-        .search_slots("arbeitsvertrag", 10, &|s| s.0 != 0)
-        .unwrap();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits.first().map(|&(s, _)| s), Some(ChunkSlot(2)));
-
-    // k == 0 wird fail-closed als InvalidInput abgewiesen.
-    let err = port.search_slots("arbeitsvertrag", 0, &|_| true);
-    assert!(err.is_err());
 }

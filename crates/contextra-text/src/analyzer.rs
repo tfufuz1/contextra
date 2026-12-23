@@ -86,7 +86,6 @@ pub struct Term(Box<str>);
 
 impl Term {
     /// Ein beim Indexieren bereits gefalteter Term aus einem Segment.
-    #[cfg(feature = "types-compat")]
     pub(crate) fn from_stored(term: &str) -> Self {
         Self(term.into())
     }

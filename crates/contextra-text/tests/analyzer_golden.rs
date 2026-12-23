@@ -203,7 +203,6 @@ fn kurze_teile_werden_nicht_indiziert() {
     );
 }
 
-#[cfg(feature = "types-compat")]
 #[test]
 fn tail_entfernen_und_umschluesseln() {
     use contextra_text::tail::PostingSource;

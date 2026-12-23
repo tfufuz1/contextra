@@ -1,5 +1,5 @@
 //! BM25 gegen eine unabhängige, naive Referenz (eigene Zählung aus den Dokumenttexten).
-//! Produktpfad (`search` über `TextTail` + `SegmentPostings`, `f64`) und Block-Max-WAND (`f32`).
+//! Geprüft wird der Produktpfad: `search` über `TextTail` + `SegmentPostings` (`f64`).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -9,14 +9,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use contextra_text::bm25::score_term;
-use contextra_text::posting_list::{Posting, PostingList};
-use contextra_text::wand::block_max_wand_search_bytes;
 use contextra_text::{
     analyze, analyze_query, search, Analysis, AnalyzerConfig, Bm25Params, CorpusStats,
     PostingSource, SegmentPostings, TextTail, TextTailLimits,
 };
-use contextra_types::{ChunkSlot, DocId};
+use contextra_types::ChunkSlot;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm};
 use roaring::RoaringBitmap;
@@ -149,90 +146,6 @@ proptest! {
     }
 }
 
-proptest! {
-    #![proptest_config(konfiguration(60))]
-
-    /// Block-Max-WAND gegen vollständige Auswertung über mehrere Blöcke (Blockgröße 64),
-    /// mit Filter, großen `k` und Gleichständen: kein Top-k-Treffer darf fehlen.
-    #[test]
-    fn wand_gleicht_vollstaendiger_auswertung(
-        docs in prop::collection::vec((prop::collection::vec(0u32..6, 4), 0u32..30, 0u8..10), 1..500),
-        haeufig in 0usize..4,
-        k in prop_oneof![Just(1usize), Just(2), Just(7), Just(64), Just(1000)],
-        sperre in 1u64..6,
-    ) {
-        // Term `haeufig` steht in fast jedem Dokument, die übrigen sind selten.
-        let tfs: Vec<Vec<u32>> = docs
-            .iter()
-            .map(|(roh, _, wuerfel)| {
-                roh.iter()
-                    .enumerate()
-                    .map(|(t, &tf)| {
-                        if t == haeufig {
-                            tf.max(1)
-                        } else if usize::from(*wuerfel) == t {
-                            tf
-                        } else {
-                            0
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
-        let laengen: Vec<u32> = docs
-            .iter()
-            .zip(&tfs)
-            .map(|((_, fuell, _), tf)| fuell + tf.iter().sum::<u32>())
-            .collect();
-        let n = docs.len() as u64;
-        let summe: u64 = laengen.iter().map(|&l| u64::from(l)).sum();
-        let avgdl = summe as f32 / n as f32;
-
-        let namen = ["a", "b", "c", "d"];
-        let listen: Vec<(&str, Vec<Posting>)> = namen
-            .iter()
-            .enumerate()
-            .map(|(t, &name)| {
-                let liste: Vec<Posting> = tfs
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, tf)| tf[t] > 0)
-                    .map(|(i, tf)| Posting::new(DocId::new(i as u64 + 1), tf[t], laengen[i]))
-                    .collect();
-                (name, liste)
-            })
-            .filter(|(_, l)| !l.is_empty())
-            .collect();
-        let bytes: Vec<(&str, Vec<u8>)> = listen
-            .iter()
-            .map(|(name, l)| (*name, PostingList::new(l.clone()).encode_compact().unwrap()))
-            .collect();
-        let eingabe: Vec<(&str, &[u8])> =
-            bytes.iter().map(|(n, b)| (*n, b.as_slice())).collect();
-        let erlaubt = |d: DocId| !d.inner().is_multiple_of(sperre + 1);
-
-        let mut voll: BTreeMap<u64, f32> = BTreeMap::new();
-        for (_, liste) in &listen {
-            let df = liste.len() as u32;
-            for p in liste {
-                if erlaubt(p.doc_id()) {
-                    *voll.entry(p.doc_id().inner()).or_insert(0.0) +=
-                        score_term(p.tf, p.doc_len, avgdl, df, n as u32);
-                }
-            }
-        }
-        let mut soll: Vec<(u64, f32)> = voll.into_iter().collect();
-        soll.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        soll.truncate(k);
-
-        let (ist, gekuerzt) =
-            block_max_wand_search_bytes(&eingabe, &erlaubt, k, n, avgdl, &|| false).unwrap();
-        prop_assert!(!gekuerzt);
-        let ist: Vec<(u64, f32)> = ist.results.iter().map(|(d, s)| (d.inner(), *s)).collect();
-        prop_assert_eq!(ist, soll);
-    }
-}
-
 /// Nach dem Entfernen eines Slots tragen weder Tail noch Segment seine Begriffe oder seine
 /// Länge weiter.
 #[test]
@@ -256,4 +169,59 @@ fn entfernte_slots_hinterlassen_weder_begriffe_noch_statistik() {
     for stats in [tail.totals(), segment.totals()] {
         assert_eq!((stats.n, stats.total_len), (1, 2));
     }
+}
+
+fn suche(texte: &[&str], frage: &str, erlaubt: &[u32]) -> Vec<(u32, f64)> {
+    let mut tail = TextTail::new(TextTailLimits::default());
+    for (slot, t) in (0u32..).zip(texte) {
+        tail.insert(ChunkSlot(slot), &analysiert(t)).unwrap();
+    }
+    let bitmap: RoaringBitmap = erlaubt.iter().copied().collect();
+    let quellen: [&dyn PostingSource; 1] = [&tail];
+    let stats = CorpusStats::over(&bitmap, &quellen);
+    let terme = analyze_query(frage, &AnalyzerConfig::default()).unwrap();
+    search(
+        &quellen,
+        &terme,
+        &bitmap,
+        &stats,
+        &Bm25Params::default(),
+        10,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|h| (h.slot.0, h.score))
+    .collect()
+}
+
+/// Von Hand nachgerechnet: N = 2, df = 1, tf = 2, Länge 2, avgdl 3, k1 = 1,2, b = 0,75.
+#[test]
+fn bekannter_wert_der_bm25_formel() {
+    let treffer = suche(&["alpha alpha", "beta gamma delta kappa"], "alpha", &[0, 1]);
+    let idf = (1.0_f64 + 1.5 / 1.5).ln();
+    let norm = 1.0 - 0.75 + 0.75 * 2.0 / 3.0;
+    let soll = idf * (2.0 * 2.2) / (2.0 + 1.2 * norm);
+    assert_eq!(treffer.len(), 1);
+    assert_eq!(treffer[0].0, 0);
+    assert!((treffer[0].1 - soll).abs() < 1e-12, "{treffer:?} != {soll}");
+}
+
+#[test]
+fn haeufigkeit_und_seltenheit_heben_den_rang() {
+    // Gleiche Länge: mehr Vorkommen gewinnt.
+    let t = suche(&["alpha beta beta", "alpha alpha beta"], "alpha", &[0, 1]);
+    assert_eq!(t[0].0, 1);
+    // Der seltene Term zählt mehr als der häufige.
+    let t = suche(
+        &["alpha gamma", "alpha gamma", "alpha gamma", "beta gamma"],
+        "alpha beta",
+        &[0, 1, 2, 3],
+    );
+    assert_eq!(t[0].0, 3);
+}
+
+#[test]
+fn leere_sicht_und_unbekannter_term_ergeben_nichts() {
+    assert!(suche(&["alpha"], "alpha", &[]).is_empty());
+    assert!(suche(&["alpha"], "lambda", &[0]).is_empty());
 }

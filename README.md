@@ -17,7 +17,7 @@ CONTEXTRA vereint zwei Einsatzwelten auf genau einem transaktionalen, offline-f�
 
 Kernmerkmale:
 - **Vollständig lokal & offline (`INV-EGRESS-1`):** Keine Cloud-Pflicht, kein offener Netzwerk-Port im Kern.
-- **Deutsche & mehrsprachige Volltextsuche (`contextra-text`):** BM25 + Block-Max-WAND + `search_stoppable` mit deutschem Analyzer (`ß`→`ss`, Umlaute, Komposita-Zerlegung) und optionalem Feature `domain-vocabs`.
+- **Deutsche & mehrsprachige Volltextsuche (`contextra-text`):** BM25 + `search_stoppable` mit deutschem Analyzer (`ß`→`ss`, Umlaute, Komposita-Zerlegung) und optionalem Feature `domain-vocabs`.
 - **Vektorsuche (`contextra-vector`, `contextra-simd`, `contextra-infer-http`):** Flat/SQ8, HNSW und ACORN; lokale Embeddings (z. B. Ollama) optional, ohne Embedder arbeitet BM25-only degradiert weiter.
 - **Gegen Prozessabsturz und Fehlerinjektion geprüfte Persistenz (`contextra-store`):** Eigener Speicher mit atomaren Commits und Fehlerinjektions-Tests (`C-01`, `C-06`). **Ist:** LSM mit `MFW5`-WAL, `SSTable V5` und `CSG2`-Segmenten (`STORE_FORMAT = 8`). **Ziel 1.0 (`D-211` `Single-Truth-8R`):** Reduktion auf `MFW5`-WAL + `SSTable V5` + `MANIFEST` v3 als einzige Wahrheit ohne `CSG2`/`ACT7`, Lethe/FADE-Compaction, ersetzbare `IndexCache`-Dateien (`Z-9`) und synchroner `0-tokio`-Kern; anschließend revidierte Abnahme `B-539` ([`D-207`](docs/entscheidungen/D-207-store-kern.md) §1.5, [`D-211`](docs/entscheidungen/D-211-single-truth-8r-architekturentscheid.md)).
 - **Verifizierbares Löschen & EU-Compliance:** Physische Entfernung aus aktiven Dateien im `data_dir`, `contextra verify-erased`, Subject-DEK-`CryptoShred` und Ed25519-`DeletionProof` (Soll 1.0) innerhalb einer klar dokumentierten Garantiegrenze.

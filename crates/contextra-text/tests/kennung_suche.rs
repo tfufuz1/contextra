@@ -1,6 +1,5 @@
 //! Ende-zu-Ende: Kennungen (`B-404`) werden über `TextTail` und `search` gefunden,
 //! sowohl über das ganze Token als auch über ihre Teile.
-#![cfg(feature = "types-compat")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use contextra_text::{

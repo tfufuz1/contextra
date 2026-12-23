@@ -15,7 +15,7 @@
 | `contextra-ports` | Ring 0 | stable | ja | `crates/contextra-ports` | `contextra-types` | – |
 | `contextra-simd` | Ring 0 | beta | ja | `crates/contextra-simd` | – | `simd-avx512`, `std` (Default: `std`) |
 | `contextra-sys` | Ring 0 | beta | ja | `crates/contextra-sys` | – | – |
-| `contextra-text` | Ring 0 | beta | ja | `crates/contextra-text` | `contextra-ports` (opt), `contextra-types` | `bm25f`, `domain-vocabs`, `inspect`, `std`, `types-compat` (Default: `std`, `types-compat`, `domain-vocabs`) |
+| `contextra-text` | Ring 0 | beta | ja | `crates/contextra-text` | `contextra-types` | `domain-vocabs` (Default: `domain-vocabs`) |
 | `contextra-types` | Ring 0 | beta | ja | `crates/contextra-types` | – | – |
 | `contextra-vector` | Ring 0 | beta | ja | `crates/contextra-vector` | `contextra-ports`, `contextra-simd`, `contextra-types` | `adaptive-ef`, `rabitq` |
 | `contextra-store` | Ring 1 | beta | ja | `crates/contextra-store` | `contextra-crypto`, `contextra-ports`, `contextra-sys`, `contextra-types` | `fault-injection`, `memory-only-storage`, `test-hooks` |

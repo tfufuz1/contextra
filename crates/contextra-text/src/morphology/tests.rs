@@ -8,26 +8,15 @@ use super::trie::FlatTrie;
 use std::collections::BTreeSet;
 
 // ANCHOR[contextra-text:TEST-MORPH-001]
-// Prüft die Zerlegung deutscher Komposita durch den GermanMorphTokenizer.
+// Komposita und Umlaute über den Analyzer, den das Produkt benutzt.
 #[test]
-fn test_german_tokenizer_splits_compounds() {
-    use crate::tokenizer::Tokenizer;
-    let tok = crate::tokenizer::GermanMorphTokenizer::try_new().expect("try_new succeeds");
-    let tokens = tok.tokenize("Datenbankentwicklung");
-    assert!(tokens.iter().any(|t| t == "Datenbank" || t == "datenbank"));
-}
-
-// ANCHOR[contextra-text:TEST-MORPH-002]
-// Prüft die Normalisierung deutscher Umlaute während der Tokenisierung.
-#[test]
-fn test_german_tokenizer_normalizes_umlauts() {
-    use crate::tokenizer::Tokenizer;
-    let tok = crate::tokenizer::GermanMorphTokenizer::try_new().expect("try_new succeeds");
-    let tokens = tok.tokenize("Bücher");
-    // "Bücher" → "buecher" oder ähnlich
-    assert!(tokens
+fn test_analyzer_splits_compounds_and_folds_umlauts() {
+    let cfg = crate::analyzer::AnalyzerConfig::default();
+    let terme = |text: &str| crate::analyzer::analyze_query(text, &cfg).unwrap();
+    assert!(terme("Datenbankentwicklung")
         .iter()
-        .any(|t: &String| t.contains("ue") || t.contains("buch")));
+        .any(|t| t.as_str() == "datenbank"));
+    assert!(terme("Bücher").iter().any(|t| t.as_str().contains("ue")));
 }
 
 // ANCHOR[contextra-text:TEST-MORPH-003]
@@ -104,24 +93,6 @@ fn test_umlaut_normalization_is_consistent() {
     assert!(
         n1.contains("ue") || n1.contains('ü'),
         "Must either substitute or preserve consistently"
-    );
-}
-
-// ANCHOR[contextra-text:TEST-MORPH-009]
-// Prüft das Ranking-Verhalten von BM25 bei Mehrfachtreffern deutscher Begriffe.
-#[test]
-fn test_bm25_german_ranks_more_matches_higher() {
-    let score_datenbank = crate::bm25::score_term(1, 10, 10.0, 2, 50);
-    let score_server = crate::bm25::score_term(1, 10, 10.0, 2, 50);
-
-    let score_doc1 = score_datenbank;
-    let score_doc2 = score_datenbank + score_server;
-
-    assert!(
-        score_doc2 > score_doc1,
-        "Document matching 2 German terms ({}) must score higher than 1 term ({})",
-        score_doc2,
-        score_doc1
     );
 }
 

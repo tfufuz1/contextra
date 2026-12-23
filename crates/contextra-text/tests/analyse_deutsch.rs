@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use contextra_text::{analyze, analyze_query, Analysis, AnalyzerConfig};
+use proptest::prelude::*;
 
 fn doc(text: &str) -> Vec<String> {
     let mut out = Analysis::default();
@@ -132,4 +133,12 @@ fn pdf_artefakte_stoeren_die_suche_nicht() {
         ],
         true,
     );
+}
+
+proptest! {
+    /// Groß- und Kleinschreibung ändern die Terme nicht.
+    #[test]
+    fn schreibung_aendert_die_terme_nicht(s in "[a-zäöüA-ZÄÖÜ]{1,30}") {
+        prop_assert_eq!(anfrage(&s), anfrage(&s.to_lowercase()));
+    }
 }

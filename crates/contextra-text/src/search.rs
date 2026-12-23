@@ -8,12 +8,16 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 use std::iter::Peekable;
 
-use contextra_types::{ChunkSlot, MAX_SEARCH_K};
+use contextra_types::ChunkSlot;
 use roaring::RoaringBitmap;
 
 use crate::analyzer::Term;
 use crate::error::{Result, TextError};
 use crate::tail::{PostingCursor, PostingSource};
+
+/// Obergrenze für `k` in [`search`]; bewusst größer als der API-Vertrag
+/// `contextra_types::MAX_SEARCH_K` (1.000), weil der Aufrufer Fusionsfenster abfragt (B-409).
+pub const LOCAL_MAX_SEARCH_K: usize = 10_000;
 
 /// BM25-Parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -134,7 +138,7 @@ impl<'a> TermStream<'a> {
 /// sichtbaren Slots enthält, die Zähler des Aufrufers).
 ///
 /// # Errors
-/// [`TextError::InvalidInput`] bei `k` außerhalb `1..=MAX_SEARCH_K` oder ungültigen
+/// [`TextError::InvalidInput`] bei `k` außerhalb `1..=LOCAL_MAX_SEARCH_K` oder ungültigen
 /// Parametern; [`TextError::Corrupt`], wenn eine Quelle zu einem Posting keine Länge kennt.
 pub fn search(
     sources: &[&dyn PostingSource],
@@ -169,9 +173,9 @@ pub fn search_stoppable(
     k: usize,
     should_stop: &dyn Fn() -> bool,
 ) -> Result<(Vec<SlotHit>, bool)> {
-    if k == 0 || k > MAX_SEARCH_K {
+    if k == 0 || k > LOCAL_MAX_SEARCH_K {
         return Err(TextError::InvalidInput(format!(
-            "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {k}"
+            "k muss zwischen 1 und {LOCAL_MAX_SEARCH_K} liegen, ist {k}"
         )));
     }
     let Bm25Params { k1, b } = *params;
@@ -289,9 +293,9 @@ mod tests {
         params: &Bm25Params,
         k: usize,
     ) -> Result<Vec<SlotHit>> {
-        if k == 0 || k > MAX_SEARCH_K {
+        if k == 0 || k > LOCAL_MAX_SEARCH_K {
             return Err(TextError::InvalidInput(format!(
-                "k muss zwischen 1 und {MAX_SEARCH_K} liegen, ist {k}"
+                "k muss zwischen 1 und {LOCAL_MAX_SEARCH_K} liegen, ist {k}"
             )));
         }
         let Bm25Params { k1, b } = *params;
@@ -443,5 +447,29 @@ mod tests {
         assert!(gekuerzt);
         assert_eq!(aufrufe.get(), 1);
         assert!(teil.len() <= 5);
+    }
+
+    /// B-409: Die Engine fragt ein Vielfaches von `k` ab (Fusionsfenster). Das darf über der
+    /// API-Grenze `MAX_SEARCH_K` liegen, sonst fällt das Textsignal weg.
+    #[test]
+    fn kandidatenfenster_ueber_der_api_grenze_liefert_treffer() {
+        let cfg = AnalyzerConfig::default();
+        let mut tail = TextTail::new(TextTailLimits::default());
+        let mut analysis = Analysis::default();
+        analyze("alpha", &cfg, &mut analysis).unwrap();
+        tail.insert(ChunkSlot(0), &analysis).unwrap();
+        let allowed: RoaringBitmap = [0u32].into_iter().collect();
+        let sources: [&dyn PostingSource; 1] = [&tail];
+        let stats = CorpusStats::over(&allowed, &sources);
+        let q = crate::analyzer::analyze_query("alpha", &cfg).unwrap();
+        let params = Bm25Params::default();
+        let hits = search(&sources, &q, &allowed, &stats, &params, 4_000).unwrap();
+        assert_eq!(hits.len(), 1);
+        for k in [0, LOCAL_MAX_SEARCH_K + 1] {
+            assert!(
+                search(&sources, &q, &allowed, &stats, &params, k).is_err(),
+                "k={k}"
+            );
+        }
     }
 }

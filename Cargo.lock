@@ -687,20 +687,12 @@ name = "contextra-text"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "bytes",
- "contextra-ports",
  "contextra-sys",
  "contextra-types",
  "criterion",
- "futures",
- "itoa",
- "parking_lot",
  "proptest",
- "regex",
  "roaring",
- "serde",
  "thiserror",
- "tokio",
  "unicode-normalization",
  "unicode-segmentation",
 ]

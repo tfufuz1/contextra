@@ -67,7 +67,6 @@ deny = [
         "contextra-store", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-testkit",
         "storebench",
-        "contextra-text", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "contextra-vector", # TRANSITION E29, bis 2027-04-30, REQ-ASYNC-1
         "reqwest",
         "tokio-rustls",

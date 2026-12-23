@@ -22,7 +22,6 @@ import sys
 from pathlib import Path
 
 NEW_LAYER_FILES = [
-    "crates/contextra-text/src/erasure.rs",
     "crates/contextra-vector/src/compat/erasure.rs",
 ]
 ERASURE_DIRS = [
