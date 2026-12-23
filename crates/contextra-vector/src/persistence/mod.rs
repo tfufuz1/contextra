@@ -1,5 +1,5 @@
 // FILE-CONTEXT
-// ZWECK: Persistenz-Schicht für HNSW-Dateiserialisierung (`.hnsw`) und Lesen über `pread` mit Block-Cache (mmap optional).
+// ZWECK: Persistenz-Schicht für HNSW-Dateiserialisierung (`.hnsw`) und Lesen über `pread` mit Block-Cache.
 // INVARIANTEN: Zero-Panic bei Deserialisierung; Lesezugriffe überleben POSIX file replace (offener Deskriptor); Fail-closed atomic write.
 // NICHT-OFFENSICHTLICH: MmapIndex hält read-only FD; Schreibvorgänge laufen atomar über .tmp und Rename.
 // HOTSPOTS: persistence/header.rs (HnswHeader::try_from_bytes), persistence/mmap.rs (MmapIndex::open)

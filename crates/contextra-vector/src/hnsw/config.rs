@@ -33,7 +33,7 @@ pub struct HnswConfig {
     /// Quantizer drift ratio threshold above which an index rebuild is recommended.
     pub quantizer_drift_threshold: f32,
     /// Byte-Budget des Block-Cache je geladener Indexdatei (`pread`-Lesepfad, D-174);
-    /// `0` schaltet den Cache ab. Ohne Wirkung mit Feature `mmap`.
+    /// `0` schaltet den Cache ab.
     pub block_cache_bytes: usize,
 }
 

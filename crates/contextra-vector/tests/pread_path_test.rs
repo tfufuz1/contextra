@@ -52,10 +52,6 @@ fn read_all(index: &MmapIndex, nodes: usize) -> Result<(), VectorError> {
     Ok(())
 }
 
-#[cfg_attr(
-    feature = "mmap",
-    ignore = "mit Feature mmap ist die Abbildung der Standard"
-)]
 #[test]
 fn standard_open_liest_per_pread_im_budget() {
     let dir = tempfile::tempdir().unwrap();
@@ -63,9 +59,7 @@ fn standard_open_liest_per_pread_im_budget() {
     write_index(&path, 1_000);
     let index = MmapIndex::open(&path).unwrap();
     read_all(&index, 1_000).unwrap();
-    let stats = index
-        .cache_stats()
-        .expect("Standardpfad muss gecacht lesen");
+    let stats = index.cache_stats();
     assert!(stats.blocks > 0 && stats.hits > 0);
     assert!(stats.charged_bytes <= stats.budget_bytes);
 }
@@ -78,7 +72,7 @@ fn kleines_budget_wird_eingehalten() {
     let budget = 3 * (BLOCK_SIZE + ENTRY_OVERHEAD);
     let index = MmapIndex::open_paged(&path, OpenMode::Fast, budget).unwrap();
     read_all(&index, 2_000).unwrap();
-    let stats = index.cache_stats().unwrap();
+    let stats = index.cache_stats();
     assert!(stats.charged_bytes <= budget, "{stats:?}");
     assert!(stats.evictions > 0, "{stats:?}");
 }

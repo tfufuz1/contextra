@@ -602,7 +602,7 @@ fn fingerprint(
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(12))]
 
-    /// B-13: Standardpfad (bzw. mmap mit Feature `mmap`) und `pread` mit jedem Cache-Budget
+    /// B-13: Standardpfad und `pread` mit jedem Cache-Budget
     /// liefern bitgleiche Bytes und Suchergebnisse.
     #[test]
     fn lesepfade_sind_bitgleich(

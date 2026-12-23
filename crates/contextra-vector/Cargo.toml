@@ -32,8 +32,6 @@ loom = "0.7"
 
 [features]
 default = []
-# Opt-in: Speicherabbildung über `contextra-sys` statt `pread` mit Block-Cache (D-174).
-mmap = []
 # Opt-in (1.2): RaBitQ-Quantisierer, Wiederherstellung aus b792f7f32.
 rabitq = []
 # Opt-in (1.2): adaptives ef (Ada-ef) für die G3-Schattenmessung (D-195, D-200).

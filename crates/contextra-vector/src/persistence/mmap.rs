@@ -1,11 +1,10 @@
 // FILE-CONTEXT
-// ZWECK: Lesen von HNSW-Indexdateien über `pread` + Block-Cache (Standard) oder mmap.
+// ZWECK: Lesen von HNSW-Indexdateien über `pread` + Block-Cache.
 // INVARIANTEN: Zero-Panic bei Deserialisierung; offener Deskriptor überlebt rename/unlink.
 // NICHT-OFFENSICHTLICH: MmapIndex hält read-only FD; Schreibvorgänge laufen atomar über .tmp und Rename.
 // HOTSPOTS: persistence/mmap.rs (MmapIndex::open)
 
 use super::cache::BlockCacheStats;
-#[cfg(not(feature = "mmap"))]
 use super::cache::DEFAULT_BLOCK_CACHE_BYTES;
 use super::source::{ByteSource, Bytes};
 use super::{HnswHeader, NodeRecord};
@@ -106,12 +105,12 @@ fn validate_layout(header: &HnswHeader, header_len: usize, payload_end: usize) -
 }
 
 #[derive(Clone)]
-/// Leser einer HNSW-Indexdatei: `pread` mit Block-Cache (Standard) oder mmap (Feature `mmap`).
+/// Leser einer HNSW-Indexdatei über `pread` mit Block-Cache.
 ///
 /// Felder sind privat (Kapselung, WP-4). Vertrag: Eine Datei ist nach dem Commit immutable;
 /// Writer ersetzen sie ausschließlich per `rename` (siehe `persistence::durable`). Ein In-Place-
-/// Truncate durch Dritte liegt außerhalb dieses Vertrags: `pread` meldet dann einen Fehler, ein
-/// Mapping (Feature `mmap`) endet in SIGBUS. Klone teilen Datei und Cache.
+/// Truncate durch Dritte liegt außerhalb dieses Vertrags: `pread` meldet dann einen Fehler.
+/// Klone teilen Datei und Cache.
 pub struct MmapIndex {
     source: std::sync::Arc<ByteSource>,
     header: HnswHeader,
@@ -124,9 +123,9 @@ impl MmapIndex {
         &self.header
     }
 
-    /// Zähler des Block-Cache; `None`, wenn die Datei per mmap gelesen wird.
+    /// Zähler des Block-Cache.
     #[must_use]
-    pub fn cache_stats(&self) -> Option<BlockCacheStats> {
+    pub fn cache_stats(&self) -> BlockCacheStats {
         self.source.cache_stats()
     }
 
@@ -136,7 +135,7 @@ impl MmapIndex {
         offset: usize,
         len: usize,
         missing: &'static str,
-    ) -> Result<Bytes<'_>> {
+    ) -> Result<Bytes> {
         self.source
             .read(offset, len)?
             .ok_or_else(|| VectorError::Io(missing.into()))
@@ -149,19 +148,13 @@ impl MmapIndex {
 
     /// Öffnet eine Indexdatei im gewählten Prüfmodus.
     ///
-    /// Lesequelle ist `pread` mit [`DEFAULT_BLOCK_CACHE_BYTES`](super::DEFAULT_BLOCK_CACHE_BYTES); mit Feature `mmap` eine
-    /// Speicherabbildung. Die Headerlänge folgt aus dem Versionsfeld
+    /// Der Block-Cache erhält [`DEFAULT_BLOCK_CACHE_BYTES`]. Die Headerlänge folgt aus dem Versionsfeld
     /// ([`HnswHeader::encoded_len`]), nie aus der Dateigröße.
     pub fn open_with(path: impl AsRef<std::path::Path>, mode: OpenMode) -> Result<Self> {
-        let file = Self::open_file(path.as_ref())?;
-        #[cfg(feature = "mmap")]
-        let source = ByteSource::mapped(&file)?;
-        #[cfg(not(feature = "mmap"))]
-        let source = ByteSource::paged(file, DEFAULT_BLOCK_CACHE_BYTES)?;
-        Self::from_source(source, mode)
+        Self::open_paged(path, mode, DEFAULT_BLOCK_CACHE_BYTES)
     }
 
-    /// Öffnet immer über `pread`, mit eigenem Byte-Budget für den Block-Cache (`0` = ohne Cache).
+    /// Wie [`Self::open_with`] mit eigenem Byte-Budget für den Block-Cache (`0` = ohne Cache).
     pub fn open_paged(
         path: impl AsRef<std::path::Path>,
         mode: OpenMode,
@@ -250,7 +243,7 @@ impl MmapIndex {
         NodeRecord::from_bytes(&slice)
     }
 
-    pub(crate) fn get_vector(&self, record: &NodeRecord) -> Result<Bytes<'_>> {
+    pub(crate) fn get_vector(&self, record: &NodeRecord) -> Result<Bytes> {
         let dim = self.header.dimension() as usize;
         let size = if self.header.is_quantized() {
             dim

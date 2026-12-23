@@ -607,9 +607,6 @@ impl HnswIndex {
                 tracing::warn!(error = %e, "sweep of stale HNSW tmp files failed");
             }
         }
-        #[cfg(feature = "mmap")]
-        let mmap_index = crate::persistence::MmapIndex::open(path)?;
-        #[cfg(not(feature = "mmap"))]
         let mmap_index = crate::persistence::MmapIndex::open_paged(
             path,
             crate::persistence::OpenMode::Full,

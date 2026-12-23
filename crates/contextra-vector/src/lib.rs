@@ -2,8 +2,8 @@
 //!
 //! Der Graph liegt im RAM. Snapshots schreibt [`persistence::durable`] atomar
 //! (tmp -> fsync -> rename -> fsync(dir)); gelesen werden sie per `pread` mit
-//! budgetiertem S3-FIFO-Block-Cache ([`MmapIndex`], D-174); mmap nur mit Feature `mmap`.
-//! Der Crate enthält kein `unsafe`: mmap liegt in `contextra-sys`, SIMD in `contextra-simd`.
+//! budgetiertem S3-FIFO-Block-Cache ([`MmapIndex`], D-174).
+//! Der Crate enthält kein `unsafe`: Datei-I/O-Helfer liegen in `contextra-sys`, SIMD in `contextra-simd`.
 
 #![forbid(unsafe_code)]
 // WP-VEC-7: Zero-Panic & Checked Casts
