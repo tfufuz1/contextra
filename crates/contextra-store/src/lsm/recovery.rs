@@ -799,6 +799,16 @@ impl LsmStorage {
             time_index = TimeIndex::from_decoded(decoded)?;
         }
 
+        if cfg!(debug_assertions) {
+            verify_catalog_rows(
+                &sstables_vec,
+                erasure.gate_ref(),
+                &initial_state,
+                &time_index,
+            )?;
+        }
+        let persisted_time_entries = time_index.len();
+
         let mut wal_segments = list_mfw5_segments(&store_io, &config.path)?;
         let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
         // I-STO-7: Segmente unter dem Checkpoint stammen aus einem Absturz zwischen Manifest
@@ -961,7 +971,10 @@ impl LsmStorage {
                     crate::limits::check_replayable(&batch.ops, batch.commit_seq.as_u64())?;
                     // Dieselbe Mutation wie im Aktor (ST-05): ein Frame, den der Aktor zugelassen
                     // hat, muss sich hier anwenden lassen; sonst ist das WAL nicht vertrauenswürdig.
-                    if initial_state.apply_batch(&batch.ops).is_err() {
+                    if initial_state
+                        .apply_batch(batch.commit_seq, &batch.ops)
+                        .is_err()
+                    {
                         return Err(ContextraError::WalApplyFailed {
                             seq: batch.commit_seq.as_u64(),
                         });
@@ -1314,6 +1327,7 @@ impl LsmStorage {
             budget: Arc::clone(&budget_ledger),
             initial_seq: highest_seq,
             initial_time_index: time_index,
+            persisted_time_entries,
             active_seg_id,
             active_seg_path,
             active_seg_offset,
@@ -1463,6 +1477,62 @@ impl LsmStorage {
     }
 }
 
+/// Baut Katalog und Zeitindex aus den SSTables. Was ein laufender Löschauftrag verwerfen darf,
+/// gilt als verworfen, auch wenn seine Bereinigung noch aussteht.
+fn load_catalog_rows(
+    ssts: &[Arc<SstableReader>],
+    gate: &crate::erasure::gate::StoreGate,
+) -> Result<(super::catalog_state::CatalogState, TimeIndex)> {
+    let mut catalog = super::catalog_state::CatalogState::default();
+    let mut time_index = TimeIndex::new();
+    super::catalog_kv::for_each_row(
+        ssts,
+        |key, seq| may_drop(gate, key, seq),
+        |row| match row {
+            super::catalog_kv::CatalogRow::TimeIndex(entries) => entries
+                .into_iter()
+                .try_for_each(|(unix_ms, seq)| time_index.record(unix_ms, seq)),
+            row => catalog.insert_row(row),
+        },
+    )?;
+    Ok((catalog, time_index))
+}
+
+fn may_drop(gate: &crate::erasure::gate::StoreGate, key: &[u8], seq: u64) -> bool {
+    gate.is_active()
+        && gate.discard_rule(key, contextra_types::Seq(seq))
+            == contextra_ports::gate::DiscardRule::MayDrop
+}
+
+/// Vergleicht die Katalogzeilen mit `ACT8` und Zeitindex-Datei (`B-585` Schritt 4). Nur in
+/// Debug-Bauten, damit jeder Testlauf jedes Öffnen prüft.
+fn verify_catalog_rows(
+    ssts: &[Arc<SstableReader>],
+    gate: &crate::erasure::gate::StoreGate,
+    snapshot: &super::catalog_state::CatalogState,
+    snapshot_times: &TimeIndex,
+) -> Result<()> {
+    let (catalog, times) = load_catalog_rows(ssts, gate)?;
+    let mut expected = snapshot.clone();
+    expected.forget_hidden_sources(|key| may_drop(gate, key, 0));
+    if catalog != expected {
+        return Err(ContextraError::Internal(
+            format!("Katalogzeilen weichen von ACT8 ab: {catalog:?} statt {expected:?}").into(),
+        ));
+    }
+    if times != *snapshot_times {
+        return Err(ContextraError::Internal(
+            format!(
+                "Zeitindex-Zeilen weichen ab: {} statt {} Einträge",
+                times.len(),
+                snapshot_times.len()
+            )
+            .into(),
+        ));
+    }
+    Ok(())
+}
+
 const ORPHAN_OPEN_GEN_FILE: &str = ".open_gen";
 const ORPHAN_RETENTION_OPENS: u64 = 2;
 
@@ -1574,10 +1644,32 @@ pub(crate) const fn resolve_reserve_fallback(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_reserve_fallback;
+    use super::{resolve_reserve_fallback, verify_catalog_rows};
     use contextra_types::{
         DeploymentProfile, ERASE_RESERVE_MIN_BASE, ERASE_RESERVE_MIN_EDGE, ERASE_RESERVE_MIN_MICRO,
     };
+
+    /// R-12: Der Vergleich beim Öffnen muss fehlende Zeilen auch melden.
+    #[test]
+    fn missing_catalog_rows_are_reported() {
+        use crate::lsm::catalog_state::CatalogState;
+        use contextra_types::{CatalogColId, CollectionName, CommitSeq, TenantId};
+        let gate = crate::erasure::gate::StoreGate::new();
+        let (empty, no_times) = (CatalogState::default(), crate::time_index::TimeIndex::new());
+        assert!(verify_catalog_rows(&[], &gate, &empty, &no_times).is_ok());
+
+        let name = CollectionName::try_new("akten").unwrap();
+        let put = crate::lsm::catalog_state::catalog_put(TenantId(1), &name, CatalogColId(1));
+        let mut state = CatalogState::default();
+        state
+            .apply_batch(CommitSeq::ZERO.next().unwrap(), &[put])
+            .unwrap();
+        assert!(verify_catalog_rows(&[], &gate, &state, &no_times).is_err());
+
+        let mut times = crate::time_index::TimeIndex::new();
+        times.record(5, CommitSeq::ZERO.next().unwrap()).unwrap();
+        assert!(verify_catalog_rows(&[], &gate, &empty, &times).is_err());
+    }
 
     #[test]
     fn reserve_fallback_folgt_dem_profil() {

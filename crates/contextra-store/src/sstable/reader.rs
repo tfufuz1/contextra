@@ -389,6 +389,8 @@ pub struct SstableReader {
     /// können Versionen mit `seq < history_floor` verworfen worden sein. Nur im Speicher;
     /// beim Öffnen 0, denn jeder Leser eines neuen Prozesses liegt über allen Altdaten.
     history_floor: AtomicU64,
+    /// Zwischenspeicher für [`Self::first_data_key`].
+    pub(super) first_data_key: std::sync::OnceLock<Option<Bytes>>,
 }
 
 impl SstableReader {
@@ -854,6 +856,7 @@ impl SstableReader {
             has_crc,
             format_version,
             history_floor: AtomicU64::new(0),
+            first_data_key: std::sync::OnceLock::new(),
         })
     }
 

@@ -81,13 +81,14 @@ impl SmallJobSet {
 ///
 /// Der Vektor eines Datensatzes gehört immer zu dessen Löschauftrag (`B-545`): Ein Auftrag
 /// nennt nur den Datensatz, und bliebe der Vektor liegen, fände ihn danach niemand mehr.
+/// Ebenso die Quellenzeile des Katalogs zu ihrem Manifest (`B-585`).
 pub(crate) fn scope_contains(scope: &KeyScope, key: &[u8]) -> bool {
     rules_contain(scope, key)
-        || crate::record::owner_record_key(key).is_some_and(|owner| rules_contain(scope, &owner))
+        || crate::record::owner_key(key).is_some_and(|owner| rules_contain(scope, &owner))
 }
 
-/// Wie [`KeyScope::could_overlap_range`], erfasst aber auch die Vektoren der Datensätze:
-/// Eine SSTable kann nur Vektoren tragen, deren Datensätze in einer anderen liegen.
+/// Wie [`KeyScope::could_overlap_range`], erfasst aber auch die Vektoren der Datensätze: Eine
+/// SSTable kann nur Vektoren tragen, deren Datensätze in einer anderen liegen.
 pub(crate) fn scope_overlaps_range(scope: &KeyScope, min: &[u8], max: &[u8]) -> bool {
     if scope.could_overlap_range(min, max) {
         return true;
@@ -103,6 +104,28 @@ pub(crate) fn scope_overlaps_range(scope: &KeyScope, min: &[u8], max: &[u8]) -> 
                     }
                 })
         })
+}
+
+/// Ob `sst` Schlüssel aus `scope` tragen kann, samt Vektoren und Quellenzeilen (`B-585`).
+/// Falsch-positiv erlaubt, falsch-negativ nie; ein Lesefehler zählt als Treffer.
+#[cfg(not(contextra_loom))]
+pub(crate) fn scope_touches_sstable(scope: &KeyScope, sst: &crate::sstable::SstableReader) -> bool {
+    let (first, last) = (sst.first_key().as_ref(), sst.last_key().as_ref());
+    if first.is_empty() && last.is_empty() {
+        return true;
+    }
+    let in_data = match sst.first_data_key() {
+        Ok(Some(first)) => scope_overlaps_range(scope, first, last),
+        Ok(None) => false,
+        Err(_) => true,
+    };
+    in_data
+        || (crate::catalog_key::is_reserved(first)
+            && scope.rules().iter().any(|(pattern, verdict)| {
+                *verdict == Verdict::In
+                    && crate::catalog_key::source_sibling_prefix(pattern)
+                        .is_some_and(|p| sst.holds_prefix(&p).unwrap_or(true))
+            }))
 }
 
 fn rules_contain(scope: &KeyScope, key: &[u8]) -> bool {
@@ -189,7 +212,7 @@ impl KeyIndex {
 
         let mut candidate_indices: Vec<usize> = Vec::new();
         self.collect_candidates(raw_key, &mut candidate_indices);
-        if let Some(owner) = crate::record::owner_record_key(raw_key) {
+        if let Some(owner) = crate::record::owner_key(raw_key) {
             self.collect_candidates(&owner, &mut candidate_indices);
         }
 

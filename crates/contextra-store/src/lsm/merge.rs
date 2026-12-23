@@ -230,8 +230,18 @@ impl MergeScan {
         })
     }
 
-    /// Nächster Schlüssel mit seiner sichtbarsten Version (auch Tombstones).
+    /// Nächster Schlüssel mit seiner sichtbarsten Version (auch Tombstones). Katalogzeilen
+    /// gehören dem Store und kommen nie in einem Scan vor.
     pub(super) fn next_version(&mut self) -> Result<Option<Version>> {
+        loop {
+            match self.next_raw_version()? {
+                Some(version) if crate::catalog_key::is_reserved(&version.key) => {}
+                other => return Ok(other),
+            }
+        }
+    }
+
+    fn next_raw_version(&mut self) -> Result<Option<Version>> {
         let Some(key) = self
             .sources
             .iter()

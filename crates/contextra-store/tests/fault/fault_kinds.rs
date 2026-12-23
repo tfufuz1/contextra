@@ -730,3 +730,50 @@ async fn nicht_entfernbare_sst_beim_oeffnen_bleibt_ausstehend() {
     let s = disk.open(disk.cfg()).await;
     assert!(s.erasure_outstanding_files().await.unwrap() > 0);
 }
+
+/// `B-585`: Geänderte Katalogzeilen gelten erst mit dem geglückten Flush als geschrieben. Fehlt
+/// der Platz an einer beliebigen Stelle, nimmt der nächste Flush sie wieder mit. Das Öffnen
+/// vergleicht sie mit dem Aktorzustand und scheiterte sonst.
+#[tokio::test]
+async fn katalogzeilen_ueberstehen_einen_gescheiterten_flush() {
+    let create = |dim: u32| CommitRequest::CreateCollection {
+        tenant: TenantId(1),
+        name: CollectionName::try_new("akten").expect("name"),
+        expected_dim: Some(dim),
+        fingerprint_bytes: Some(vec![7].into()),
+    };
+    let mut retried = 0;
+    for nth in 1.. {
+        let disk = Disk::new();
+        let s = disk.open(disk.cfg()).await;
+        let out = s.submit_commit(create(4)).await;
+        assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+        let before = disk.vfs.inner.op_count();
+        disk.vfs.inner.fail_op(before + nth, ErrKind::NoSpace);
+        let first = s.flush().await;
+        let done = disk.vfs.inner.op_count() < before + nth;
+        if first.is_err() && s.flush().await.is_ok() {
+            retried += 1;
+        }
+        // Ein vergifteter Store meldet beim Schließen einen Fehler, das WAL bleibt vollständig.
+        let closed = s.close().await;
+        assert!(closed.is_ok() || first.is_err(), "Op {nth}: {closed:?}");
+        drop(s);
+
+        let s = disk.open(disk.cfg()).await;
+        // Nur die gemerkte Bindung an Dimension 4 lehnt 5 so ab.
+        let out = s.submit_commit(create(5)).await;
+        assert!(
+            matches!(
+                out,
+                CommitOutcome::Rejected(ContextraError::ModelMismatch(_))
+            ),
+            "Op {nth}: {out:?}"
+        );
+        s.close().await.expect("close");
+        if done {
+            break;
+        }
+    }
+    assert!(retried > 0, "kein Flush wurde wiederholt");
+}

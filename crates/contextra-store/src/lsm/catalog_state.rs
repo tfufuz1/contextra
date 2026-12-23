@@ -6,13 +6,16 @@
 //! nach Konstruktion gleich dem Replay-Zustand. Eine Transaktion wird ganz oder gar nicht
 //! übernommen: Scheitert eine Operation, rollt `Drop` alle vorherigen zurück.
 
+use super::catalog_kv::{CatalogRow, ChangedRow, CollectionRow};
+use crate::catalog_key::CatalogKey;
 use crate::record::{
     catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_key,
 };
 use bytes::Bytes;
 use contextra_ports::WalOp;
 use contextra_types::{
-    CatalogColId, ChunkSlot, CollectionName, ContextraError, DocKey, GenerationId, Result, TenantId,
+    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, GenerationId,
+    Result, TenantId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,9 +30,12 @@ pub(crate) struct ColMeta {
     pub next_slot: u32,
     /// Gebundener Embedding-Fingerprint `(dim, bytes)`.
     pub fingerprint: Option<(u32, Vec<u8>)>,
-    /// Höchste Version aller aus dem Katalog entfernten Quellen (`D-222` Nr. 2). Neue
-    /// Dokumente beginnen darüber; sonst kehrte eine gelöschte Version zurück (ABA, `D-83`),
+    /// Höchste Version aller je ausgeblendeten Quellen (`D-222` Nr. 2). Neue Dokumente beginnen
+    /// darüber; sonst kehrte nach der Bereinigung eine gelöschte Version zurück (ABA, `D-83`),
     /// ohne dass der Katalog dafür Dokumentschlüssel behalten müsste.
+    ///
+    /// Steigt beim Ausblenden, nicht erst bei der Bereinigung: So ändert nur ein Commit die
+    /// Collection-Zeile, und zu einer Sequenz gibt es nie zwei Fassungen (`B-585`).
     pub version_floor: u64,
 }
 
@@ -199,7 +205,8 @@ pub(crate) fn generation_value(generation: GenerationId, next_slot: u32) -> Byte
 /// Rohe `KvPut`/`KvDelete` darauf sind verboten (ST-04); die Prüfung nutzt dieselben
 /// Decoder wie [`CatalogState::apply`].
 pub(crate) fn is_system_key(key: &[u8]) -> bool {
-    decode_catalog_key(key).is_some()
+    crate::catalog_key::is_reserved(key)
+        || decode_catalog_key(key).is_some()
         || decode_record_key(key).is_some()
         || decode_manifest_key(key).is_some()
         || decode_col_meta_key(key).is_some()
@@ -230,14 +237,29 @@ pub struct CatalogState {
     retired: BTreeSet<SlotKey>,
     /// Abgeleitet aus `names`: nächste freie `CatalogColId` je Mandant.
     next_col_ids: BTreeMap<TenantId, u32>,
+    changed: ChangedKeys,
 }
+
+/// Zeilen, die sich seit der letzten Flush-Barriere geändert haben, mit der Sequenz der letzten
+/// Änderung. Für den Vergleich zweier Stände ohne Bedeutung.
+#[derive(Debug, Clone, Default)]
+struct ChangedKeys(BTreeMap<CatalogKey, CommitSeq>);
+
+impl PartialEq for ChangedKeys {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ChangedKeys {}
 
 enum Undo {
     Name((TenantId, CollectionName), Option<CatalogColId>),
     Col(ColKey, Option<ColMeta>),
     Doc(DocMapKey, Option<DocState>),
     RetiredInserted(SlotKey),
-    RetiredRemoved(Vec<SlotKey>),
+    /// Slots, die der Wechsel weg von dieser Generation gegenstandslos macht.
+    RetiredRemoved(GenerationId, Vec<SlotKey>),
     NextColId(TenantId, Option<u32>),
 }
 
@@ -311,6 +333,9 @@ impl CatalogState {
         let Some(removed) = self.docs.remove(key) else {
             return;
         };
+        self.changed
+            .0
+            .remove(&CatalogKey::Source((key.0, key.1), key.2.clone()));
         if let Some(meta) = self.cols.get_mut(&(key.0, key.1)) {
             meta.version_floor = meta.version_floor.max(removed.version);
         }
@@ -362,13 +387,89 @@ impl CatalogState {
         }
     }
 
-    /// Wendet alle Operationen eines Frames atomar an (Replay).
-    pub(crate) fn apply_batch(&mut self, ops: &[WalOp]) -> Result<()> {
+    /// Wendet alle Operationen des Frames `seq` atomar an (Replay).
+    pub(crate) fn apply_batch(&mut self, seq: CommitSeq, ops: &[WalOp]) -> Result<()> {
         let mut txn = self.begin();
         for op in ops {
             txn.apply(op)?;
         }
-        txn.commit();
+        txn.commit(seq);
+        Ok(())
+    }
+
+    /// Kodiert alle seit dem letzten Aufruf geänderten Zeilen für den nächsten Flush.
+    pub(crate) fn take_changed_rows(&mut self) -> Result<Vec<ChangedRow>> {
+        let names: BTreeMap<ColKey, &CollectionName> = self
+            .names
+            .iter()
+            .map(|((tenant, name), col)| ((*tenant, *col), name))
+            .collect();
+        let mut rows = Vec::with_capacity(self.changed.0.len());
+        for (key, seq) in &self.changed.0 {
+            let value = match key {
+                CatalogKey::Collection(col) => {
+                    let (Some(name), Some(meta)) = (names.get(col), self.cols.get(col)) else {
+                        return Err(not_found(col.0, col.1));
+                    };
+                    let row = CollectionRow {
+                        name: (*name).clone(),
+                        meta: meta.clone(),
+                    };
+                    Some(row.encode()?)
+                }
+                CatalogKey::Source((tenant, col), doc_key) => {
+                    match self.docs.get(&(*tenant, *col, doc_key.clone())) {
+                        Some(doc) => Some(super::catalog_kv::encode_source(doc)?),
+                        // Bereinigt: Die Zeile entfernt der Löschlauf, ein Grabstein bliebe.
+                        None => continue,
+                    }
+                }
+                CatalogKey::Retired(col, gen, slot) => {
+                    let live = self.cols.get(col).is_some_and(|m| m.generation == *gen)
+                        && self.retired.contains(&(col.0, col.1, *slot));
+                    live.then(|| seq.as_u64().to_le_bytes().to_vec())
+                }
+                CatalogKey::TimeIndex(_) => continue,
+            };
+            rows.push(ChangedRow {
+                key: key.encode(),
+                value,
+                seq: *seq,
+            });
+        }
+        self.changed.0.clear();
+        Ok(rows)
+    }
+
+    /// Nimmt eine Zeile aus den SSTables auf. Collections müssen vor ihren Quellen und Slots
+    /// kommen; die Schlüsselreihenfolge stellt das sicher.
+    pub(crate) fn insert_row(&mut self, row: CatalogRow) -> Result<()> {
+        match row {
+            CatalogRow::Collection((tenant, col), row) => {
+                if self.names.insert((tenant, row.name), col).is_some() {
+                    return Err(bad_value("catalog"));
+                }
+                self.cols.insert((tenant, col), row.meta);
+                let next = self.next_col_ids.entry(tenant).or_insert(1);
+                *next = (*next).max(col.as_u32().saturating_add(1));
+            }
+            CatalogRow::Source((tenant, col), doc_key, doc) => {
+                if !self.cols.contains_key(&(tenant, col)) {
+                    return Err(not_found(tenant, col));
+                }
+                self.docs.insert((tenant, col, doc_key), doc);
+            }
+            CatalogRow::Retired((tenant, col), gen, slot) => {
+                let meta = self
+                    .cols
+                    .get(&(tenant, col))
+                    .ok_or_else(|| not_found(tenant, col))?;
+                if meta.generation == gen {
+                    self.retired.insert((tenant, col, slot));
+                }
+            }
+            CatalogRow::TimeIndex(_) => {}
+        }
         Ok(())
     }
 }
@@ -388,9 +489,36 @@ impl CatalogTxn<'_> {
         self.state
     }
 
-    /// Übernimmt alle Operationen.
-    pub(crate) fn commit(mut self) {
+    /// Übernimmt alle Operationen als Stand von `seq`.
+    pub(crate) fn commit(mut self, seq: CommitSeq) {
         self.committed = true;
+        let state = &mut *self.state;
+        for undo in &self.undo {
+            let mut mark = |key| {
+                state.changed.0.insert(key, seq);
+            };
+            match undo {
+                Undo::Col(col, _) => mark(CatalogKey::Collection(*col)),
+                Undo::Doc((tenant, col, doc_key), _) => {
+                    mark(CatalogKey::Source((*tenant, *col), doc_key.clone()));
+                }
+                Undo::RetiredInserted((tenant, col, slot)) => {
+                    let col = (*tenant, *col);
+                    // Ausblenden prüft gegen die aktive Generation, die Collection gibt es also.
+                    if let Some(meta) = state.cols.get(&col) {
+                        let key = CatalogKey::Retired(col, meta.generation, *slot);
+                        state.changed.0.insert(key, seq);
+                    }
+                }
+                Undo::RetiredRemoved(gen, slots) => {
+                    for (tenant, col, slot) in slots {
+                        mark(CatalogKey::Retired((*tenant, *col), *gen, *slot));
+                    }
+                }
+                // Der Name steht in der Collection-Zeile, die nächste freie Kennung folgt daraus.
+                Undo::Name(..) | Undo::NextColId(..) => {}
+            }
+        }
     }
 
     fn set_name(&mut self, key: (TenantId, CollectionName), val: Option<CatalogColId>) {
@@ -602,7 +730,7 @@ impl CatalogTxn<'_> {
                     if generation <= meta.generation {
                         return Err(bad_value("generation"));
                     }
-                    meta.generation = generation;
+                    let old_generation = std::mem::replace(&mut meta.generation, generation);
                     meta.next_slot = u32::from_le_bytes(next);
                     let removed: Vec<SlotKey> = self
                         .state
@@ -613,7 +741,8 @@ impl CatalogTxn<'_> {
                     for k in &removed {
                         self.state.retired.remove(k);
                     }
-                    self.undo.push(Undo::RetiredRemoved(removed));
+                    self.undo
+                        .push(Undo::RetiredRemoved(old_generation, removed));
                 }
             }
             self.set_col((tenant, col), meta);
@@ -636,6 +765,11 @@ impl CatalogTxn<'_> {
                 return Err(ContextraError::invalid_input(
                     "manifest delete of absent document",
                 ));
+            }
+            let mut meta = self.existing_col(mk.0, mk.1)?;
+            if meta.version_floor < cur.version {
+                meta.version_floor = cur.version;
+                self.set_col((mk.0, mk.1), meta);
             }
             self.set_doc(
                 mk,
@@ -683,7 +817,7 @@ impl Drop for CatalogTxn<'_> {
                 Undo::RetiredInserted(k) => {
                     self.state.retired.remove(&k);
                 }
-                Undo::RetiredRemoved(ks) => self.state.retired.extend(ks),
+                Undo::RetiredRemoved(_, ks) => self.state.retired.extend(ks),
                 Undo::NextColId(t, Some(v)) => {
                     self.state.next_col_ids.insert(t, v);
                 }
@@ -924,6 +1058,8 @@ impl CatalogState {
 mod tests {
     use super::*;
 
+    const SEQ: CommitSeq = CommitSeq::from_wire(1);
+
     fn t() -> TenantId {
         TenantId(1)
     }
@@ -931,7 +1067,7 @@ mod tests {
     fn created() -> CatalogState {
         let mut s = CatalogState::default();
         let name = CollectionName::try_new("docs").unwrap();
-        s.apply_batch(&[catalog_put(t(), &name, CatalogColId(1))])
+        s.apply_batch(SEQ, &[catalog_put(t(), &name, CatalogColId(1))])
             .unwrap();
         s
     }
@@ -947,7 +1083,7 @@ mod tests {
                 slot: ChunkSlot(0),
                 record_bytes: Bytes::new(),
             };
-            assert!(s.apply_batch(&[put]).is_err(), "{gen:?}");
+            assert!(s.apply_batch(SEQ, &[put]).is_err(), "{gen:?}");
         }
         let ok = WalOp::PutRecord {
             tenant: t(),
@@ -956,14 +1092,14 @@ mod tests {
             slot: ChunkSlot(0),
             record_bytes: Bytes::new(),
         };
-        s.apply_batch(&[ok]).unwrap();
+        s.apply_batch(SEQ, &[ok]).unwrap();
         let stale_retire = WalOp::Retire {
             tenant: t(),
             col: CatalogColId(1),
             gen: GenerationId(1),
             slot: ChunkSlot(0),
         };
-        assert!(s.apply_batch(&[stale_retire]).is_err());
+        assert!(s.apply_batch(SEQ, &[stale_retire]).is_err());
     }
 
     #[test]
@@ -985,39 +1121,42 @@ mod tests {
                 slot: ChunkSlot(5),
             },
         ];
-        assert!(s.apply_batch(&ops).is_err());
+        assert!(s.apply_batch(SEQ, &ops).is_err());
         assert_eq!(s, before);
     }
 
     #[test]
     fn snapshot_roundtrip() {
         let mut s = created();
-        s.apply_batch(&[
-            WalOp::KvPut {
-                key: fingerprint_key(t(), CatalogColId(1)),
-                value: Bytes::from_static(&[3, 0, 0, 0, 9]),
-            },
-            WalOp::PutRecord {
-                tenant: t(),
-                col: CatalogColId(1),
-                gen: GenerationId::INITIAL,
-                slot: ChunkSlot(0),
-                record_bytes: Bytes::new(),
-            },
-            WalOp::Retire {
-                tenant: t(),
-                col: CatalogColId(1),
-                gen: GenerationId::INITIAL,
-                slot: ChunkSlot(0),
-            },
-            WalOp::PutManifest {
-                tenant: t(),
-                col: CatalogColId(1),
-                expected_version: None,
-                doc_key: DocKey::try_new(b"d".to_vec()).unwrap(),
-                manifest_bytes: Bytes::new(),
-            },
-        ])
+        s.apply_batch(
+            SEQ,
+            &[
+                WalOp::KvPut {
+                    key: fingerprint_key(t(), CatalogColId(1)),
+                    value: Bytes::from_static(&[3, 0, 0, 0, 9]),
+                },
+                WalOp::PutRecord {
+                    tenant: t(),
+                    col: CatalogColId(1),
+                    gen: GenerationId::INITIAL,
+                    slot: ChunkSlot(0),
+                    record_bytes: Bytes::new(),
+                },
+                WalOp::Retire {
+                    tenant: t(),
+                    col: CatalogColId(1),
+                    gen: GenerationId::INITIAL,
+                    slot: ChunkSlot(0),
+                },
+                WalOp::PutManifest {
+                    tenant: t(),
+                    col: CatalogColId(1),
+                    expected_version: None,
+                    doc_key: DocKey::try_new(b"d".to_vec()).unwrap(),
+                    manifest_bytes: Bytes::new(),
+                },
+            ],
+        )
         .unwrap();
         assert_eq!(CatalogState::decode(&s.encode().unwrap()).unwrap(), s);
     }
@@ -1059,12 +1198,15 @@ mod tests {
     #[test]
     fn delete_keeps_source_slots_as_retired() {
         let mut s = created();
-        s.apply_batch(&[put_manifest(&[0, 1], None)]).unwrap();
+        s.apply_batch(SEQ, &[put_manifest(&[0, 1], None)]).unwrap();
         let rec = s.source(t(), CatalogColId(1), &dk()).unwrap();
         assert_eq!(rec.state, SourceState::Active);
-        s.apply_batch(&[WalOp::KvDelete {
-            key: manifest_key(t(), CatalogColId(1), &dk()),
-        }])
+        s.apply_batch(
+            SEQ,
+            &[WalOp::KvDelete {
+                key: manifest_key(t(), CatalogColId(1), &dk()),
+            }],
+        )
         .unwrap();
         let rec = s.source(t(), CatalogColId(1), &dk()).unwrap();
         assert_eq!(rec.state, SourceState::Retired);
@@ -1076,11 +1218,14 @@ mod tests {
     #[test]
     fn slots_accumulate_across_versions_until_purged() {
         let mut s = created();
-        s.apply_batch(&[put_manifest(&[0], None)]).unwrap();
-        s.apply_batch(&[put_manifest(&[1], Some(1))]).unwrap();
-        s.apply_batch(&[WalOp::KvDelete {
-            key: manifest_key(t(), CatalogColId(1), &dk()),
-        }])
+        s.apply_batch(SEQ, &[put_manifest(&[0], None)]).unwrap();
+        s.apply_batch(SEQ, &[put_manifest(&[1], Some(1))]).unwrap();
+        s.apply_batch(
+            SEQ,
+            &[WalOp::KvDelete {
+                key: manifest_key(t(), CatalogColId(1), &dk()),
+            }],
+        )
         .unwrap();
         let rec = s.source(t(), CatalogColId(1), &dk()).unwrap();
         assert_eq!(rec.slots, BTreeSet::from([ChunkSlot(0), ChunkSlot(1)]));
@@ -1096,7 +1241,7 @@ mod tests {
     #[test]
     fn active_source_cannot_be_marked_purged() {
         let mut s = created();
-        s.apply_batch(&[put_manifest(&[0], None)]).unwrap();
+        s.apply_batch(SEQ, &[put_manifest(&[0], None)]).unwrap();
         assert!(s.mark_purged(t(), CatalogColId(1), &dk()).is_err());
         // Unbekannt heißt schon entfernt.
         s.mark_purged(
@@ -1109,14 +1254,17 @@ mod tests {
 
     fn deleted_after(versions: u64) -> CatalogState {
         let mut s = created();
-        s.apply_batch(&[put_manifest(&[0], None)]).unwrap();
+        s.apply_batch(SEQ, &[put_manifest(&[0], None)]).unwrap();
         for v in 1..versions {
-            s.apply_batch(&[put_manifest(&[v as u32], Some(v))])
+            s.apply_batch(SEQ, &[put_manifest(&[v as u32], Some(v))])
                 .unwrap();
         }
-        s.apply_batch(&[WalOp::KvDelete {
-            key: manifest_key(t(), CatalogColId(1), &dk()),
-        }])
+        s.apply_batch(
+            SEQ,
+            &[WalOp::KvDelete {
+                key: manifest_key(t(), CatalogColId(1), &dk()),
+            }],
+        )
         .unwrap();
         s
     }
@@ -1136,7 +1284,7 @@ mod tests {
         assert_eq!(back.next_version(t(), CatalogColId(1), &dk()), 4);
 
         let mut live = created();
-        live.apply_batch(&[put_manifest(&[0], None)]).unwrap();
+        live.apply_batch(SEQ, &[put_manifest(&[0], None)]).unwrap();
         live.forget_hidden_sources(|_| true);
         assert!(live.source(t(), CatalogColId(1), &dk()).is_some());
     }
@@ -1150,13 +1298,16 @@ mod tests {
             crate::record::DocumentManifest::decode(&real_manifest(GenerationId::INITIAL, &[5]))
                 .unwrap();
         manifest.version = 9;
-        s.apply_batch(&[WalOp::PutManifest {
-            tenant: t(),
-            col: CatalogColId(1),
-            expected_version: None,
-            doc_key: dk(),
-            manifest_bytes: Bytes::from(manifest.encode().unwrap()),
-        }])
+        s.apply_batch(
+            SEQ,
+            &[WalOp::PutManifest {
+                tenant: t(),
+                col: CatalogColId(1),
+                expected_version: None,
+                doc_key: dk(),
+                manifest_bytes: Bytes::from(manifest.encode().unwrap()),
+            }],
+        )
         .unwrap();
         assert_eq!(s.source(t(), CatalogColId(1), &dk()).unwrap().version, 9);
     }
@@ -1191,10 +1342,13 @@ mod tests {
     #[test]
     fn source_snapshot_roundtrip_keeps_slots_and_state() {
         let mut s = created();
-        s.apply_batch(&[put_manifest(&[3, 4], None)]).unwrap();
-        s.apply_batch(&[WalOp::KvDelete {
-            key: manifest_key(t(), CatalogColId(1), &dk()),
-        }])
+        s.apply_batch(SEQ, &[put_manifest(&[3, 4], None)]).unwrap();
+        s.apply_batch(
+            SEQ,
+            &[WalOp::KvDelete {
+                key: manifest_key(t(), CatalogColId(1), &dk()),
+            }],
+        )
         .unwrap();
         let back = CatalogState::decode(&s.encode().unwrap()).unwrap();
         assert_eq!(back, s);
@@ -1215,7 +1369,7 @@ mod tests {
             doc_key: dk(),
             manifest_bytes: Bytes::from_static(&[1, 0xFF]),
         };
-        assert!(s.apply_batch(&[bad]).is_err());
+        assert!(s.apply_batch(SEQ, &[bad]).is_err());
         assert!(s.source(t(), CatalogColId(1), &dk()).is_none());
     }
 }

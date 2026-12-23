@@ -31,6 +31,33 @@ impl SstableReader {
         Ok(results)
     }
 
+    /// Kleinster Schlüssel hinter den Katalogzeilen; `None`, wenn die Tabelle nur Zeilen trägt.
+    ///
+    /// Fast jeder Flush schreibt Katalogzeilen (`B-585`). Mit [`Self::first_key`] gälte deshalb
+    /// jede Tabelle als betroffen, sobald irgendein Mandant davor gelöscht wird.
+    pub(crate) fn first_data_key(&self) -> Result<Option<&Bytes>> {
+        if !crate::catalog_key::is_reserved(self.first_key()) {
+            return Ok(Some(self.first_key()));
+        }
+        if let Some(cached) = self.first_data_key.get() {
+            return Ok(cached.as_ref());
+        }
+        let mut cursor = SstableCursor::new(
+            self,
+            Bound::Included(crate::catalog_key::BEYOND_ROWS.as_slice()),
+        );
+        let first = cursor.next_raw()?.map(|(key, ..)| key);
+        Ok(self.first_data_key.get_or_init(|| first).as_ref())
+    }
+
+    /// Ob ein Schlüssel mit `prefix` beginnt. Liest höchstens zwei Blöcke.
+    pub(crate) fn holds_prefix(&self, prefix: &[u8]) -> Result<bool> {
+        let mut cursor = SstableCursor::new(self, Bound::Included(prefix));
+        Ok(cursor
+            .next_raw()?
+            .is_some_and(|(key, ..)| key.starts_with(prefix)))
+    }
+
     /// Computes the earliest block index that could contain keys matching `start` (`WP-R1` / `DEC-35`).
     ///
     /// `self.index` stores `(block_last_key, block_offset)` per block (sorted non-decreasing).

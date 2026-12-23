@@ -321,6 +321,18 @@ fn swap_slot_kind(bytes: &[u8], from: u8, to: u8) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// `true`, wenn `bytes` mindestens bis zur Generation einer Collection reicht. Solche Muster
+/// treffen Datensätze und Vektoren, nie Manifeste.
+pub(crate) fn is_slot_key_prefix(bytes: &[u8]) -> bool {
+    slot_kind_offset(bytes).is_some()
+}
+
+/// Schlüssel, dessen Löschung `key` mit erfasst: der Datensatz eines Vektors oder das Manifest
+/// einer Quellenzeile. `None` für jeden anderen Schlüssel.
+pub(crate) fn owner_key(key: &[u8]) -> Option<Bytes> {
+    crate::catalog_key::source_owner(key).or_else(|| owner_record_key(key).map(Bytes::from))
+}
+
 /// Schlüssel des Datensatzes, zu dem ein Vektorschlüssel gehört; `None` für jeden anderen.
 pub(crate) fn owner_record_key(key: &[u8]) -> Option<Vec<u8>> {
     // Vorprüfung ohne Allokation: Das Gate fragt für jeden gelesenen Schlüssel.

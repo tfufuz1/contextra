@@ -9,6 +9,7 @@
 
 use crate::budget::{BudgetLedger, BudgetReservation};
 use crate::erasure::gate::StoreGate;
+use crate::lsm::catalog_kv::ChangedRow;
 use crate::lsm::catalog_state::{
     catalog_put, fingerprint_key, generation_key, generation_value, is_system_key, manifest_delete,
     CatalogState, CatalogTxn, ColMeta, DocState,
@@ -144,6 +145,8 @@ pub struct ActorInit {
     pub budget: Arc<BudgetLedger>,
     pub initial_seq: CommitSeq,
     pub initial_time_index: TimeIndex,
+    /// So viele Einträge von [`Self::initial_time_index`] stehen schon in Katalogzeilen.
+    pub(crate) persisted_time_entries: usize,
     pub active_seg_id: u32,
     pub active_seg_path: PathBuf,
     pub active_seg_offset: u64,
@@ -238,6 +241,8 @@ enum ApplierMsg {
         cut_seq: CommitSeq,
         views: ViewFreeze,
         actor_state_bytes: Vec<u8>,
+        /// Geänderte Katalogzeilen (`B-585`).
+        catalog_rows: Vec<ChangedRow>,
         wal_checkpoint: WalCheckpoint,
         sealed_wal_path: Option<PathBuf>,
         reply: oneshot::Sender<Result<FlushBarrierSnapshot>>,
@@ -374,6 +379,8 @@ impl Mfw5PipelineHandle {
             visible_watch_tx,
             poisoned_code: Arc::clone(&poisoned_code),
             flush_trigger: init.flush_trigger.clone(),
+            budget: Arc::clone(&init.budget),
+            persisted_time_entries: init.persisted_time_entries,
         };
         init.spawner
             .spawn(run_applier_task(apply_rx, applier_task_ctx));
@@ -1143,7 +1150,7 @@ impl WalWriterActorCtx {
         check_erasure_gate(&self.gate, &ops)?;
         // SB-31: Grenzen vor Budget, Katalog und `CommitSeq` prüfen; `txn` wird sonst verworfen.
         crate::limits::validate_ops(&ops)?;
-        txn.commit();
+        txn.commit(self.next_seq);
         let concrete_ops = ops;
 
         let commit_seq = self.next_seq;
@@ -1968,6 +1975,13 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     send_reply(reply, Err(e));
                     continue;
                 }
+                let catalog_rows = match ctx.catalog.take_changed_rows() {
+                    Ok(rows) => rows,
+                    Err(e) => {
+                        send_reply(reply, Err(e));
+                        continue;
+                    }
+                };
                 let wal_checkpoint = WalCheckpoint {
                     min_replay_seg_id: ctx.seg_id,
                     min_replay_offset: if ctx.header_written {
@@ -1984,6 +1998,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         cut_seq,
                         views,
                         actor_state_bytes,
+                        catalog_rows,
                         wal_checkpoint,
                         sealed_wal_path: sealed,
                         reply,
@@ -2414,9 +2429,11 @@ struct ApplierTaskCtx {
     visible_watch_tx: watch::Sender<CommitSeq>,
     poisoned_code: Arc<AtomicU8>,
     flush_trigger: Option<FlushTrigger>,
+    budget: Arc<BudgetLedger>,
+    persisted_time_entries: usize,
 }
 
-async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCtx) {
+async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, mut ctx: ApplierTaskCtx) {
     // `SB-23`: Nur ein eigener Anwendungsfehler macht weitere Batches unanwendbar. Ein
     // späterer WAL-Fehler des Writers vergiftet zwar den Store, ändert aber nichts daran,
     // dass bereits übergebene Batches dauerhaft sind; sie werden angewendet und quittiert.
@@ -2435,6 +2452,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                 cut_seq,
                 views,
                 actor_state_bytes,
+                mut catalog_rows,
                 wal_checkpoint,
                 sealed_wal_path,
                 reply,
@@ -2443,9 +2461,18 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                     send_reply(reply, Err(e));
                     continue;
                 }
+                {
+                    let time_index = ctx.time_index.read();
+                    let entries = time_index.entries();
+                    let added = entries
+                        .get(ctx.persisted_time_entries..)
+                        .unwrap_or_default();
+                    catalog_rows.extend(crate::lsm::catalog_kv::time_index_rows(added));
+                    ctx.persisted_time_entries = entries.len();
+                }
                 let frozen_mem = {
                     let mut guard = ctx.state.write().await;
-                    if guard.memtable.size() > 0 {
+                    if guard.memtable.size() > 0 || !catalog_rows.is_empty() {
                         let old = Arc::clone(&guard.memtable);
                         guard.immutable_memtables.push(Arc::clone(&old));
                         guard.memtable = Arc::new(MemTable::new());
@@ -2454,6 +2481,22 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, ctx: ApplierTaskCt
                         None
                     }
                 };
+                // Die Zeilen liegen damit bis zum geglückten Flush in der eingefrorenen MemTable;
+                // ein gescheiterter Flush nimmt sie beim nächsten Versuch wieder mit.
+                if let Some(frozen) = &frozen_mem {
+                    let before = frozen.size();
+                    for row in catalog_rows {
+                        let seq = row.seq.as_u64();
+                        let (value, tag) = match row.value {
+                            Some(value) => (Bytes::from(value), 0),
+                            None => (Bytes::new(), TOMBSTONE_BIT),
+                        };
+                        frozen.put(Bytes::from(row.key), value, seq | tag, seq);
+                    }
+                    let added = frozen.size().saturating_sub(before);
+                    ctx.budget
+                        .add_memtable_bytes(u64::try_from(added).unwrap_or(u64::MAX));
+                }
                 let res = ctx.time_index.read().encode().and_then(|ti_bytes| {
                     let frozen = match views {
                         ViewFreeze::Full => ctx.applier.freeze_at(cut_seq),
@@ -2635,6 +2678,7 @@ mod tests {
             budget: Arc::new(BudgetLedger::new(64 * 1024 * 1024)),
             initial_seq: CommitSeq::ZERO,
             initial_time_index: TimeIndex::new(),
+            persisted_time_entries: 0,
             active_seg_id: 1,
             active_seg_path: dir.join("wal_000001.wal"),
             active_seg_offset: 0,

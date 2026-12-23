@@ -157,10 +157,7 @@ fn sstable_overlaps_filter(
 ) -> bool {
     let first = sst.first_key().as_ref();
     let last = sst.last_key().as_ref();
-    if first.is_empty() && last.is_empty() {
-        return true;
-    }
-    if crate::erasure::gate::scope_overlaps_range(&scope.keys, first, last) {
+    if crate::erasure::gate::scope_touches_sstable(&scope.keys, sst) {
         return true;
     }
     collapse
@@ -934,10 +931,8 @@ impl LayerScanner for KernelStoreScanner {
                     }
                 };
                 for sst in &ssts {
-                    let first = sst.first_key().as_ref();
-                    let last = sst.last_key().as_ref();
-                    let maybe_overlaps = (first.is_empty() && last.is_empty())
-                        || crate::erasure::gate::scope_overlaps_range(&scope.keys, first, last);
+                    let maybe_overlaps =
+                        crate::erasure::gate::scope_touches_sstable(&scope.keys, sst);
                     let mut hasher = blake3::Hasher::new();
                     hasher.update(sst.file_path().to_string_lossy().as_bytes());
                     hasher.update(&sst.metadata().max_seq.to_le_bytes());

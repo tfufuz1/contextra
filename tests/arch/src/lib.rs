@@ -918,7 +918,8 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
                 || rel.ends_with("/wal.rs")
                 || rel.ends_with("/manifest.rs")
                 // Dekodierer der Katalogzeilen in der SSTable (`B-585`, SPEC-IMPL-DR1 §2.3).
-                || rel == "crates/contextra-store/src/lsm/catalog_kv.rs";
+                || rel == "crates/contextra-store/src/lsm/catalog_kv.rs"
+                || rel == "crates/contextra-store/src/catalog_key.rs";
 
             // Teil 1: CommitSeq::from_wire Allowlist
             if !is_wire_decoder {
