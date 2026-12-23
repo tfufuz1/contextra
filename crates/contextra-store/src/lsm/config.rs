@@ -74,9 +74,9 @@ pub struct LsmConfig {
     ///
     /// Vorgabe `false`: `fsync` ist dort wirkungslos, der Store wäre nicht dauerhaft.
     pub allow_volatile_fs: bool,
-    /// Maximale Anzahl WAL-Frames seit dem letzten Checkpoint, bevor der Wartungspfad einen
-    /// Hintergrund-Flush anstößt (`B-547`). `0` deaktiviert die Frame-Anzahl-Auslösung.
-    pub wal_checkpoint_max_frames: u64,
+    /// Commit-Bytes seit dem letzten Checkpoint, ab denen der Wartungspfad einen
+    /// Hintergrund-Flush anstößt (`B-547`, `B-584`). `0` schaltet diese Auslösung ab.
+    pub wal_checkpoint_max_bytes: u64,
     /// Optionales Einsatzprofil für profilabhängige Vorgaben (`RESERVE`-Fallback, `INV-ENOSPC-1`).
     /// `None` behält den bisherigen Standardwert ([`DEFAULT_ERASE_RESERVE_BYTES`]) bei.
     ///
@@ -125,7 +125,7 @@ impl Default for LsmConfig {
             erase_reserve_bytes: 0,
             reject_cow_fs: false,
             allow_volatile_fs: false,
-            wal_checkpoint_max_frames: crate::wal::mfw5::wal_checkpoint_max_frames(
+            wal_checkpoint_max_bytes: crate::wal::mfw5::wal_checkpoint_max_bytes(
                 contextra_types::DeploymentProfile::default(),
             ),
             profile: None,

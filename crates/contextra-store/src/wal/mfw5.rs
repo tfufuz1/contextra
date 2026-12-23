@@ -46,13 +46,17 @@ pub const REPLAY_BATCH_FRAMES: usize = 256;
 /// Byte-Obergrenze eines Replay-Stapels (`B-523`): verhindert, dass große Werte
 /// (z. B. 256 × 256 KiB = 64 MiB) die RSS-Schranke beim Replay sprengen.
 pub const REPLAY_BATCH_MAX_BYTES: usize = 8 * 1024 * 1024;
-/// Profilabhängige Obergrenze für offene WAL-Frames vor Checkpoint (`B-547`, `D-184`, `D-208`).
-pub const fn wal_checkpoint_max_frames(profile: contextra_types::DeploymentProfile) -> u64 {
+/// Profilabhängige Obergrenze für noch nicht geflushte Commit-Bytes (`B-547`, `B-584`).
+///
+/// Die Wiederanlaufzeit wächst mit den nachzuspielenden Bytes, nicht mit der Zahl der Frames:
+/// Eine Frame-Grenze zählte bei Einzel-Commits 16-mal so früh wie bei Gruppen zu 16.
+pub const fn wal_checkpoint_max_bytes(profile: contextra_types::DeploymentProfile) -> u64 {
+    const MIB: u64 = 1024 * 1024;
     match profile {
-        contextra_types::DeploymentProfile::Micro => 1_000,
-        contextra_types::DeploymentProfile::Edge => 2_000,
+        contextra_types::DeploymentProfile::Micro => 8 * MIB,
+        contextra_types::DeploymentProfile::Edge => 16 * MIB,
         contextra_types::DeploymentProfile::Standard
-        | contextra_types::DeploymentProfile::Regulated => 4_000,
+        | contextra_types::DeploymentProfile::Regulated => 32 * MIB,
     }
 }
 

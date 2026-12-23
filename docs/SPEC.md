@@ -595,7 +595,7 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | `MAX_CUTOVER_RETRIES` | `usize` | `64` | `[F]` | Harte Retry-Grenze bei ≥ 2 überlappenden Cutovern (`INV-CUTOVER-1`, `D-208`). |
 | `HNSW_MIN_VECTORS` | `usize` | `5_000` | `[P]` | Schwelle ab der `Edge`/`Standard` segmentiertes HNSW statt Flat-SQ8 nutzt (`D-208`). |
 | `FLAT_TAIL_FLUSH_THRESHOLD` / `MAX_HNSW_SEGMENT_VECTORS` | `usize` | `4_096` / `32_768` | `[P]` | Flat-Tail-Kappe und maximale Segmentgröße im segmentierten HNSW (`D-208`). |
-| `WAL_CHECKPOINT_MAX_FRAMES_MICRO / EDGE / BASE` | `u64` | `1_000 / 2_000 / 4_000` | `[P]` | Auto-Checkpoint-Cap zur Begrenzung der Crash-Open-Zeit (`D-208`). |
+| `WAL_CHECKPOINT_MAX_BYTES_MICRO / EDGE / BASE` | `u64` | `8 / 16 / 32 MiB` | `[P]` | Commit-Bytes bis zum Hintergrund-Flush, begrenzt die Crash-Open-Zeit (`D-208`, `D-223`). |
 | `INSTANT_REPLAY_FRAME_LIMIT` / `REPLAY_BATCH_FRAMES` | `usize` | `2_000` / `256` | `[P]` | Sofort-Replay-Grenze (+ `IndexCatchingUp`) und Batchgröße der Replay-Pipeline (`D-208`). |
 | `ARGON2_MEM_KIB_MICRO / EDGE` | `u32` | `19_456 / 65_536` | `[F]` | RFC-9106-/OWASP-Speicherhärte ohne Micro-OOM (`D-203`). |
 | `RRF_K` | `f64` | `60.0` | `[F]` | Reciprocal Rank Fusion Konstante. |

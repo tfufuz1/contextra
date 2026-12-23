@@ -1331,7 +1331,7 @@ impl LsmStorage {
                 limit_bytes: config.memtable_size_limit.min(
                     usize::try_from(budget_ledger.write_share_bytes() / 2).unwrap_or(usize::MAX),
                 ),
-                max_wal_frames: config.wal_checkpoint_max_frames,
+                max_wal_bytes: config.wal_checkpoint_max_bytes,
             }),
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),

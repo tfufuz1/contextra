@@ -155,7 +155,7 @@ Die großen Engpässe der 17.12.-Baseline (Large-Folio, HNSW-Klippe/Rebuild, SQ8
 ### 4.4 Kaltstart & Pipelined WAL-Replay (`B-43e`, `B-547`)
 
 - **Clean Open (`Edge`/`Standard` `≤ 50 ms`, davon Speicherkern `≤ 15 ms` + Index-Cache `≤ 35 ms`; `Micro ≤ 300 ms`, Kaltcache, `B-43e` — Format-unabhängig in Spur A):** Flache binäre Index-Snapshots (Metadaten, FST, SQ8-Codes, `VisTable` mit `covered_seq` + `fingerprint`) ersetzen den `load_records`-SSTable-Vollscan beim `Engine::open` (auf Format 8 über den bestehenden Dateipfad, bei Pfad B später über `IndexCache` `B-536`).
-- **Crash Open (`≤ 500 ms` bei 10k Frames, `B-547`):** Profilabhängiges `WAL_CHECKPOINT_MAX_FRAMES` (`Micro 1_000`, `Edge 2_000`, `Standard 4_000`), `INSTANT_REPLAY_FRAME_LIMIT = 2_000` (+ `DegradedSignal::IndexCatchingUp`) und parallele `rayon`-Batch-Pipeline (`REPLAY_BATCH_FRAMES = 256` über `CommitApplier::replay_batches_parallel`) bei strikt sequenzieller `CommitSeq`-Apply-Reihenfolge.
+- **Crash Open (`≤ 500 ms` bei 10k Frames, `B-547`):** Profilabhängiges `WAL_CHECKPOINT_MAX_BYTES` (`Micro 8`, `Edge 16`, `Standard 32 MiB`, `D-223`), `INSTANT_REPLAY_FRAME_LIMIT = 2_000` (+ `DegradedSignal::IndexCatchingUp`) und parallele `rayon`-Batch-Pipeline (`REPLAY_BATCH_FRAMES = 256` über `CommitApplier::replay_batches_parallel`) bei strikt sequenzieller `CommitSeq`-Apply-Reihenfolge.
 
 ### 4.5 WAL-I/O, Sicherheit & Store-Entscheidung (`B-202`, `B-302`, `B-529`, `B-535`, `B-204`)
 

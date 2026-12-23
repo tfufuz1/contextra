@@ -177,7 +177,7 @@ async fn batched_replay_liefert_identische_sequenz_und_werte() {
     {
         let config = LsmConfig {
             path: path.clone(),
-            wal_checkpoint_max_frames: 0,
+            wal_checkpoint_max_bytes: 0,
             durability_mode: contextra_types::DurabilityMode::Buffered,
             ..Default::default()
         };
@@ -199,7 +199,7 @@ async fn batched_replay_liefert_identische_sequenz_und_werte() {
     let applier = std::sync::Arc::new(RecordingApplier::default());
     let config = LsmConfig {
         path,
-        wal_checkpoint_max_frames: 0,
+        wal_checkpoint_max_bytes: 0,
         ..Default::default()
     };
     let storage = LsmStorage::open_with_applier(
@@ -231,15 +231,16 @@ async fn batched_replay_liefert_identische_sequenz_und_werte() {
     );
 }
 
-/// `B-547`: `wal_checkpoint_max_frames` stößt auf dem Wartungspfad einen Hintergrund-Flush an,
+/// `B-547`: `wal_checkpoint_max_bytes` stößt auf dem Wartungspfad einen Hintergrund-Flush an,
 /// sodass nach einem Neustart weniger Frames replayed werden müssen.
 #[tokio::test]
-async fn wal_checkpoint_max_frames_loest_hintergrund_flush_aus() {
+async fn wal_checkpoint_max_bytes_loest_hintergrund_flush_aus() {
     let tmp = TempDir::new().expect("temp dir");
     let path = tmp.path().to_path_buf();
     let cfg = LsmConfig {
         path: path.clone(),
-        wal_checkpoint_max_frames: 8,
+        // Ein Commit zählt rund 90 Byte: nach etwa acht Commits wird geflusht.
+        wal_checkpoint_max_bytes: 700,
         durability_mode: contextra_types::DurabilityMode::Buffered,
         ..Default::default()
     };
@@ -278,7 +279,7 @@ async fn wal_checkpoint_max_frames_loest_hintergrund_flush_aus() {
         }
         assert!(
             flushed,
-            "Hintergrund-Flush wurde durch wal_checkpoint_max_frames nicht ausgelöst"
+            "Hintergrund-Flush wurde durch wal_checkpoint_max_bytes nicht ausgelöst"
         );
     }
 
@@ -303,7 +304,7 @@ async fn crash_open_10k_frames_unter_500ms() {
     {
         let cfg = LsmConfig {
             path: path.clone(),
-            wal_checkpoint_max_frames: 0,
+            wal_checkpoint_max_bytes: 0,
             durability_mode: contextra_types::DurabilityMode::Buffered,
             ..Default::default()
         };
@@ -320,7 +321,7 @@ async fn crash_open_10k_frames_unter_500ms() {
     let t0 = tokio::time::Instant::now();
     let storage = LsmStorage::open(LsmConfig {
         path,
-        wal_checkpoint_max_frames: 0,
+        wal_checkpoint_max_bytes: 0,
         ..Default::default()
     })
     .await
