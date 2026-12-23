@@ -3,12 +3,13 @@
 //! Zählt nur, was unter dem Dateisystem ankommt: `/sys/dev/block/<maj>:<min>/stat` des
 //! Datenträgers und `io.stat` der eigenen cgroup. `/proc/self/io` zählt nicht.
 //! Fehlt ein Zähler, bricht die Messung ab; es wird nichts geschätzt.
+//! Ohne Root gibt es den ausdrücklich zu wählenden Modus [`crate::block_io_geraet`].
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use contextra_ports::StorageEngine;
-use contextra_store::{LsmConfig, LsmStorage};
+use contextra_store::{LsmConfig, LsmStorage, StoreEnv};
 use contextra_types::TxId;
 use rand::rngs::StdRng;
 use rand::{RngCore, SeedableRng};
@@ -107,9 +108,14 @@ pub fn preflight(data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-async fn open_store(dir: &Path) -> Result<LsmStorage, String> {
+pub(crate) async fn open_store(dir: &Path) -> Result<LsmStorage, String> {
+    open_store_with(dir, StoreEnv::system()).await
+}
+
+pub(crate) async fn open_store_with(dir: &Path, env: StoreEnv) -> Result<LsmStorage, String> {
     LsmStorage::new(LsmConfig {
         path: dir.to_path_buf(),
+        env,
         max_ram_mb: MAX_RAM_MB,
         ..Default::default()
     })
@@ -119,7 +125,7 @@ async fn open_store(dir: &Path) -> Result<LsmStorage, String> {
 
 /// Schreibt `docs` Datensätze in Commits zu je `group` und schließt den Store.
 /// Liefert die Nutzlast (Schlüssel + Werte).
-async fn write_records(
+pub(crate) async fn write_records(
     db: &LsmStorage,
     docs: u64,
     value_bytes: usize,

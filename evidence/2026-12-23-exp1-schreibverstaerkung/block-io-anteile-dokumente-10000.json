@@ -1,0 +1,126 @@
+[
+  {
+    "load": "dokumente",
+    "docs": 10000,
+    "value_bytes": 2806,
+    "group": 1,
+    "payload_bytes": 28190000,
+    "wa_total": 4.9185418942887535,
+    "dir_syncs": 26,
+    "shares": [
+      {
+        "kind": "wal_vorabnullung",
+        "bytes": 33554432,
+        "page_bytes": 33546240,
+        "syncs": 30,
+        "preallocated_bytes": 0,
+        "wa": 1.1900049663001064
+      },
+      {
+        "kind": "wal_nutzdaten",
+        "bytes": 30980048,
+        "page_bytes": 71921664,
+        "syncs": 10000,
+        "preallocated_bytes": 0,
+        "wa": 2.5513183398368215
+      },
+      {
+        "kind": "sst_flush",
+        "bytes": 31571844,
+        "page_bytes": 31580160,
+        "syncs": 3,
+        "preallocated_bytes": 0,
+        "wa": 1.1202610854913089
+      },
+      {
+        "kind": "manifest",
+        "bytes": 687,
+        "page_bytes": 12288,
+        "syncs": 3,
+        "preallocated_bytes": 0,
+        "wa": 0.00043589925505498403
+      },
+      {
+        "kind": "katalog_snapshot",
+        "bytes": 1188201,
+        "page_bytes": 1191936,
+        "syncs": 3,
+        "preallocated_bytes": 0,
+        "wa": 0.04228222774033345
+      },
+      {
+        "kind": "sonstiges",
+        "bytes": 352389,
+        "page_bytes": 401408,
+        "syncs": 13,
+        "preallocated_bytes": 0,
+        "wa": 0.014239375665129478
+      }
+    ],
+    "bypassing_vfs": [
+      "/home/freddy/Projekte/contextra/target/tmp/wa/.tmp0yIDYR/install.key"
+    ]
+  },
+  {
+    "load": "dokumente",
+    "docs": 10000,
+    "value_bytes": 2806,
+    "group": 16,
+    "payload_bytes": 28190000,
+    "wa_total": 3.3965269953884354,
+    "dir_syncs": 6,
+    "shares": [
+      {
+        "kind": "wal_vorabnullung",
+        "bytes": 30408704,
+        "page_bytes": 30408704,
+        "syncs": 29,
+        "preallocated_bytes": 0,
+        "wa": 1.0787053565094005
+      },
+      {
+        "kind": "wal_nutzdaten",
+        "bytes": 30642500,
+        "page_bytes": 33202176,
+        "syncs": 625,
+        "preallocated_bytes": 0,
+        "wa": 1.1777997871585668
+      },
+      {
+        "kind": "sst_flush",
+        "bytes": 31571590,
+        "page_bytes": 31571968,
+        "syncs": 1,
+        "preallocated_bytes": 0,
+        "wa": 1.119970485987939
+      },
+      {
+        "kind": "manifest",
+        "bytes": 229,
+        "page_bytes": 4096,
+        "syncs": 1,
+        "preallocated_bytes": 0,
+        "wa": 0.00014529975168499468
+      },
+      {
+        "kind": "katalog_snapshot",
+        "bytes": 540103,
+        "page_bytes": 540672,
+        "syncs": 1,
+        "preallocated_bytes": 0,
+        "wa": 0.019179567222419296
+      },
+      {
+        "kind": "sonstiges",
+        "bytes": 10069,
+        "page_bytes": 20480,
+        "syncs": 3,
+        "preallocated_bytes": 0,
+        "wa": 0.0007264987584249734
+      }
+    ],
+    "bypassing_vfs": [
+      "/home/freddy/Projekte/contextra/target/tmp/wa/.tmpvZdsyh/install.key"
+    ]
+  }
+]

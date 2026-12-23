@@ -45,11 +45,24 @@ impl BenchStore {
     ///
     /// Fehler beim Öffnen des Stores, ungültiger Collection-Name oder Katalogfehler.
     pub async fn open(path: &Path, name: &str, dim: u32) -> Result<Self, ContextraError> {
-        let engine = Engine::open(EngineConfig::new(LsmConfig {
+        let config = LsmConfig {
             path: path.to_path_buf(),
             ..LsmConfig::default()
-        }))
-        .await?;
+        };
+        Self::open_with_config(config, name, dim).await
+    }
+
+    /// Wie [`Self::open`] mit eigener Store-Konfiguration.
+    ///
+    /// # Errors
+    ///
+    /// Wie [`Self::open`].
+    pub async fn open_with_config(
+        config: LsmConfig,
+        name: &str,
+        dim: u32,
+    ) -> Result<Self, ContextraError> {
+        let engine = Engine::open(EngineConfig::new(config)).await?;
         let col = engine
             .create_collection(
                 BENCH_TENANT,
