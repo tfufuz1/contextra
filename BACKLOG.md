@@ -84,6 +84,19 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 | `DR2-07` → `DR2-06` (`B-717` → `B-350`) | engine → vector | offen; umgekehrte Reihenfolge verliert Vektoren | — |
 | `DR2-08` → `DR2-10` | engine | `DR2-10` erledigt; `DR2-08` offen, `panic_handler` im L1-Pool zuerst | — |
 
+### Sammelcommit `66f135b04` („Shell-Commit“, 2026-12-23)
+
+Der Commit enthält Zwischenstände mehrerer Agenten ohne Kennung. Zuordnung am Diff gelesen; „vermutlich“ heißt, dass weder Diff noch Kommentar eine Kennung nennen:
+
+| Crate | Inhalt | Kennung |
+| --- | --- | --- |
+| store | `manifest/v3.rs`, `lsm/catalog_kv.rs` samt Tests | `B-585` Schritt 1 |
+| text, `docs/SPEC.md` | BM25 `k1` 1,2, Gütetest `de_mini_qualitaet` | `B-411` |
+| engine | Abnahmetest `vector_durability` | `B-717` |
+| crypto | neue Ableitung `KeyManager::derive_subkey` für andere Crates, HKDF-Präfixe als Konstanten | `B-312` |
+| vector | Index ohne Rohvektoren, Abdeckung je Segment | vermutlich `B-350`, `B-366` |
+| ports, ingest, `tests/arch`, `clippy.toml` | `SeededRng::from_entropy` entfernt (`SPEC` R-3), Zeichenkettenzugriffe ohne Bereichsindex, schärfere Lints | vermutlich `B-950` |
+
 ### Reihenfolge der nächsten Arbeit (Stand 2026-12-23)
 
 1. store: `DR1-12` bis `DR1-14` (Go nach `D-223`), daneben `B-584` (Schreibverstärkung bei Einzel-Commits 6,03 statt `< 6,0`, vorher 8,3; `D-223` Nachtrag).
