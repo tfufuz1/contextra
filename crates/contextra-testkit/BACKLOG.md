@@ -13,7 +13,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-900` | P2 | Erasure-Conformance-Suite (`c1_idempotence` bis `c7_gate_respect`) für neue/wiederhergestellte Layer (`RelationIndex`, `GraphErasure`, `Checkpoints`) sowie Positiv-Kontroll-Test für zweistufiges `verify-erased` bereitstellen. | — | `D-200`, `D-203` | Soll |
 | `B-903` | P3 | 3-Backend-Concurrency-Facade (`std` / `contextra_loom` / `contextra_shuttle` mit `compile_error!` gegen Doppelaktivierung, `SHARD_COUNT = 2`, `STRIPES = 4`) für `memtable`, `block_cache`, `actor` und `ViewSlot` sowie Shuttle-PCT-, `Kani ≥ 6` Codec-Proofs, `cargo-mutants ≥ 85 %` und VOPR-DST-Suites ergänzen (Phase 3 / Release 1.1). | `B-901` | `D-208` | Soll |
 | `B-905` | P4 | Toter Code: `src/erasure_mocks.rs` `set_remaining`, `set_pressure`, `mock_fixture` ohne Aufrufer; Dev-Abhängigkeit `loom` ungenutzt; `src/contract/` auf Nutzer prüfen. Vor dem Entfernen je Symbol mit `rg` über den Workspace bestätigen. | — | — | Statisch geprüft |
-| `B-107` | P2 | Rest: `FaultVfs` und `CrashVfs` übernehmen den Standard `Vfs::link_count` = `Ok(None)` (nicht feststellbar). Für den Hardlink-Test aus `B-571` eine einstellbare Namenszahl ergänzen (`D-222` Nr. 6). | — | `D-222` | Statisch geprüft |
+| `B-906` | P2 | Rest (ehemals fälschlich als `B-107` eingetragen, kollidierte mit `contextra-types/BACKLOG.md`): `FaultVfs` und `CrashVfs` übernehmen den Standard `Vfs::link_count` = `Ok(None)` (nicht feststellbar). Für den Hardlink-Test aus `B-571` eine einstellbare Namenszahl ergänzen (`D-222` Nr. 6). | — | `D-222` | Statisch geprüft |
 
 ## Spezifikationen
 
