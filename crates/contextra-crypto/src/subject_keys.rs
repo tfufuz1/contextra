@@ -35,7 +35,7 @@ use crate::crypto::{derive_argon2id_key, KdfParams, KeyManager, SecretString};
 use crate::deletion_proof::{self, DeletionProofInput, DeletionProofV4};
 use crate::error::{CryptoError, Result};
 use crate::kdb::{self, Entry, KeyTable, Role, SlotHead};
-use crate::keys_file::KEYS_FILE;
+use crate::keys_file::{read_bounded, KEYS_FILE};
 use crate::keys_v2::{self, HeaderV2, ParsedV2, RecoverySecret};
 use crate::leaves::{self, Directory, LeafState, Location, Place};
 use crate::record_crypto::RecordCipher;
@@ -327,7 +327,14 @@ fn wipe_file(vfs: &dyn Vfs, path: &Path, parent: &Path) -> Result<()> {
     }
     let len = usize::try_from(vfs.len(path)?)
         .map_err(|_| CryptoError::InvalidLength("Schlüsseldatei".to_string()))?;
-    let overwritten = write_in_place(vfs, path, 0, &vec![0u8; len]);
+    // Stückweise: Die Länge stammt aus dem Verzeichnis und darf den Speicher nicht bestimmen.
+    let zeros = vec![0u8; len.min(kdb::SLOT_LEN)];
+    let overwritten = (0..len).step_by(kdb::SLOT_LEN).try_for_each(|offset| {
+        let chunk = zeros
+            .get(..kdb::SLOT_LEN.min(len - offset))
+            .ok_or(CryptoError::IntegrityViolation)?;
+        write_in_place(vfs, path, offset, chunk)
+    });
     let removed = vfs
         .remove_file(path)
         .and_then(|()| vfs.sync_dir(parent))
@@ -351,7 +358,7 @@ fn wipe_matching(vfs: &dyn Vfs, parent: &Path, stem: &str) -> Result<()> {
 }
 
 fn read_kdb(vfs: &dyn Vfs, path: &Path) -> Result<Vec<u8>> {
-    let file = vfs.read(path)?;
+    let file = read_bounded(vfs, path, kdb::FILE_LEN)?;
     if file.len() != kdb::FILE_LEN {
         return Err(CryptoError::IntegrityViolation);
     }
@@ -368,7 +375,8 @@ fn read_header(vfs: &dyn Vfs, dir: &Path) -> Result<ParsedV2> {
     if !vfs.exists(&path)? {
         return Err(missing("verschlüsselter Store ohne keys.hdr"));
     }
-    let bytes = vfs.read(&path)?;
+    // v1 ist kürzer als v2.
+    let bytes = read_bounded(vfs, &path, keys_v2::KEYS_V2_LEN)?;
     if bytes.starts_with(b"CKH1") {
         return Err(missing("keys.hdr v1, Migration nötig"));
     }

@@ -64,6 +64,7 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 
 - Registratur (`B-300`, `B-307`): Schreibfolge im Modulkopf von `src/subject_keys.rs`. Jede Blattänderung erzeugt einen neuen Blatt-KEK, sonst öffnete eine alte Kopie der Wurzel spätere Einträge und zwei Plätze derselben Epoche wären nicht unterscheidbar. `wipe_medium` braucht keine Schlüssel und ist wiederholbar. Ein `ensure_key` in einem Blatt kostet vier `fdatasync` (`B-308`). Höchstens 1.024 `RecordCipher` liegen im Cache.
 - `create` ersetzt eine vorhandene `subjects.kdb` nur mit `NoAnchoredEpoch::from_manifest(0)`. Der Store muss die Epoche 1 verankern, bevor er mit `store_key_manager` Daten verschlüsselt: Das Methodenpaar erzwingt das nicht.
+- Schlüsseldateien werden nur über `keys_file::read_bounded` gelesen (Länge vor Allokation); neue Lesestellen ebenso.
 - Löschnachweis v4 (`B-301`): `src/deletion_proof.rs`; Prüfer nimmt Schlüssel und `store_id` nur vom Aufrufer.
 - Rot-Proben (2026-12-23): Für das Neuschreiben vor dem Nullen, die offene Rotation, die Blattschleife, Blatt vor Wurzel, `dek_id`-Kollision, Flag-Prüfung, AAD mit `R` und den erwarteten Schlüssel im Prüfer wurde je ein Test rot gezeigt.
 - Erledigt `B-302`-Teil `p = 4` (`78cf043d5`): Bestände mit `p = 1` öffnen mit den gespeicherten Kosten, auch nach Passphrasenwechsel (`bestand_mit_p1_oeffnet_weiter`, Golden-Bytes vom Stand `6dcb1f4a2`); Format unverändert. `change_passphrase` hebt alte Kosten bewusst nicht an. Ohne das `parallel`-Feature von `argon2` rechnen die 4 Lanes nacheinander.

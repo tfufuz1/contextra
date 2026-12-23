@@ -35,7 +35,7 @@ use crate::error::{CryptoError, Result};
 use crate::keys_file::{corrupt, unlock_failed};
 
 /// Feste Länge von `keys.hdr` v2.
-const KEYS_V2_LEN: usize = 256;
+pub(crate) const KEYS_V2_LEN: usize = 256;
 const MAGIC: [u8; 4] = *b"CKH2";
 const FILE_LEN_FIELD: u32 = 256;
 const INCOMPAT_RECOVERY: u32 = 1;

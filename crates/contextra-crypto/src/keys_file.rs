@@ -140,6 +140,18 @@ fn unwrap_dek(kek: &[u8; 32], aad: &[u8], p: &Parsed) -> Result<Zeroizing<[u8; 3
     Ok(dek)
 }
 
+/// Liest eine Schlüsseldatei von höchstens `max` Byte. Die Länge wird vor der Allokation geprüft:
+/// Wer die Datei schreiben kann, bestimmte sonst den Speicherbedarf beim Öffnen.
+pub(crate) fn read_bounded(vfs: &dyn Vfs, path: &Path, max: usize) -> Result<Vec<u8>> {
+    let max = u64::try_from(max).map_err(|_| CryptoError::IntegrityViolation)?;
+    if vfs.len(path)? > max {
+        return Err(CryptoError::Crypto(format!(
+            "Schlüsseldatei größer als {max} Byte"
+        )));
+    }
+    Ok(vfs.read(path)?)
+}
+
 pub(crate) fn read_parsed(vfs: &dyn Vfs, path: &Path) -> Result<(Vec<u8>, Parsed)> {
     if !vfs.exists(path)? {
         return Err(CryptoError::Storage(
@@ -148,7 +160,7 @@ pub(crate) fn read_parsed(vfs: &dyn Vfs, path: &Path) -> Result<(Vec<u8>, Parsed
             },
         ));
     }
-    let bytes = vfs.read(path)?;
+    let bytes = read_bounded(vfs, path, FILE_LEN)?;
     let parsed = parse(&bytes)?;
     Ok((bytes, parsed))
 }
@@ -232,5 +244,20 @@ impl KeyManager {
         let file = seal_file(&dek, &new, &parsed.params)?;
         vfs.write_atomic_private(&path, &file)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs};
+
+    #[test]
+    fn zu_grosse_schluesseldatei_wird_vor_dem_lesen_abgelehnt() {
+        let vfs = CrashVfs::new(CrashSeed(1));
+        let path = Path::new("/k");
+        vfs.write_atomic(path, &[0; 17]).unwrap();
+        assert!(read_bounded(&vfs, path, 16).is_err());
+        assert_eq!(read_bounded(&vfs, path, 17).unwrap().len(), 17);
     }
 }
