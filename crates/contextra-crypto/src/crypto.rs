@@ -29,6 +29,11 @@ use sha2::Sha256;
 use std::sync::atomic::AtomicU64;
 use zeroize::Zeroizing;
 
+/// `info`-Präfix der Dateischlüssel.
+const FILE_KEY_INFO: &[u8] = b"contextra-file-key-v1:";
+/// `info` der HKDF-Ableitung ohne Stretching (`KeyManager::try_new`, nur Tests).
+const PASSPHRASE_KEY_INFO: &[u8] = b"contextra-aes-256-gcm-key";
+
 /// HKDF-SHA256 expand helper.
 pub fn hkdf_expand(prk: &[u8], info: &[u8], out: &mut [u8]) -> Result<()> {
     let hk = Hkdf::<Sha256>::from_prk(prk)
@@ -284,7 +289,7 @@ impl KeyManager {
         }
         let hk = Hkdf::<Sha256>::new(Some(salt), passphrase.as_bytes());
         let mut key_raw = Zeroizing::new([0u8; 32]);
-        hk.expand(b"contextra-aes-256-gcm-key", &mut *key_raw)
+        hk.expand(PASSPHRASE_KEY_INFO, &mut *key_raw)
             .map_err(|e| CryptoError::Crypto(format!("HKDF expansion failed: {}", e)))?;
         Self::from_key(key_raw)
     }
@@ -340,8 +345,8 @@ impl KeyManager {
         // S-2 (präventiv): Einheitliche Längenpräfixierung aller variablen Felder.
         // Aktuell nur file_id als variables Feld — Präfix jetzt schon, um zukünftige
         // Erweiterungen (z.B. zweites Feld) ohne diese Falle zu schreiben.
-        let mut info = Vec::with_capacity(b"contextra-file-key-v1:".len() + 4 + file_id.len());
-        info.extend_from_slice(b"contextra-file-key-v1:");
+        let mut info = Vec::with_capacity(FILE_KEY_INFO.len() + 4 + file_id.len());
+        info.extend_from_slice(FILE_KEY_INFO);
         info.extend_from_slice(&file_id_len.to_le_bytes());
         info.extend_from_slice(file_id);
 
@@ -349,6 +354,31 @@ impl KeyManager {
             .map_err(|e| CryptoError::Crypto(format!("HKDF sub-key expansion failed: {}", e)))?;
 
         Self::from_key(sub_key)
+    }
+
+    /// Leitet aus diesem Schlüssel einen 32-Byte-Rohschlüssel für Zwecke außerhalb des Crates ab
+    /// (HKDF-SHA256-Expand mit `info`), etwa für keyed BLAKE3.
+    ///
+    /// `info` benennt den Zweck. Die Präfixe der Ableitungen dieses Crates sind gesperrt, sonst
+    /// ließe sich ein Verschlüsselungs-Teilschlüssel als Rohschlüssel herausziehen.
+    ///
+    /// # Errors
+    /// `InvalidInput` bei leerem oder gesperrtem `info`.
+    pub fn derive_subkey(&self, info: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
+        const RESERVED: [&[u8]; 4] = [
+            FILE_KEY_INFO,
+            crate::aead::DOMAIN_KEY_INFO,
+            crate::record_crypto::SUBKEY_INFO,
+            PASSPHRASE_KEY_INFO,
+        ];
+        if info.is_empty() || RESERVED.iter().any(|prefix| info.starts_with(prefix)) {
+            return Err(CryptoError::InvalidInput(
+                "info für derive_subkey ist leer oder reserviert".to_string(),
+            ));
+        }
+        let mut out = Zeroizing::new([0u8; 32]);
+        hkdf_expand(&*self.key, info, &mut *out)?;
+        Ok(out)
     }
 
     /// Encrypts a block of data with a deterministically generated 12-byte nonce.
@@ -512,6 +542,41 @@ mod tests {
         let mut out = [0u8; 32];
         hkdf_expand(&[0x11u8; 32], b"ctx-test-v1", &mut out).expect("hkdf_expand");
         assert_ne!(out, [0u8; 32]);
+    }
+
+    #[test]
+    fn derive_subkey_fester_vektor_und_domaenentrennung() {
+        let km = KeyManager::from_key(Zeroizing::new([0x11; 32])).expect("km");
+        let sub = |info: &[u8]| km.derive_subkey(info).expect("subkey");
+        // HMAC-SHA256(key, info ‖ 0x01), unabhängig mit Python berechnet.
+        assert_eq!(
+            *sub(b"CTX-MAN-MAC-V3"),
+            [
+                0xec, 0xda, 0x96, 0xdc, 0x75, 0x0b, 0xf5, 0x71, 0xb4, 0xf4, 0xf7, 0x90, 0x12, 0xd2,
+                0xb2, 0x13, 0xa2, 0xf0, 0xea, 0x78, 0xbd, 0x0d, 0x2b, 0xad, 0x3f, 0x33, 0xaa, 0xc9,
+                0x11, 0xc4, 0x9c, 0x82
+            ]
+        );
+        assert_ne!(
+            *sub(b"CTX-MAN-MAC-V3"),
+            *sub(b"contextra/catalog-key-hash/v1")
+        );
+        // Kein Zweck der eigenen Ableitungen ist erreichbar, auch nicht mit Anhang.
+        for reserved in [
+            &b""[..],
+            b"contextra-file-key-v1:\x04\0\0\0file",
+            b"contextra-domain-key-v1:wal",
+            b"CTX-REC-SUBKEY-V1",
+            b"contextra-aes-256-gcm-key",
+        ] {
+            assert!(
+                matches!(
+                    km.derive_subkey(reserved),
+                    Err(CryptoError::InvalidInput(_))
+                ),
+                "{reserved:?}"
+            );
+        }
     }
 
     #[test]

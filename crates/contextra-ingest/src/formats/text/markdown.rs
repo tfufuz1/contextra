@@ -42,8 +42,7 @@ fn extract_title(text: &str) -> Option<String> {
             text.strip_prefix("---\n").unwrap_or(text)
         };
 
-        if let Some(end_idx) = rest.find("\n---") {
-            let front_matter = &rest[..end_idx];
+        if let Some((front_matter, _)) = rest.split_once("\n---") {
             for line in front_matter.lines() {
                 let trimmed = line.trim();
                 if let Some(val) = trimmed.strip_prefix("title:") {

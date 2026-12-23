@@ -64,9 +64,8 @@ pub struct VectorConfig {
     pub build_seed: u64,
     /// `true` (Standard): `f32`-Rohvektoren bleiben im RAM.
     ///
-    /// `false` (SQ8-only, `B-360`): nur SQ8-Codes. Dann gilt bis `DR2-06`/`DR2-07`: kein
-    /// HNSW-Graph und damit kein `tail_limit`, [`VectorWriter::raw_vector`] und
-    /// [`VectorWriter::freeze`] liefern nichts.
+    /// `false` (SQ8-only, `B-360`, `B-350`): nur SQ8-Codes, die Flat-Index und HNSW-Segmente
+    /// teilen. [`VectorWriter::raw_vector`] und [`VectorWriter::freeze`] liefern nichts.
     /// Vollpräzision kommt je Anfrage über [`SearchRequest::rescore`].
     pub store_raw: bool,
 }
@@ -149,17 +148,14 @@ enum BuildUnit {
     /// Unverändert übernommen.
     Keep(Arc<ImmutableHnswSegment>),
     /// Neu zu bauen.
-    Build {
-        seed: u64,
-        entries: Vec<(ChunkSlot, Vec<f32>)>,
-    },
+    Build { seed: u64, slots: Vec<ChunkSlot> },
 }
 
 impl BuildUnit {
     fn len(&self) -> usize {
         match self {
             Self::Keep(seg) => seg.len,
-            Self::Build { entries, .. } => entries.len(),
+            Self::Build { slots, .. } => slots.len(),
         }
     }
 }
@@ -176,14 +172,9 @@ impl BuildJob {
         self
     }
 
-    /// Sammelt alle nicht zurückgezogenen `(slot, vector)`-Paare im Bereich `[start, end)`.
-    fn collect_entries(
-        &self,
-        start: u32,
-        end: u32,
-        cancel: &AtomicBool,
-    ) -> Result<Vec<(ChunkSlot, Vec<f32>)>> {
-        let mut entries = Vec::new();
+    /// Sammelt alle nicht zurückgezogenen Slots im Bereich `[start, end)`.
+    fn collect_slots(&self, start: u32, end: u32, cancel: &AtomicBool) -> Result<Vec<ChunkSlot>> {
+        let mut slots = Vec::new();
         for (i, slot) in self
             .flat
             .slots_from(start)
@@ -194,11 +185,9 @@ impl BuildJob {
             if i % CANCEL_CHECK_INTERVAL == 0 && cancel.load(Ordering::Relaxed) {
                 return Err(VectorError::Cancelled);
             }
-            if let Some(vector) = self.flat.get_raw_vector(ChunkSlot(slot)) {
-                entries.push((ChunkSlot(slot), vector.to_vec()));
-            }
+            slots.push(ChunkSlot(slot));
         }
-        Ok(entries)
+        Ok(slots)
     }
 
     /// Plant die Segmente über `[0, upto)`, ohne etwas zu bauen: Reihenfolge und Zuschnitt
@@ -227,12 +216,12 @@ impl BuildJob {
                     0.0
                 };
                 if ratio > SEGMENT_TOMBSTONE_REBUILD_RATIO {
-                    let entries =
-                        self.collect_entries(seg.slot_min, seg.slot_max.saturating_add(1), cancel)?;
-                    if !entries.is_empty() {
+                    let slots =
+                        self.collect_slots(seg.slot_min, seg.slot_max.saturating_add(1), cancel)?;
+                    if !slots.is_empty() {
                         units.push(BuildUnit::Build {
                             seed: self.seed.wrapping_add(seg_idx as u64),
-                            entries,
+                            slots,
                         });
                     }
                 } else {
@@ -244,11 +233,11 @@ impl BuildJob {
             0
         };
         if new_from < self.upto {
-            let entries = self.collect_entries(new_from, self.upto, cancel)?;
-            if !entries.is_empty() {
+            let slots = self.collect_slots(new_from, self.upto, cancel)?;
+            if !slots.is_empty() {
                 units.push(BuildUnit::Build {
                     seed: self.seed.wrapping_add(u64::from(new_from)),
-                    entries,
+                    slots,
                 });
             }
         }
@@ -258,20 +247,20 @@ impl BuildJob {
             let Some(merge_idx) = plan_adjacent_merge(&sizes) else {
                 return Ok(units);
             };
-            let mut entries = Vec::new();
+            let mut slots = Vec::new();
             for unit in units.iter().skip(merge_idx).take(2) {
                 match unit {
-                    BuildUnit::Keep(seg) => entries.extend(self.collect_entries(
+                    BuildUnit::Keep(seg) => slots.extend(self.collect_slots(
                         seg.slot_min,
                         seg.slot_max.saturating_add(1),
                         cancel,
                     )?),
-                    BuildUnit::Build { entries: own, .. } => entries.extend_from_slice(own),
+                    BuildUnit::Build { slots: own, .. } => slots.extend_from_slice(own),
                 }
             }
             let merged = BuildUnit::Build {
                 seed: self.seed.wrapping_add(merge_idx as u64),
-                entries,
+                slots,
             };
             let end = merge_idx.saturating_add(2).min(units.len());
             units.splice(merge_idx..end, [merged]);
@@ -293,15 +282,13 @@ impl BuildJob {
         if cancel.load(Ordering::Relaxed) {
             return Err(VectorError::Cancelled);
         }
-        let dim = self.flat.dimension();
-        let metric = self.metric;
         let units = self.plan_units(cancel)?;
         let pending = units
             .iter()
             .filter(|u| matches!(u, BuildUnit::Build { .. }))
             .count();
-        let build = |seed: u64, entries: &[(ChunkSlot, Vec<f32>)], exec: &dyn BuildExecutor| {
-            ImmutableHnswSegment::build_on(dim, metric, seed, entries, exec, Some(cancel))
+        let build = |seed: u64, slots: &[ChunkSlot], exec: &dyn BuildExecutor| {
+            ImmutableHnswSegment::build_on(&self.flat, seed, slots, exec, Some(cancel))
                 .map(Arc::new)
         };
 
@@ -311,13 +298,13 @@ impl BuildJob {
         for (unit, out) in units.iter().zip(built.iter_mut()) {
             match unit {
                 BuildUnit::Keep(seg) => *out = Some(Ok(Arc::clone(seg))),
-                BuildUnit::Build { seed, entries } if pending == 1 => {
-                    *out = Some(build(*seed, entries, executor));
+                BuildUnit::Build { seed, slots } if pending == 1 => {
+                    *out = Some(build(*seed, slots, executor));
                 }
-                BuildUnit::Build { seed, entries } => {
+                BuildUnit::Build { seed, slots } => {
                     let build = &build;
                     tasks.push(Box::new(move || {
-                        *out = Some(build(*seed, entries, &ScopedThreads(1)));
+                        *out = Some(build(*seed, slots, &ScopedThreads(1)));
                     }));
                 }
             }
@@ -445,15 +432,16 @@ fn calibrate_ef_for_snapshot(
     let mut truth_buf = Vec::new();
     let mut hnsw_buf = Vec::new();
 
+    let mut q = Vec::new();
     let mut truths: Vec<Vec<ChunkSlot>> = Vec::with_capacity(samples.len());
     for &slot in &samples {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             return Err(VectorError::Cancelled);
         }
-        if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
+        if flat.vector_into(ChunkSlot(slot), &mut q) {
             // Selbsttreffer aus Wahrheit und Ergebnis ausschließen (V-05).
             let had_self = allowed.remove(slot);
-            flat.search_range_into(q, CALIB_K, &allowed, 0, &mut flat_scratch, &mut truth_buf)?;
+            flat.search_range_into(&q, CALIB_K, &allowed, 0, &mut flat_scratch, &mut truth_buf)?;
             if had_self {
                 allowed.insert(slot);
             }
@@ -475,9 +463,9 @@ fn calibrate_ef_for_snapshot(
             if truth.is_empty() {
                 continue;
             }
-            if let Some(q) = flat.get_raw_vector(ChunkSlot(slot)) {
+            if flat.vector_into(ChunkSlot(slot), &mut q) {
                 let had_self = allowed.remove(slot);
-                let req = SearchRequest::new(q, CALIB_K, &allowed).with_ef(cand_ef);
+                let req = SearchRequest::new(&q, CALIB_K, &allowed).with_ef(cand_ef);
                 hnsw.search_allowed_prefix_into(&req, covered, &mut hnsw_scratch, &mut hnsw_buf)?;
                 if had_self {
                     allowed.insert(slot);
@@ -1028,9 +1016,7 @@ impl VectorWriter {
             // Kein reines Anhängen: ein laufender Aufbau könnte diesen Slot schon gelesen haben.
             self.rewrite_seq = self.rewrite_seq.wrapping_add(1);
         }
-        // Ohne Rohvektoren gibt es keinen Aufbau, der den Tail je leeren würde.
         if is_new
-            && self.config.store_raw
             && flat.len() >= resolve_flat_threshold(self.config.flat_threshold, flat.dimension())
             && self.work.tail_len >= self.config.tail_limit
         {
@@ -1085,9 +1071,6 @@ impl VectorWriter {
     /// Aufbau über `[0, upto)` unabhängig von den Schwellen (Tests, Fassade, erzwungener
     /// Aufbau). `None`, wenn keine Daten vorliegen.
     pub fn build_job(&self, upto: u32) -> Option<BuildJob> {
-        if !self.config.store_raw {
-            return None;
-        }
         let flat = self.work.flat.as_ref()?;
         let upto = upto.min(flat.next_slot());
         if upto == 0 {
@@ -1321,7 +1304,7 @@ impl VectorWriter {
             if dead_ratio > SEGMENT_TOMBSTONE_REBUILD_RATIO {
                 break;
             }
-            let mapped = seg.remapped(old_to_new)?;
+            let mapped = seg.remapped(old_to_new, next.flat.as_ref())?;
             let end = mapped.slot_max.saturating_add(1);
             let live = u64::try_from(mapped.len)
                 .map_err(|_| VectorError::Index("segment length overflows u64".into()))?;

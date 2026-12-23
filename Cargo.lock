@@ -691,6 +691,7 @@ dependencies = [
  "criterion",
  "proptest",
  "roaring",
+ "serde_json",
  "thiserror",
  "unicode-normalization",
  "unicode-segmentation",

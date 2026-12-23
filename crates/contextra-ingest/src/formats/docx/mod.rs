@@ -322,15 +322,9 @@ fn parse_core_properties(bytes: &[u8], ctx: &ExtractContext<'_>) -> Result<DocMe
 }
 
 fn get_parent_dir(path: &str) -> &str {
-    match path.rfind('/') {
-        Some(idx) => &path[..idx],
-        None => "",
-    }
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
 fn get_filename(path: &str) -> &str {
-    match path.rfind('/') {
-        Some(idx) => &path[idx.saturating_add(1)..],
-        None => path,
-    }
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
 }

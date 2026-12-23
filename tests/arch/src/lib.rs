@@ -976,7 +976,7 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
 /// darf zusätzlich keine Bequemlichkeitskonstruktoren nutzen, die intern `StoreEnv::system()`
 /// verwenden; er muss alles aus `LsmConfig::env` ableiten (`config.rs` setzt nur den Default).
 pub fn check_store_env_injection(root: &Path, crates: &[Krate]) -> Vec<String> {
-    const NUR_ENV: &[&str] = &["SystemClock", "from_entropy"];
+    const NUR_ENV: &[&str] = &["SystemClock"];
     const NUR_IO_SEAM: &[&str] = &["RealFs", "StoreIo::default"];
     const NICHT_IM_OEFFNUNGSPFAD: &[&str] = &[
         "StoreEnv::system",

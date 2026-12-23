@@ -16,6 +16,9 @@ use std::sync::atomic::Ordering;
 use crate::crypto::{hkdf_expand, KeyManager};
 use crate::error::{CryptoError, Result};
 
+/// `info`-Präfix der Domänenschlüssel.
+pub(crate) const DOMAIN_KEY_INFO: &[u8] = b"contextra-domain-key-v1:";
+
 /// Obergrenze der Verschlüsselungen je Teilschlüssel-Instanz (2^30).
 pub const MAX_SEALS_PER_KEY: u64 = contextra_types::AEAD_MAX_MESSAGES_PER_SUBKEY;
 
@@ -101,7 +104,7 @@ impl KeyManager {
     /// `Crypto` bei HKDF-Fehlern.
     pub fn domain_key(&self, domain: Domain) -> Result<Self> {
         let mut info = Vec::with_capacity(32);
-        info.extend_from_slice(b"contextra-domain-key-v1:");
+        info.extend_from_slice(DOMAIN_KEY_INFO);
         info.extend_from_slice(domain.name());
         let mut sub = zeroize::Zeroizing::new([0u8; 32]);
         hkdf_expand(&*self.key, &info, &mut *sub)?;

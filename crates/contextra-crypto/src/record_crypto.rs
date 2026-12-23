@@ -37,7 +37,7 @@ pub const RECORD_HEADER_LEN: usize = 21;
 pub const RECORD_OVERHEAD: usize = RECORD_HEADER_LEN + 12 + 32 + 16;
 
 const AAD_MAGIC: &[u8; 14] = b"CTX-REC-AAD-V1";
-const SUBKEY_INFO: &[u8] = b"CTX-REC-SUBKEY-V1";
+pub(crate) const SUBKEY_INFO: &[u8] = b"CTX-REC-SUBKEY-V1";
 const COMMIT_INFO: &[u8] = b"CTX-COMMIT-V1";
 
 /// Im Klartext vorangestellter Kopf; der Leser wählt damit den DEK.

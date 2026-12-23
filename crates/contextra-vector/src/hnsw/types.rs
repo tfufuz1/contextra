@@ -25,6 +25,8 @@ pub enum VectorData {
     F32(Vec<f32>),
     /// 8-bit quantized vectors (SQ8).
     U8(Vec<u8>),
+    /// Kein eigener Vektor: die SQ8-Codes dieses Slots in [`HnswColdCore::source`] (`B-350`).
+    Shared(ChunkSlot),
 }
 
 impl Drop for VectorData {
@@ -33,14 +35,12 @@ impl Drop for VectorData {
         match self {
             Self::F32(v) => v.zeroize(),
             Self::U8(v) => v.zeroize(),
+            Self::Shared(_) => {}
         }
     }
 }
 
 /// A node in the HNSW graph.
-// TODO(DR2-06, DR2 §1.3, F-07, F-08, B-350): `vector: VectorData` entfernen (Zero-Duplication
-// Shared-SQ8 über `FlatIndex`), `max_layer` auf `u32` verkleinern (`size_of::<HnswNode>() <= 16`).
-// Reihenfolge beachten: erst nach `DR2-05`, `B-545` und `DR2-07`.
 #[derive(Debug)]
 pub struct HnswNode {
     pub(crate) doc_id: ChunkSlot,
@@ -213,6 +213,8 @@ pub struct HnswColdCore {
     pub config: HnswConfig,
     pub validation_error: Option<String>,
     pub quantizer: RwLock<Option<crate::quantize::ScalarQuantizer>>,
+    /// SQ8-only: geteilte Seiten des Flat-Index, aus denen alle Distanzen kommen.
+    pub(crate) source: Option<crate::flat::FlatIndex>,
     #[cfg(test)]
     pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
@@ -316,6 +318,7 @@ impl HnswIndex {
                     config: self.inner.cold.config.clone(),
                     validation_error: self.inner.cold.validation_error.clone(),
                     quantizer: RwLock::new(src_quantizer.clone()),
+                    source: self.inner.cold.source.clone(),
                     #[cfg(test)]
                     rebuild_count: AtomicU64::new(
                         self.inner.cold.rebuild_count.load(Ordering::Relaxed),
@@ -340,6 +343,21 @@ impl HnswIndex {
                 },
             }),
         })
+    }
+
+    /// Setzt die Vektorquelle; die Knoten tragen dann nur noch ihren Slot. Nur, solange der
+    /// Index nicht geteilt ist.
+    pub(crate) fn set_source(&mut self, source: crate::flat::FlatIndex) -> Result<()> {
+        let core = std::sync::Arc::get_mut(&mut self.inner).ok_or_else(|| {
+            crate::error::VectorError::Index("HNSW vector source set on shared index".into())
+        })?;
+        core.cold.source = Some(source);
+        Ok(())
+    }
+
+    /// Die Vektorquelle eines SQ8-only-Index.
+    pub(crate) fn source(&self) -> Option<&crate::flat::FlatIndex> {
+        self.inner.cold.source.as_ref()
     }
 
     /// Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11).
@@ -381,6 +399,7 @@ impl HnswIndex {
                     config,
                     validation_error: None,
                     quantizer: RwLock::new(None),
+                    source: None,
                     #[cfg(test)]
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
@@ -466,6 +485,7 @@ impl HnswIndex {
                     config,
                     validation_error,
                     quantizer: RwLock::new(None),
+                    source: None,
                     #[cfg(test)]
                     rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),

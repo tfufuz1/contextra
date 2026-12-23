@@ -9,6 +9,8 @@ mod analyse_deutsch;
 mod analyzer_golden;
 #[path = "bm25_referenz.rs"]
 mod bm25_referenz;
+#[path = "de_mini_qualitaet.rs"]
+mod de_mini_qualitaet;
 #[path = "domain_compound_integration.rs"]
 mod domain_compound_integration;
 #[path = "domain_vocab_quality.rs"]

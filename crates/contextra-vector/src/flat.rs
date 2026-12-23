@@ -815,6 +815,87 @@ impl FlatIndex {
         page.raw.get(span(off, self.dimension)?)
     }
 
+    /// `true`, wenn die `f32`-Rohvektoren im RAM liegen.
+    #[inline]
+    pub(crate) fn stores_raw(&self) -> bool {
+        self.store_raw
+    }
+
+    /// Code und Kalibrierung von `slot`.
+    fn sq8_entry(&self, slot: ChunkSlot) -> Option<(&[u8], Sq8Params)> {
+        let (page, off) = self.page_of(slot.0)?;
+        Some((
+            page.codes.get(span(off, self.dimension)?)?,
+            *page.params.get(off)?,
+        ))
+    }
+
+    /// Schreibt den Vektor von `slot` nach `out`: den Rohvektor, sonst die SQ8-Rekonstruktion.
+    /// `false`, wenn der Slot nicht belegt ist.
+    pub(crate) fn vector_into(&self, slot: ChunkSlot, out: &mut Vec<f32>) -> bool {
+        out.clear();
+        if let Some(raw) = self.get_raw_vector(slot) {
+            out.extend_from_slice(raw);
+            return true;
+        }
+        let Some((code, p)) = self.sq8_entry(slot) else {
+            return false;
+        };
+        out.extend(code.iter().map(|&c| p.lo + p.step * f32::from(c)));
+        true
+    }
+
+    /// Distanz der `f32`-Anfrage zur SQ8-Rekonstruktion von `slot`, auf der Skala der Metrik.
+    /// Ein nicht belegter Slot zählt wie der Nullvektor: entfernte Knoten bleiben Wegpunkte.
+    pub(crate) fn query_distance(&self, query: &[f32], slot: ChunkSlot) -> Result<f32> {
+        thread_local! {
+            static DECODED: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        DECODED.with_borrow_mut(|buf| {
+            if !self.vector_into(slot, buf) {
+                buf.resize(self.dimension, 0.0);
+            }
+            let distance = crate::distance::compute_distance_trusted(query, buf, self.metric);
+            zeroize::Zeroize::zeroize(buf);
+            distance
+        })
+    }
+
+    /// Distanz zweier SQ8-Vektoren über das Integer-Skalarprodukt, ohne Dekodieren.
+    pub(crate) fn slot_distance(&self, a: ChunkSlot, b: ChunkSlot) -> Result<f32> {
+        let (Some((code_a, pa)), Some((code_b, pb))) = (self.sq8_entry(a), self.sq8_entry(b))
+        else {
+            return Ok(f32::MAX);
+        };
+        #[expect(clippy::cast_precision_loss, reason = "Dimension < 2^24, in f32 exakt")]
+        let n = self.dimension as f32;
+        let q = Query {
+            code: Vec::new(),
+            params: pa,
+            n,
+            norm_sq: pa.norm_sq,
+        };
+        let dc = try_dot_product_u8(code_a, code_b)?;
+        let km = crate::distance::kernel_metric(self.metric)?;
+        let coarse = sq8_distance_from_dot(km, &q, pa.norm_sq.sqrt(), pb, dc);
+        #[expect(clippy::cast_possible_truncation, reason = "zurück auf die f32-Skala")]
+        let distance = coarse_to_metric(self.metric, coarse) as f32;
+        Ok(distance)
+    }
+
+    /// Gibt alle Seiten außerhalb von `min..=max` frei. Nur für die Vektorquelle eines
+    /// HNSW-Segments, das ausschließlich nachschlägt: `len` und `next_slot` bleiben stehen.
+    pub(crate) fn restrict_to(&mut self, min: u32, max: u32) {
+        let (Some((first, _)), Some((last, _))) = (locate(min), locate(max)) else {
+            return;
+        };
+        for (i, page) in self.pages.iter_mut().enumerate() {
+            if i < first || i > last {
+                *page = None;
+            }
+        }
+    }
+
     /// Suche über alle erlaubten Slots mit [`RescoreReader`]; `k` ist zugleich das End-`k`.
     pub(crate) fn search_with_rescore(
         &self,

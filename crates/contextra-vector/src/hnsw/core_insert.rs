@@ -114,7 +114,9 @@ impl HnswIndexCore {
         // Vor jeder Mutation prüfen, damit `apply_insert` keinen halben Zustand hinterlässt.
         self.hot.doc_to_node.read().check_insertable(id)?;
 
-        let vector_data = if self.cold.config.quantize {
+        let vector_data = if self.cold.source.is_some() {
+            VectorData::Shared(id)
+        } else if self.cold.config.quantize {
             let q_guard = self.cold.quantizer.read();
             if let Some(q) = q_guard.as_ref() {
                 VectorData::U8(q.quantize(vector)?)

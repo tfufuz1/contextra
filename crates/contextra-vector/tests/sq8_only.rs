@@ -194,7 +194,7 @@ fn a_reader_error_reaches_the_caller() {
 #[test]
 fn sq8_only_writer_keeps_every_vector_or_says_no() {
     let mut w = writer(DistanceMetric::Cosine, false);
-    assert!(w.plan_build().is_none() && w.build_job(COUNT).is_none());
+    assert!(w.plan_build().is_some() && w.build_job(COUNT).is_some());
     assert!(w.raw_vector(ChunkSlot(0)).is_none());
     assert!(w.freeze(&RoaringBitmap::new()).present.is_empty());
 
@@ -218,4 +218,87 @@ fn sq8_only_writer_keeps_every_vector_or_says_no() {
         compacted.search(&request).unwrap(),
         w.search(&request).unwrap()
     );
+}
+
+/// Zahl der Vektoren je Recall-Lauf und Dimension.
+const RECALL_N: u32 = 6_000;
+const RECALL_DIM: usize = 48;
+
+/// Deterministische, gehäufte Daten (fester Seed über die Indizes).
+fn recall_vector(i: u32) -> Vec<f32> {
+    let mut x = u64::from(i).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5151;
+    let cluster = i % 40;
+    (0..RECALL_DIM)
+        .map(|j| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let noise = (x % 10_000) as f32 / 10_000.0 - 0.5;
+            (cluster as f32 * 1.7 + j as f32 * 0.9).sin() + 1.2 * noise
+        })
+        .collect()
+}
+
+struct Originals;
+
+impl RescoreReader for Originals {
+    fn read_vectors_batch(
+        &self,
+        slots: &[ChunkSlot],
+        out: &mut Vec<Option<Vec<f32>>>,
+    ) -> VectorResult<()> {
+        out.clear();
+        out.extend(slots.iter().map(|s| Some(recall_vector(s.0))));
+        Ok(())
+    }
+}
+
+/// Recall@10 des HNSW-Graphen nach Nachbewertung mit Vollpräzision.
+fn graph_recall(metric: DistanceMetric, store_raw: bool) -> f64 {
+    let mut w = VectorWriter::new(VectorConfig {
+        store_raw,
+        flat_threshold: 100,
+        tail_limit: usize::MAX,
+        ..VectorConfig::new(metric)
+    });
+    let mut exact = VectorWriter::new(VectorConfig {
+        flat_threshold: usize::MAX,
+        tail_limit: usize::MAX,
+        ..VectorConfig::new(metric)
+    });
+    for i in 0..RECALL_N {
+        let v = recall_vector(i);
+        assert_eq!(w.insert(ChunkSlot(i), &v).unwrap(), InsertOutcome::Inserted);
+        assert_eq!(
+            exact.insert(ChunkSlot(i), &v).unwrap(),
+            InsertOutcome::Inserted
+        );
+    }
+    let job = w.build_job(RECALL_N).expect("Aufbau");
+    let graph = job.run(&std::sync::atomic::AtomicBool::new(false)).unwrap();
+    let _ = w.publish_build(graph).unwrap();
+    assert_eq!(w.stats().covered, RECALL_N);
+    let allowed: RoaringBitmap = (0..RECALL_N).collect();
+    let (mut found, mut total) = (0usize, 0usize);
+    for q in 0..100u32 {
+        let query = recall_vector(1_000_000 + q);
+        let mut request = SearchRequest::new(&query, 10, &allowed);
+        let truth = slots(&exact.search(&request).unwrap());
+        request.rescore = Some(&Originals);
+        let hits = slots(&w.search(&request).unwrap());
+        total += truth.len();
+        found += truth.iter().filter(|s| hits.contains(s)).count();
+    }
+    assert_eq!(w.stats().acorn_fallback_total, 0, "Graph nicht benutzt");
+    found as f64 / total as f64
+}
+
+#[test]
+fn der_sq8_graph_verliert_hoechstens_ein_hundertstel_recall() {
+    for metric in [DistanceMetric::Cosine, DistanceMetric::Euclidean] {
+        let raw = graph_recall(metric, true);
+        let sq8 = graph_recall(metric, false);
+        println!("Recall@10 {metric:?}: f32 {raw:.4}, sq8 {sq8:.4}");
+        assert!(sq8 >= raw - 0.01, "{metric:?}: f32 {raw}, sq8 {sq8}");
+    }
 }

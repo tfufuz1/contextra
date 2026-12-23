@@ -113,3 +113,7 @@ allow-invalid = true
 path = "ahash::HashSetExt::with_capacity"
 reason = "D-185: Zufallsseed. DetMap/DetSet (contextra_types) oder BTreeMap verwenden."
 allow-invalid = true
+
+[[disallowed-methods]]
+path = "std::collections::hash_map::RandomState::new"
+reason = "D-185: Zufallsseed. Fester Seed (DetMap/DetSet) oder injiziertes Rng."

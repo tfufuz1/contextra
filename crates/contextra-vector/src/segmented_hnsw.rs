@@ -124,19 +124,21 @@ pub struct ImmutableHnswSegment {
 }
 
 impl ImmutableHnswSegment {
-    /// Baut ein unveränderliches Segment deterministisch aus `(slot, vector)`-Paaren.
+    /// Baut ein unveränderliches Segment deterministisch über `slots` aus `source`.
     ///
+    /// Die Vektoren werden je Batch aus `source` geholt. Hält `source` keine `f32`
+    /// (SQ8-only), teilt das Segment dessen Seiten und speichert selbst keine Vektoren.
     /// Nutzt die deterministische Batch-Parallelisierung (`insert_batch_sync`, `V-01`/`V-02`)
     /// auf `executor`; der Graph ist für jede Threadzahl bitgleich. `cancel` wird zwischen
     /// den Batches geprüft.
     pub(crate) fn build_on(
-        dim: usize,
-        metric: DistanceMetric,
+        source: &FlatIndex,
         seed: u64,
-        entries: &[(ChunkSlot, Vec<f32>)],
+        slots: &[ChunkSlot],
         executor: &dyn BuildExecutor,
         cancel: Option<&AtomicBool>,
     ) -> Result<Self> {
+        let (dim, metric) = (source.dimension(), source.metric());
         let cfg = HnswConfig {
             dimension: dim,
             distance_metric: metric,
@@ -146,24 +148,46 @@ impl ImmutableHnswSegment {
             ..HnswConfig::default()
         };
         #[cfg(test)]
-        BUILT_NODES.with(|n| n.set(n.get().saturating_add(entries.len())));
-        let index = HnswIndex::try_new_with_rng(cfg, Arc::new(layer_rng(seed)))?;
+        BUILT_NODES.with(|n| n.set(n.get().saturating_add(slots.len())));
+        let mut index = HnswIndex::try_new_with_rng(cfg, Arc::new(layer_rng(seed)))?;
+        if !source.stores_raw() {
+            index.set_source(source.clone())?;
+        }
         let mut slot_min = u32::MAX;
         let mut slot_max = 0u32;
-        for chunk in entries.chunks(PARLAY_BATCH_SIZE) {
-            for (slot, _) in chunk {
-                slot_min = slot_min.min(slot.0);
-                slot_max = slot_max.max(slot.0);
-            }
+        for chunk in slots.chunks(PARLAY_BATCH_SIZE) {
             if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
                 return Err(VectorError::Cancelled);
             }
-            index.insert_batch_sync(chunk, executor)?;
+            let mut batch = Vec::with_capacity(chunk.len());
+            for &slot in chunk {
+                slot_min = slot_min.min(slot.0);
+                slot_max = slot_max.max(slot.0);
+                let mut vector = Vec::new();
+                if !source.vector_into(slot, &mut vector) {
+                    return Err(VectorError::Index(format!(
+                        "HNSW build: slot {} has no vector",
+                        slot.0
+                    )));
+                }
+                batch.push((slot, vector));
+            }
+            let inserted = index.insert_batch_sync(&batch, executor);
+            for (_, vector) in &mut batch {
+                zeroize::Zeroize::zeroize(vector);
+            }
+            inserted?;
+        }
+        let slot_min = if slots.is_empty() { 0 } else { slot_min };
+        if !source.stores_raw() {
+            let mut own = source.clone();
+            own.restrict_to(slot_min, slot_max);
+            index.set_source(own)?;
         }
         Ok(Self {
             index,
-            len: entries.len(),
-            slot_min: if entries.is_empty() { 0 } else { slot_min },
+            len: slots.len(),
+            slot_min,
             slot_max,
         })
     }
@@ -178,7 +202,12 @@ impl ImmutableHnswSegment {
         build_thread_budget: usize,
     ) -> Result<Self> {
         let executor = ScopedThreads(build_thread_budget);
-        Self::build_on(dim, metric, seed, entries, &executor, None)
+        let mut source = FlatIndex::new(dim, metric)?;
+        for (slot, vector) in entries {
+            source.insert(*slot, vector)?;
+        }
+        let slots: Vec<ChunkSlot> = entries.iter().map(|(slot, _)| *slot).collect();
+        Self::build_on(&source, seed, &slots, &executor, None)
     }
 
     /// Bequemer Wrapper mit `build_thread_budget = 1`.
@@ -204,7 +233,8 @@ impl ImmutableHnswSegment {
     ///
     /// Geteilte `Arc`-Instanzen bleiben unverändert; entfernte Slots (`u32::MAX`)
     /// werden in der neuen Kopie über `remap_slots` mit `Zeroize` überschrieben.
-    pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
+    /// Ein SQ8-only-Segment liest danach aus `source`, dem bereits umgeschlüsselten Flat-Index.
+    pub(crate) fn remapped(&self, old_to_new: &[u32], source: Option<&FlatIndex>) -> Result<Self> {
         let cloned_index = self.index.deep_clone()?;
         let cloned = Self {
             index: cloned_index,
@@ -214,8 +244,16 @@ impl ImmutableHnswSegment {
         };
         cloned.remap_slots(old_to_new)?;
         let (len, slot_min, slot_max) = cloned.index.active_slot_bounds();
+        let mut index = cloned.index;
+        if index.source().is_some() {
+            let mut own = source
+                .ok_or_else(|| VectorError::Index("remap without vector source".into()))?
+                .clone();
+            own.restrict_to(slot_min, slot_max);
+            index.set_source(own)?;
+        }
         Ok(Self {
-            index: cloned.index,
+            index,
             len,
             slot_min,
             slot_max,
@@ -252,14 +290,14 @@ impl VectorViewSnapshot {
     /// Geteilte `Arc`-Segmente werden nicht mutiert; entfernte Slots (`u32::MAX`)
     /// werden in den neuen Segmentkopien mit `Zeroize` überschrieben und im Tail entfernt.
     pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
+        let flat_tail = self.flat_tail.remapped(old_to_new)?;
         let mut segments = Vec::with_capacity(self.segments.len());
         for seg in &self.segments {
-            let mapped = seg.remapped(old_to_new)?;
+            let mapped = seg.remapped(old_to_new, Some(&flat_tail))?;
             if mapped.len > 0 {
                 segments.push(Arc::new(mapped));
             }
         }
-        let flat_tail = self.flat_tail.remapped(old_to_new)?;
         Ok(Self {
             segments,
             flat_tail,

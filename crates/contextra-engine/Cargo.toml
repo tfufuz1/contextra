@@ -148,3 +148,7 @@ required-features = ["test-utils"]
 name = "erase_recovery"
 path = "tests/erase_recovery.rs"
 required-features = ["test-utils"]
+
+[[test]]
+name = "vector_durability"
+path = "tests/vector_durability.rs"

@@ -74,6 +74,8 @@ use contextra_types::{ContextraError, Result, TxId};
 
 pub mod actor;
 mod batch_read;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod catalog_kv;
 pub mod catalog_state;
 pub mod config;
 pub(crate) mod engine;

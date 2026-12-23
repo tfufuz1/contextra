@@ -12,6 +12,9 @@ mod entry;
 mod recovery;
 mod rollover;
 mod state;
+// Erst ab Schritt 6 von `B-585` die Wahrheit, bis dahin nur Tests und `SstableBuilder`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod v3;
 
 #[cfg(test)]
 mod tests;

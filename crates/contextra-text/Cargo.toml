@@ -28,6 +28,7 @@ blake3 = { workspace = true }
 
 [dev-dependencies]
 contextra-sys = { workspace = true }
+serde_json = { workspace = true }
 proptest = "1.4"
 criterion = { workspace = true }
 

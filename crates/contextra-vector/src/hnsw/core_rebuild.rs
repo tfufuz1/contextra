@@ -56,6 +56,13 @@ impl HnswIndexCore {
         layer.min(32)
     }
 
+    fn source(&self) -> Result<&crate::flat::FlatIndex> {
+        self.cold
+            .source
+            .as_ref()
+            .ok_or_else(|| VectorError::Index("HNSW vector source missing".into()))
+    }
+
     fn compute_distance_with_data(
         &self,
         query_exact: &[f32],
@@ -64,6 +71,7 @@ impl HnswIndexCore {
         quantizer_opt: Option<&crate::quantize::ScalarQuantizer>,
     ) -> Result<f32> {
         match data {
+            VectorData::Shared(slot) => self.source()?.query_distance(query_exact, *slot),
             VectorData::F32(v) => crate::distance::compute_distance_trusted(
                 query_exact,
                 v,
@@ -90,6 +98,7 @@ impl HnswIndexCore {
 
     fn compute_symmetric_distance(&self, data_a: &VectorData, data_b: &VectorData) -> Result<f32> {
         match (data_a, data_b) {
+            (VectorData::Shared(a), VectorData::Shared(b)) => self.source()?.slot_distance(*a, *b),
             (VectorData::F32(a), VectorData::F32(b)) => {
                 crate::distance::compute_distance_trusted(a, b, self.cold.config.distance_metric)
             }
@@ -103,7 +112,7 @@ impl HnswIndexCore {
                     .symmetric_dist(a, b, self.cold.config.distance_metric)
             }
             _ => Err(VectorError::Index(
-                "Mixed vector representations (F32/U8) are not supported".into(),
+                "Mixed vector representations are not supported".into(),
             )),
         }
     }

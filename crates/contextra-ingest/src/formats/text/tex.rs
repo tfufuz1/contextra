@@ -124,22 +124,16 @@ fn strip_tex_comments(input: &str) -> String {
     let mut clean = String::with_capacity(input.len());
     for line in input.lines() {
         let mut escaped = false;
-        let mut comment_start = None;
-        for (i, c) in line.char_indices() {
+        for c in line.chars() {
             if c == '\\' {
                 escaped = !escaped;
             } else {
                 if c == '%' && !escaped {
-                    comment_start = Some(i);
                     break;
                 }
                 escaped = false;
             }
-        }
-        if let Some(pos) = comment_start {
-            clean.push_str(&line[..pos]);
-        } else {
-            clean.push_str(line);
+            clean.push(c);
         }
         clean.push('\n');
     }

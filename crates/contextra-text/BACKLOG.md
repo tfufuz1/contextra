@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-411` | P3 | BM25-Parameter widersprechen sich: `SPEC` §8 und Konstantentabelle sagen `k1 = 1,5` [F], `Bm25Params::default` und `contextra-engine/src/search/signals.rs` nehmen `1,2` (`PS §6.2`). Nach Recall-Messung eine Seite ändern (Engine und SPEC). | Messung | `D-179` | Statisch geprüft |
+| `B-411` | P3 | `k1` ist auf 1,2 vereinheitlicht (SPEC an den Code angeglichen). `de_mini` unterscheidet 1,2 und 1,5 nicht (beide nDCG@10 0,9839, Recall@10 0,985, 0 von 50 Fragen verschieden): Der Korpus ist gesättigt. Offen: Messung auf einem schweren Korpus mit langen Dokumenten (GermanQuAD oder deutsche BEIR-Daten, `tools/bench/eval_germanquad.py`, hier nicht geladen), auch für `b`. | Korpus | `D-179` | Verifiziert |
 | `B-412` | P2 | `Micro` ohne Postings im RAM: `TextTail` und `SegmentPostings` halten alle Listen im Speicher, ein blockweises Lesen über `KvRead` gibt es nicht. Erst mit Messung auf dem Zielprofil entscheiden. | Messung | `SPEC-IMPL-DR2` §2.4 | Statisch geprüft |
 
 ## Spezifikationen
@@ -24,7 +24,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Umfang seit `B-405`:** nur Analyse (`analyzer`, `morphology`, `domain`), Postings (`tail`) und Bewertung (`search`). Synchron, ohne I/O, ohne `contextra-ports`; das Gate `tests/arch/tests/text_kern.rs` hält `async` und `tokio` fern. Der alte Speicherpfad (`InvertedIndex`, `Bm25Scorer`, `MemoryTextIndex`, WAND, `PL\x02`-Listen, alter Tokenizer) ist entfernt.
 - **Kein Block-Max-WAND, kein BM25F** (`SPEC` §8): `df`/`avgdl` gelten nur über `allowed`, jede Posting-Liste der Anfrage wird ohnehin ganz gelesen.
 - `search` nimmt `k` bis `LOCAL_MAX_SEARCH_K` (10.000), weil die Engine Fusionsfenster abfragt (`B-409`).
-- Unabhängige BM25-Referenz: `tests/bm25_referenz.rs`. `tests/alloc_profiler.rs` stellt den zählenden Allokator für `tail_search.rs`.
+- Unabhängige BM25-Referenz: `tests/bm25_referenz.rs`; Güte auf `benchmarks/data/de_mini`: `tests/de_mini_qualitaet.rs`. `tests/alloc_profiler.rs` stellt den zählenden Allokator für `tail_search.rs`.
 - Kennungen (`ERR-4021`, `base_link`, `/arm/joint`) bleiben als ganzes Token und werden zusätzlich zerlegt (`B-404`; aktuell `ANALYZER_VERSION = 4`). Jede weitere Änderung der Termbildung hebt die Version an und schreibt den Golden-Abdruck in `tests/analyzer_golden.rs` neu fest.
 - `search_stoppable` prüft `should_stop` alle `DEADLINE_CHECK_STRIDE` (64) Kandidaten (`D-204`).
 - Ändert sich die Analyse, muss sich `analyzer_fingerprint()` ändern, sonst nutzt die Engine veraltete Textindex-Dateien.

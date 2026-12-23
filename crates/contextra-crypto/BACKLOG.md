@@ -16,7 +16,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
 | `B-308` | P3 | Sammelanlage von DEKs (`ensure_keys`) für den Ingest: Einzeln kostet ein neuer DEK im Blatt vier `fdatasync` und zwei neu geschriebene Tabellen. | — | `D-221` | Statisch geprüft |
 | `B-311` | P3 | `README.md`: Minimalbeispiel und Typnamen (`aead::seal_record_with_nonce`, `dek::Dek`, `secret::SecretKey`, `UnitKey`, Reifegrad `stable`) gibt es im Code nicht oder widersprechen `capabilities.toml` (`beta`). | — | — | Statisch geprüft |
-| `B-312` | P1 | `src/crypto.rs:KeyManager` gibt keinen abgeleiteten Rohschlüssel heraus (`derive_file_key` liefert wieder einen `KeyManager`). Der Store braucht aus dem Store-DEK zwei 32-Byte-Schlüssel für BLAKE3: MAC des `MANIFEST` v3 (`CTX-MAN-MAC-V3`) und Dokument-Hashes im Katalog (`contextra/catalog-key-hash/v1`). Vorschlag: `derive_subkey(&self, info: &[u8]) -> Result<Zeroizing<[u8; 32]>>` über `hkdf_expand`, `info` nicht leer. | — | `docs/SPEC-IMPL-DR1.md` §2.2, §2.3, `B-585` im Store | Statisch geprüft |
 
 ## Lücken der Registratur (statisch geprüft)
 
@@ -74,6 +73,7 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 - Erledigt Credential-Puffer (`8b6a90d05`): vorab reserviert (`geheimnispuffer_waechst_nie`), UTF-8 geliehen geprüft.
 - Die Obergrenze `m_kib <= 1 GiB` aus `keys.hdr` erlaubt einem Angreifer mit Schreibzugriff, kleine Geräte beim Öffnen zum Speicherabbruch zu bringen; eine engere Grenze braucht das Profil.
 - Record-Verschlüsselung (`B-303`): `src/record_crypto.rs`, Byte-Layout und AAD stehen im Modulkopf, `format_entspricht_der_beschreibung` hält sie fest. Je DEK und Prozess genau eine `RecordCipher`, sonst gibt es zwei Zähler; Eigentümer wird die Registratur (`B-300`). Der Zähler überlebt keinen Neustart, die Nonces trennt die Zufallsbasis. Noch ohne Aufrufer (`store`, `DR1-10`/`DR1-14`).
+- Rohschlüssel für andere Crates: `KeyManager::derive_subkey(info)`. Wer in diesem Crate eine neue HKDF-Ableitung unter einem `KeyManager`-Schlüssel oder DEK einführt, trägt ihr Präfix in die Sperrliste dort ein.
 - Zähler-Nonce mit AAD: `KeyManager::encrypt_auto_nonce_with_aad`; `next_nonce` bleibt privat.
 - Alle Nonces kommen aus `KeyManager::next_nonce` (Grenze `2^30`); `encrypt_with_nonce_and_aad` (WAL) zählt nicht, dort verantwortet der Aufrufer.
 - Neue Stores: `KeyManager::create` lehnt Kosten unter `KdfParams::MICRO` ab; `KdfParams::for_profile` wählt je Profil. Öffnen prüft nur `validate`.

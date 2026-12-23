@@ -131,8 +131,11 @@ pub fn parse_rst(text: &str) -> DocumentIr {
         }
 
         // 5. Lists
-        if trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ") {
-            let list_text = trimmed[2..].trim().to_string();
+        if let Some(item) = ["- ", "* ", "+ "]
+            .iter()
+            .find_map(|marker| trimmed.strip_prefix(marker))
+        {
+            let list_text = item.trim().to_string();
             ir.push(
                 BlockKind::ListItem {
                     depth: 0,

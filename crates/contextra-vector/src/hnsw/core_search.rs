@@ -582,6 +582,7 @@ impl HnswIndex {
                 match &mut node.vector {
                     super::types::VectorData::F32(v) => v.zeroize(),
                     super::types::VectorData::U8(v) => v.zeroize(),
+                    super::types::VectorData::Shared(slot) => *slot = ChunkSlot(u32::MAX),
                 }
                 node.doc_id = ChunkSlot(u32::MAX);
                 if let Ok(idx_u64) = u64::try_from(node_idx) {
@@ -589,6 +590,9 @@ impl HnswIndex {
                 }
             } else {
                 node.doc_id = ChunkSlot(mapped);
+                if let super::types::VectorData::Shared(slot) = &mut node.vector {
+                    *slot = ChunkSlot(mapped);
+                }
                 new_table.insert(ChunkSlot(mapped), node_idx)?;
             }
         }
@@ -884,7 +888,9 @@ impl HnswIndex {
                         })?;
                         q.asymmetric_dist(query, v, self.inner.cold.config.distance_metric)?
                     }
-                    super::types::VectorData::F32(_) => c.distance,
+                    super::types::VectorData::F32(_) | super::types::VectorData::Shared(_) => {
+                        c.distance
+                    }
                 }
             } else {
                 c.distance

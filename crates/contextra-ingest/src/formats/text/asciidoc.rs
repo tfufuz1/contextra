@@ -34,8 +34,11 @@ pub fn parse_asciidoc(text: &str) -> DocumentIr {
         }
 
         // 1. Source attribute `[source,lang]`
-        if line.starts_with("[source") && line.ends_with(']') {
-            let inner = &line[1..line.len().saturating_sub(1)];
+        if let Some(inner) = line
+            .strip_prefix('[')
+            .and_then(|l| l.strip_suffix(']'))
+            .filter(|l| l.starts_with("source"))
+        {
             if let Some(lang) = inner.split(',').nth(1) {
                 pending_lang = Some(lang.trim().to_string());
             }
@@ -108,7 +111,7 @@ pub fn parse_asciidoc(text: &str) -> DocumentIr {
         if line.starts_with('=') {
             let eq_count = line.chars().take_while(|&c| c == '=').count();
             if (1..=6).contains(&eq_count) {
-                let title = line[eq_count..].trim().to_string();
+                let title = line.trim_start_matches('=').trim().to_string();
                 #[allow(clippy::cast_possible_truncation)]
                 let level = eq_count as u8;
 
