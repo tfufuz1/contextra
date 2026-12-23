@@ -1,0 +1,110 @@
+{
+  "faelle": [
+    {
+      "device": "nvme0n1",
+      "docs": 100000,
+      "group": 1,
+      "load": "dokumente",
+      "runs": [
+        {
+          "csg_files": 0,
+          "device_bytes": 2334199808,
+          "foreign_after_bytes_per_s": 0.0,
+          "foreign_before_bytes_per_s": 141994.66666666666,
+          "foreign_expected_bytes": 54041758.33133875,
+          "invalid": [
+            "fremde Schreiblast zu hoch: erwartet 54041758 B, erlaubt 14095000 B",
+            "Ruhefenster unterscheiden sich stark: 141995 B/s vorher, 0 B/s nachher",
+            "Swap-I/O während Messung (363 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 281900000,
+          "seconds": 380.590057359,
+          "wa_device_obergrenze": 8.280240539198298
+        },
+        {
+          "csg_files": 0,
+          "device_bytes": 2345271296,
+          "foreign_after_bytes_per_s": 46421.333333333336,
+          "foreign_before_bytes_per_s": 0.0,
+          "foreign_expected_bytes": 17567808.99995921,
+          "invalid": [
+            "fremde Schreiblast zu hoch: erwartet 17567809 B, erlaubt 14095000 B",
+            "Ruhefenster unterscheiden sich stark: 0 B/s vorher, 46421 B/s nachher",
+            "Swap-I/O während Messung (2389 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 281900000,
+          "seconds": 378.442576688,
+          "wa_device_obergrenze": 8.319515062078752
+        },
+        {
+          "csg_files": 0,
+          "device_bytes": 2361245696,
+          "foreign_after_bytes_per_s": 0.0,
+          "foreign_before_bytes_per_s": 0.0,
+          "foreign_expected_bytes": 0.0,
+          "invalid": [
+            "Swap-I/O während Messung (49 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 281900000,
+          "seconds": 373.173160142,
+          "wa_device_obergrenze": 8.376181965235899
+        }
+      ],
+      "valid": false,
+      "value_bytes": 2806,
+      "variant": "sst-only",
+      "wa_max": null,
+      "wa_median_obergrenze": null,
+      "wa_min": null
+    },
+    {
+      "device": "nvme0n1",
+      "docs": 100000,
+      "group": 16,
+      "load": "dokumente",
+      "runs": [
+        {
+          "csg_files": 0,
+          "device_bytes": 1014636544,
+          "foreign_after_bytes_per_s": 0.0,
+          "foreign_before_bytes_per_s": 0.0,
+          "foreign_expected_bytes": 0.0,
+          "invalid": [],
+          "payload_bytes": 281900000,
+          "seconds": 130.75033068,
+          "wa_device_obergrenze": 3.599278268889677
+        },
+        {
+          "csg_files": 0,
+          "device_bytes": 1009184768,
+          "foreign_after_bytes_per_s": 0.0,
+          "foreign_before_bytes_per_s": 0.0,
+          "foreign_expected_bytes": 0.0,
+          "invalid": [],
+          "payload_bytes": 281900000,
+          "seconds": 130.870773583,
+          "wa_device_obergrenze": 3.5799388719404046
+        },
+        {
+          "csg_files": 0,
+          "device_bytes": 1012092928,
+          "foreign_after_bytes_per_s": 18432.0,
+          "foreign_before_bytes_per_s": 15018.666666666666,
+          "foreign_expected_bytes": 2410154.264070144,
+          "invalid": [],
+          "payload_bytes": 281900000,
+          "seconds": 130.759237417,
+          "wa_device_obergrenze": 3.590255154310039
+        }
+      ],
+      "valid": true,
+      "value_bytes": 2806,
+      "variant": "sst-only",
+      "wa_max": 3.599278268889677,
+      "wa_median_obergrenze": 3.590255154310039,
+      "wa_min": 3.5799388719404046
+    }
+  ],
+  "hinweis": "WA ist eine Obergrenze: fremde Schreiblast eingeschlossen, nicht abgezogen",
+  "modus": "nur-geraet"
+}

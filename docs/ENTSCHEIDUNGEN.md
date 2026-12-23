@@ -43,11 +43,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-220`](entscheidungen/D-220-pdf-objektstroeme.md) | PDF-Objektströme: Einträge im Ladefilter begrenzen; harte Speichergrenze nur im getrennten Prozess (nicht gebaut) |
 | [`D-221`](entscheidungen/D-221-subjects-kdb-zweistufig.md) | `subjects.kdb` wächst zweistufig (Wurzel mit Blatt-KEKs, Blattdateien) statt über Hash-Shards; rund 519.000 Einträge |
 | [`D-222`](entscheidungen/D-222-loeschkette-vertrag.md) | Vertrag der Löschkette: `Purged` umfasst Katalog und Dateiinventar, Ausnahmen stehen im Beleg, feste Reihenfolge mit Schlüsselwiderruf |
+| [`D-223`](entscheidungen/D-223-exp1-ergebnis-und-schreibverstaerkung.md) | Ergebnis von `EXP-1`: Single-Truth-8R wird gebaut, die Schreibverstärkung sinkt vor der Abnahme (`B-584`) |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-223; D-218 ist reserviert.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-224; D-218 ist reserviert.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.

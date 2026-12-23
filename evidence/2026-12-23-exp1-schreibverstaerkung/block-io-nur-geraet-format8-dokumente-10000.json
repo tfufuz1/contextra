@@ -1,0 +1,120 @@
+{
+  "faelle": [
+    {
+      "device": "nvme0n1",
+      "docs": 10000,
+      "group": 1,
+      "load": "dokumente",
+      "runs": [
+        {
+          "csg_files": 9,
+          "device_bytes": 188440576,
+          "foreign_after_bytes_per_s": 22118.4,
+          "foreign_before_bytes_per_s": 5734.4,
+          "foreign_expected_bytes": 859677.1861192705,
+          "invalid": [
+            "Ruhefenster unterscheiden sich stark: 5734 B/s vorher, 22118 B/s nachher",
+            "Swap-I/O während Messung (46 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 28190000,
+          "seconds": 38.867060281,
+          "wa_device_obergrenze": 6.684660376019865
+        },
+        {
+          "csg_files": 9,
+          "device_bytes": 192106496,
+          "foreign_after_bytes_per_s": 120422.4,
+          "foreign_before_bytes_per_s": 5734.4,
+          "foreign_expected_bytes": 4424382.4505266175,
+          "invalid": [
+            "fremde Schreiblast zu hoch: erwartet 4424382 B, erlaubt 1409500 B",
+            "Ruhefenster unterscheiden sich stark: 5734 B/s vorher, 120422 B/s nachher",
+            "Swap-I/O während Messung (42 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 28190000,
+          "seconds": 36.740527099,
+          "wa_device_obergrenze": 6.8147036537779355
+        },
+        {
+          "csg_files": 9,
+          "device_bytes": 195375104,
+          "foreign_after_bytes_per_s": 122060.8,
+          "foreign_before_bytes_per_s": 143360.0,
+          "foreign_expected_bytes": 5087169.086074879,
+          "invalid": [
+            "fremde Schreiblast zu hoch: erwartet 5087169 B, erlaubt 1409500 B",
+            "Swap-I/O während Messung (59 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 28190000,
+          "seconds": 35.485275433,
+          "wa_device_obergrenze": 6.9306528556225615
+        }
+      ],
+      "valid": false,
+      "value_bytes": 2806,
+      "variant": "format8",
+      "wa_max": null,
+      "wa_median_obergrenze": null,
+      "wa_min": null
+    },
+    {
+      "device": "nvme0n1",
+      "docs": 10000,
+      "group": 16,
+      "load": "dokumente",
+      "runs": [
+        {
+          "csg_files": 3,
+          "device_bytes": 146202624,
+          "foreign_after_bytes_per_s": 211353.6,
+          "foreign_before_bytes_per_s": 135168.0,
+          "foreign_expected_bytes": 2522090.6051223553,
+          "invalid": [
+            "fremde Schreiblast zu hoch: erwartet 2522091 B, erlaubt 1409500 B",
+            "Swap-I/O während Messung (21 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 28190000,
+          "seconds": 11.933038307,
+          "wa_device_obergrenze": 5.1863293366442
+        },
+        {
+          "csg_files": 3,
+          "device_bytes": 137756672,
+          "foreign_after_bytes_per_s": 4915.2,
+          "foreign_before_bytes_per_s": 262963.2,
+          "foreign_expected_bytes": 3114648.9407053827,
+          "invalid": [
+            "fremde Schreiblast zu hoch: erwartet 3114649 B, erlaubt 1409500 B",
+            "Ruhefenster unterscheiden sich stark: 262963 B/s vorher, 4915 B/s nachher",
+            "Swap-I/O während Messung (29 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 28190000,
+          "seconds": 11.844428957,
+          "wa_device_obergrenze": 4.886721248669741
+        },
+        {
+          "csg_files": 3,
+          "device_bytes": 137482240,
+          "foreign_after_bytes_per_s": 49152.0,
+          "foreign_before_bytes_per_s": 4096.0,
+          "foreign_expected_bytes": 588933.9012218879,
+          "invalid": [
+            "Ruhefenster unterscheiden sich stark: 4096 B/s vorher, 49152 B/s nachher",
+            "Swap-I/O während Messung (19 Seiten, erlaubt 0)"
+          ],
+          "payload_bytes": 28190000,
+          "seconds": 11.981890894,
+          "wa_device_obergrenze": 4.876986165306846
+        }
+      ],
+      "valid": false,
+      "value_bytes": 2806,
+      "variant": "format8",
+      "wa_max": null,
+      "wa_median_obergrenze": null,
+      "wa_min": null
+    }
+  ],
+  "hinweis": "WA ist eine Obergrenze: fremde Schreiblast eingeschlossen, nicht abgezogen",
+  "modus": "nur-geraet"
+}

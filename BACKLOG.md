@@ -78,7 +78,7 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 | `DR1-11` (`B-553`) | store | erledigt ohne Backend `shuttle` | — |
 | `DR1-15` (`B-533`, `B-556`) | store | geschrieben, Prüfung steht aus | — |
 | `B-551` | store | braucht Formatänderung (Frame trägt die bestätigte Grenze) | Entscheidung Speicherkern |
-| `DR1-12` bis `DR1-14`, `DR1-16` bis `DR1-18` | store | offen, in dieser Reihenfolge | Messung `B-1060` |
+| `DR1-12` bis `DR1-14`, `DR1-16` bis `DR1-18` | store | offen, in dieser Reihenfolge | — (Go nach `D-223`) |
 | Löschkette nach `D-222` (`B-731` bis `B-733`, `B-736`, `B-578`) | engine | erledigt (`9128783fd`); offen `B-742`, `B-744` | — |
 | `DR2-12`, `DR2-13` | vector, text | durch Entfernen der ungenutzten Persistenz und des asynchronen Textindex erledigt (`131872eea`, `efdb1a5ce`) | — |
 | `DR2-07` → `DR2-06` (`B-717` → `B-350`) | engine → vector | offen; umgekehrte Reihenfolge verliert Vektoren | — |
@@ -86,8 +86,8 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 
 ### Reihenfolge der nächsten Arbeit (Stand 2026-12-23)
 
-1. `B-1060` auf ruhigem Gerät ohne andere Agenten: Das Ergebnis entscheidet über den neuen Speicherkern.
-2. Danach store `DR1-12` bis `DR1-14`; unabhängig davon engine `B-717`, dann vector `B-350`.
+1. store: `DR1-12` bis `DR1-14` (Go nach `D-223`), daneben `B-584` (Schreibverstärkung bei Einzel-Commits 8,3 statt `< 6,0`).
+2. Unabhängig davon engine `B-717`, dann vector `B-350`.
 
 ## Arbeit ohne Crate
 
