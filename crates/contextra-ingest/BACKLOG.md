@@ -10,9 +10,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-605` | P3 | Ungenutzte Dev-Abhängigkeit `tempfile` entfernen (ändert `Cargo.lock`, deshalb Koordinator). | Koordinator | — | Verifiziert (`rg`) |
+| `B-605` | P3 | Ungenutzte Dev-Abhängigkeit `tempfile` entfernen (ändert `Cargo.lock`, deshalb Koordinator). | Koordinator | — | Verifiziert |
 | `B-606` | P3 | Harte Speichergrenze für PDF im getrennten Prozess: `lopdf` umgeht den Ladefilter, wenn `/Length` in einen Objektstrom verweist. | Bedarf für PDF aus fremder Quelle | `D-220` | Statisch geprüft |
-| `B-608` | P2 | `formats/pdf`: `lopdf` verwirft still Objektstrom-Einträge mit Offset außerhalb des Stroms oder unlesbarem Objekt; `get_page_content_with_limit` überspringt nicht auflösbare `/Contents`-Verweise. Text fehlt dann ohne Warnung. | — | — | Statisch geprüft (`lopdf` 0.48 `object_stream.rs`, `document.rs:page_content`) |
+| `B-608` | P2 | `formats/pdf`: `lopdf` verwirft still Objektstrom-Einträge mit Offset außerhalb des Stroms oder unlesbarem Objekt; `get_page_content_with_limit` überspringt nicht auflösbare `/Contents`-Verweise. Text fehlt dann ohne Warnung. | — | — | Statisch geprüft |
 
 ## Wissen für Änderungen
 
