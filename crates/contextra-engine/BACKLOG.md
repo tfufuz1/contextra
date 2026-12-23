@@ -4,7 +4,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-engine --locked`, danach `cargo clippy` nur für dieses Crate (`-p contextra-engine`).
 - **Änderungen wirken auf:** Fassade, `bench`.
-- **Neue Kennungen:** `B-700` bis `B-749` (bis `B-744` vergeben).
+- **Neue Kennungen:** `B-700` bis `B-749` (bis `B-745` vergeben).
 
 ## Offen
 
@@ -33,6 +33,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-742` | P2 | Reste zum Löschbeleg v2: (1) Teilt `purge_keys` einen Plan in mehrere Aufträge, trägt der Beleg nur die Ausnahmen der beim letzten `finish_completed` beendeten Aufträge mit Manifestschlüssel; Ausnahmen früherer Teilaufträge fehlen (`D-222` Nr. 7). (2) `ErasureMarks` sucht jetzt auch Dokumentschlüssel: Bis Store `B-554` stehen sie noch in `actor_state-*.bin`, eine Restprüfung meldet dann zu Recht einen Rest. (3) URI eines schon weich gelöschten Dokuments fehlt in den Marken. (4) `EraseOutcome::exceptions` kann „unbekannt“ nicht ausdrücken und ist bei Belegen der Fassung 1 leer. | (2) `B-554` | `D-222` | Statisch geprüft |
 | `B-743` | P3 | `src/engine.rs:Engine::quiesce` fragt alle 5 ms ab (`QUIESCE_POLL`), weil Textnachzug, Vektoraufbau und Löschkern kein gemeinsames Fertig-Signal anbieten. Ein `Notify` je Quelle ersetzt die Schleife; Fassade `Contextra::quiesce` (`B-750`) reicht nur durch und bleibt unverändert. | — | `D-207` | Statisch geprüft |
 | `B-744` | P2 | `src/collection/resume.rs:erasure_evidence` liefert `Purged` auch nach einem Löschlauf, dessen Plattenscan Reste fand (Fassade meldet dort `Purging`, `D-222` Nr. 9): `verify-erased` und `contextra_erase_status` kennen den Befund nicht. Mit Löschbeleg v2 (`B-742`) zusammen lösen. | — | `D-222` | Statisch geprüft |
+| `B-745` | P1 | `src/collection/purge.rs:ErasureMarks`: Namensmarken (Dokumentschlüssel, URI, Abschnittskennung) und Textmarken liegen in denselben Mengen. Ist der Text zu kurz oder auch in anderen Quellen gespeichert, meldet die Fassade jetzt `DiskCheck::Clean`, obwohl kein Text geprüft wurde. Seit `9128783fd` rot: `contextra/tests/ps_loeschen.rs::{short_text_is_not_reported_clean, geteilter_text_ist_kein_rest}`. Textmarken getrennt zählen und abfragbar machen. | — | `D-222` | Verifiziert |
 
 ## Spezifikationen
 
