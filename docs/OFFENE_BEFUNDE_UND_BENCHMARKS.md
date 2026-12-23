@@ -100,7 +100,7 @@
   1. **Monolithischer `O(N)`-Rewrite + Vollkopie:** `crates/contextra-store/src/erasure/purge_segments.rs:171-196` (`plan()`) lädt alle Nicht-Vis-Segmente vollständig in den Heap, klont den Puffer (`bytes.clone()`, Zeile 185) und schreibt komplette monolithische `CSG2`-Segmente für jedes einzelne Erase neu. Es gibt weder `erase_batch` noch kleine FADE-Segmente (`≤ 4 MiB`).
   2. **Fehlende Krypto-Löschung & Compliance-Bausteine:**
      - Kein `keys/subjects.kdb` / `SubjectKeyRegistry` (`B-300`); kein Ed25519-`DeletionProof` v4 (`B-301`).
-     - `KdfParams::DEFAULT` (`crates/contextra-crypto/src/crypto.rs:80`) steht noch auf `p_cost: 1` statt `4` (`B-302`).
+     - `KdfParams::DEFAULT` (`crates/contextra-crypto/src/crypto.rs:110`) nutzt `p_cost: 4` (Stand: behoben, `B-302`); nur `KdfParams::MICRO` (`crates/contextra-crypto/src/crypto.rs:80`) hat `p_cost: 1`.
      - `EraseStage::Restricted` ist als Typ vorhanden, wird aber nie emittiert (`LegalHold` / `Hold-DEK` fehlt).
      - Klartext-`DocKey` bleibt in Format-8-`ACT7`-Katalog-Snapshots und `erasure/journal.rs` stehen (`B-500`).
   3. **Konkrete `B-55c` / `B-R2-2`-Code-Reste im Store:**
