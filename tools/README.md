@@ -202,7 +202,7 @@ Die Skripte in `tools/cc/` schreiben die volle Ausgabe nach `target/cc-logs/` un
 | `tools/cc/lookup.sh <ID>` | Sucht `D-xx`, `E-xx`, `B-xx` … in SPEC, Entscheidungen und Backlog, Befundkennungen (`ST-xx`) ersatzweise im Code |
 | `tools/cc/spec.sh <Nr> [--head N]` | Gibt einen Abschnitt aus `docs/SPEC.md` aus, z. B. `5.2` |
 | `tools/backlog.py [crate] [--alle]` | Zeigt offene Arbeit aller Backlogs, nach Priorität und mit aufgelösten Abhängigkeiten (`D-194`) |
-| `tools/cc/iso.sh <kommando …>` | Führt ein Kommando mit hartem Speicherlimit, zwei Kernen und Testdaten auf der Platte aus; meldet Laufzeit und Speicherspitze. Bis zu drei Läufe zugleich (`ISO_SLOTS`), solange der freie Speicher reicht, sonst wartet der Aufruf. Messungen und Tests mit Zeitschranken mit `ISO_ALLEIN=1` starten |
+| `tools/cc/iso.sh <kommando …>` | Führt ein Kommando mit hartem Speicherlimit, zwei Kernen und Testdaten auf der Platte aus; meldet Laufzeit und Speicherspitze. Bis zu drei Läufe zugleich (`ISO_SLOTS`), solange der freie Speicher reicht, sonst wartet der Aufruf. `ISO_VORRANG=1` lässt einen wartenden Lauf vor allen anderen starten, nur für den kritischen Pfad. Messungen und Tests mit Zeitschranken mit `ISO_ALLEIN=1` starten |
 
 Die Skripte laufen nicht in `.github/workflows/ci.yml`. Die CI ruft die Befehle weiterhin direkt auf.
 

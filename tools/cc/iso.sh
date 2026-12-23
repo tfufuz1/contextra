@@ -7,6 +7,7 @@
 #   90 % der gemessenen Läufe blieben unter 1700 MiB)
 #   ISO_SLOTS (Standard 3): höchstens so viele Läufe zugleich
 #   ISO_ALLEIN=1: wartet, bis kein anderer Lauf aktiv ist, und läuft allein (Messungen, Zeitschranken)
+#   ISO_VORRANG=1: kommt vor allen anderen wartenden Aufrufen dran (kritischer Pfad)
 #   ISO_TEST_THREADS (Standard 1; höher nur für Tests ohne Zeit- oder RSS-Schranken)
 
 set -euo pipefail
@@ -23,6 +24,7 @@ CPUS="${ISO_CPUS:-2}"
 BEDARF="${ISO_MIN_FREE_MB:-1500}"
 SLOTS="${ISO_SLOTS:-3}"
 ALLEIN="${ISO_ALLEIN:-0}"
+VORRANG="${ISO_VORRANG:-0}"
 
 for arg in "$@"; do
     case "$arg" in
@@ -60,6 +62,14 @@ reserve_mb() {
 
 # Der Einlass prüft und belegt immer nur einen Aufruf zugleich.
 exec 8>"$BASIS/iso.einlass"
+# Wer mit Vorrang wartet, hält diese Sperre geteilt; andere lassen ihm dann den nächsten Platz.
+exec 7>"$BASIS/iso.vorrang"
+if [ "$VORRANG" = 1 ]; then flock -s 7; fi
+vorrang_wartet() {
+    [ "$VORRANG" != 1 ] || return 1
+    if flock -n 7; then flock -u 7; return 1; fi
+    return 0
+}
 SLOT=0
 gemeldet=0
 if [ "$ALLEIN" = 1 ]; then
@@ -99,7 +109,7 @@ else
             echo "iso: nur $frei MiB verfügbar (< $BEDARF), nicht gestartet" >&2
             exit 75
         fi
-        if [ "$kandidat" -gt 0 ] && [ "$belegt" -lt "$SLOTS" ] && [ $((frei - reserviert)) -ge "$BEDARF" ]; then
+        if ! vorrang_wartet && [ "$kandidat" -gt 0 ] && [ "$belegt" -lt "$SLOTS" ] && [ $((frei - reserviert)) -ge "$BEDARF" ]; then
             exec 9>"$(slot_datei "$kandidat")"
             if flock -n 9; then
                 SLOT=$kandidat
@@ -116,7 +126,7 @@ else
     done
 fi
 : >"$BASIS/iso.cg.$SLOT"
-exec 8>&-
+exec 8>&- 7>&-
 
 # /tmp ist tmpfs und zählt als RAM.
 export TMPDIR="$PWD/target/tmp"
