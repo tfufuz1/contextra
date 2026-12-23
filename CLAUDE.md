@@ -42,6 +42,8 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 # Zero-Panic-Gate für Produktionscode (SPEC R-1, D-85): -F verbietet auch #[allow]
 cargo clippy --workspace --lib --bins --locked -- -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented -F clippy::unreachable
+# BERICHT, kein Gate (B-950): zählt string_slice-Treffer, blockiert nicht. Aufruf: tools/cc/gate.sh bericht
+cargo clippy --workspace --lib --bins --locked -- -W clippy::string_slice
 cargo test --workspace --locked                                     # inkl. tests/arch
 cargo test -p contextra-store --features fault-injection --test fault --locked
 cargo test -p contextra-arch-tests --locked                         # Ring-, Unsafe- und Kanten-Gate

@@ -217,3 +217,57 @@ jobs:
         run: |
           cargo +nightly miri test -p contextra-simd --locked --lib
           cargo +nightly miri test -p contextra-simd --locked --test differential_tests -- unaligned
+
+  # Nur zeitgesteuert oder manuell (privates Repo, knappes Minutenkontingent). Der Job prüft die
+  # öffentliche Oberfläche von contextra, -vector, -text und -types gegen den letzten Release-Tag.
+  # Vor dem ersten Tag `v*` warnt der SemVer-Schritt nur; ab dann bricht er bei Bruch ab.
+  nightly-public-api:
+    name: Nightly public-api & semver-checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      NIGHTLY_TOOLCHAIN: nightly-2026-12-01   # wie fuzz.yml und sanitizers-nightly.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                      # semver-checks braucht den Basis-Tag
+      - name: Install pinned nightly toolchain
+        run: rustup toolchain install "$NIGHTLY_TOOLCHAIN" --profile minimal
+      - name: Install stable toolchain (semver-checks)
+        run: rustup toolchain install stable --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-public-api,cargo-semver-checks
+      - name: Öffentliche Oberfläche ausgeben
+        run: |
+          mkdir -p public-api
+          for p in contextra contextra-vector contextra-text contextra-types; do
+            cargo "+$NIGHTLY_TOOLCHAIN" public-api -p "$p" --simplified > "public-api/$p.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-api
+          path: public-api/
+      - name: SemVer gegen den letzten Release-Tag
+        env:
+          RUSTUP_TOOLCHAIN: stable             # semver-checks baut mit stable, nicht mit 1.89.0
+        run: |
+          tag=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          if [ -z "$tag" ]; then
+            echo "::warning::Kein Release-Tag v*: semver-checks NICHT gelaufen."
+            exit 0
+          fi
+          cargo semver-checks check-release --baseline-rev "$tag" \
+            -p contextra -p contextra-vector -p contextra-text -p contextra-types
+
+  # BERICHT, kein Gate (B-950): zählt string_slice-Treffer. continue-on-error hält den Lauf
+  # grün, die Zahl steht im Log. Scharf wird der Lint erst nach Behebung der Treffer.
+  nightly-bericht-string-slice:
+    name: Nightly Bericht string_slice (nicht blockierend)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bericht string_slice (kein Gate)
+        run: tools/cc/gate.sh bericht

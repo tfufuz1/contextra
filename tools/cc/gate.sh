@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 usage() {
-    echo "Aufruf: tools/cc/gate.sh fast|lint|test <filter>|arch|ci [loom|e2e]" >&2
+    echo "Aufruf: tools/cc/gate.sh fast|lint|test <filter>|arch|ci [loom|e2e]|bericht" >&2
     exit 2
 }
 
@@ -99,6 +99,24 @@ mode_test() {
     run_step "test $*" test_befehl "$@" || return 1
 }
 
+# BERICHT, kein Gate (B-950): zählt Treffer des noch nicht scharfen Lints string_slice in
+# Produktionscode. Blockiert nie; Compilerfehler melden den Lauf als fehlgeschlagen. Scharf
+# wird der Lint erst, wenn die Treffer behoben sind und er in mode_lint mit -F steht.
+mode_bericht() {
+    local ausgabe rc=0 treffer
+    ausgabe=$(cargo clippy --workspace --lib --bins --locked --message-format=short -- \
+        -W clippy::string_slice 2>&1) || rc=$?
+    echo "$ausgabe" >> "$LOG"
+    # Mit -W endet Clippy bei reinen Treffern mit 0; ein Exit ungleich 0 ist ein echter Fehler
+    # (Compilerfehler oder ein workspace-weit auf deny stehender Lint).
+    if [ "$rc" -ne 0 ]; then
+        echo "FAIL bericht (Exit $rc). Log: $LOG"
+        return 1
+    fi
+    treffer=$(echo "$ausgabe" | grep -c 'string_slice' || true)
+    echo "BERICHT string_slice (kein Gate, blockiert nicht): $treffer Treffer. Liste: grep string_slice $LOG"
+}
+
 mode_ci() {
     mode_fast || return 1
     mode_lint || return 1
@@ -137,6 +155,8 @@ case "$MODUS" in
     lint) mode_lint ;;
     arch) mode_arch ;;
     test) mode_test "$@" ;;
+    # Kein Gate: eigene Schlusszeile, damit niemand "Gate bericht: OK" liest.
+    bericht) mode_bericht; exit 0 ;;
     ci) mode_ci "$@" ;;
     *) usage ;;
 esac || exit 1
