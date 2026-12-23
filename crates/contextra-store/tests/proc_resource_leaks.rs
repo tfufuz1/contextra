@@ -190,6 +190,7 @@ fn t_replay_rss_1_streaming_replay_bounded() {
             path: tmp.path().to_path_buf(),
             memtable_size_limit: usize::try_from(mib * 2 * 1024 * 1024).unwrap(),
             max_ram_mb: mib * 8,
+            wal_checkpoint_max_bytes: 0,
             ..Default::default()
         };
         let store = LsmStorage::open_with_applier(cfg, std::sync::Arc::new(NoopCommitApplier))
