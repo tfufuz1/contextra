@@ -62,6 +62,7 @@ Evidenz, wo nichts anderes steht: **Statisch geprüft**. Vor jeder Umsetzung zue
 | `DR2-04` | Die `// SAFETY:`-Stellen in `dispatch.rs:99-132` sind erledigt; `validate_and_norm_sq` summiert je ISA mit anderer Lane-Zahl, das Ergebnis landet in gespeicherten Vektoren | Zuerst eine feste Lane-Zahl für alle ISAs, dann `validate_and_norm_sq_avx512`. `EXP-4` braucht `qemu-aarch64` und einen aarch64-Linker (fehlen hier) |
 | `DR2-05` | Ein SQ8-only-Index ohne Reader liefert 0 Treffer; `rescore_k` würde auf `candidate_k` angewandt (150 statt 32 Lesezugriffe bei `k = 10`) | Ohne Reader SQ8-Ränge liefern; `rescore_k` am End-`k` festmachen |
 | `DR2-06` | `max_layer: usize` (nur Tests) macht `HnswNode` 24 B groß | `u32`; Recall mit SQ8-Graphbau vorher messen, Crossover-Schwelle nicht im selben Commit ändern |
+| `DR2-09` | Die Codecs setzen weder das 4-KiB-Layout noch die fünf Kinds aus §4.1 um; `store_id`, `segment_id` und AEAD sind hinter dem Port `IndexCache` nicht bekannt | Es gilt §4.0: Nutzlastkopf in `contextra-ports`, Rümpfe in `vector` und `text`, Dateilayout bei der Umsetzung des Ports im Store (`B-43e`) |
 | `DR2-08` | Der L1-Pool hat keinen `panic_handler`: eine Panik in der Suche beendet den Prozess. `try_spawn_background` lehnt bei belegtem Permit ab, Text-Rebuilds gingen verloren. L2 hat nur einen Thread | Zuerst den Handler; `run(L2)` statt `try_spawn_background`; L2-Threads vor dem parallelen Bau erhöhen |
 | `DR2-10` | `Overloaded` nach dem dauerhaften Commit vergiftet den Store | Prüfung in `compact_collection` unter `flush_mutex` vor `submit`, auf `retained.len()` |
 | `DR2-12` | Auch `flush_segment`/`open_segment` und `DurabilityState` hängen daran | In die Dateiliste aufnehmen; Voraussetzung für `DR1-18` |
@@ -668,6 +669,54 @@ Im bestehenden Sequenzmodell deckt `VisTable::visible_bitmap(eff_seq, max_slot)`
 ---
 
 ## 4. Paket C: Ersetzbarer IndexCache Kind 4, Z-9-Sicherheitsmodell, F-01-Fix, ViewSlotCell und Anytime-SearchBudget
+
+### 4.0 Umgesetzter Stand (`DR2-09` ohne Store und Engine, `B-43e`; geht §4.1 und dem Code-Block darin vor)
+
+#### Zwei Schichten
+
+| Schicht | Ort | Stand |
+|---|---|---|
+| Datei `idx-*.cseg`: Name, `store_id`, `segment_id`, Mandant, Blöcke, AEAD, atomarer Tausch | Umsetzung von `IndexCache` im Store | **Offen**, §4.1 bleibt dafür die Vorlage |
+| Nutzlast (`payload` von `IndexCache::store`/`load`) | `contextra-ports::index_cache_format`, `contextra-vector`, `contextra-text` | Umgesetzt, ohne Aufrufer |
+
+Gründe für die Abweichung von §4.1:
+
+1. Der vorhandene Port ist `load(name, fingerprint)` / `store(name, meta, payload)`. `store_id`, `segment_id`, `tenant_id_hash`, `col_id`, `gen_id` und `epoch_kek_id` kennt nur die Umsetzung. Ein Kopftyp mit diesen Feldern in `ports` hätte keinen Nutzer.
+2. Ein Codec muss Beschädigung und veralteten Stand selbst erkennen, unabhängig davon, welche Umsetzung (Datei, Attrappe) hinter dem Port steht.
+3. Der Datenstand wird exakt verglichen, nicht `<=`. Ein Delta-Nachspielen ist möglich (Aufrufer übergibt den Stand aus `meta`), aber seine Entscheidung.
+4. `MandatorySync` (Kind 1 bis 3) liegt in der Engine und hat noch keinen Codec. Die Werte 1 bis 3 sind dafür reserviert.
+
+#### Nutzlastkopf (`96 B`, Little Endian)
+
+| Offset | Länge | Feld | Wert |
+|---|---|---|---|
+| `0` | `8` | Magic | `CTXICPL1` |
+| `8` | `4` | Version | `1` |
+| `12` | `2` | Kind | `4` Text, `5` Vektor |
+| `14` | `2` | reserviert | `0` |
+| `16` | `8` | `covered_seq` | `IndexCacheMeta::covered_seq` |
+| `24` | `32` | Fingerabdruck | `IndexCacheMeta::fingerprint` |
+| `56` | `8` | Rumpflänge | muss dem Rest entsprechen |
+| `64` | `32` | Prüfsumme | `BLAKE3(Kopf[0..64] ‖ Rumpf)` |
+
+Obergrenze `MAX_INDEX_CACHE_BYTES = 256 MiB`. Die Prüfsumme erkennt Beschädigung, keine Manipulation.
+
+#### Rumpf Text (Kind 4)
+
+`analyzer_fingerprint` (16 B), Dokumentlängen (`u32` Anzahl, je `u32` Slot, `u32` Länge), Termzahl `u32`, je Term: `u32` Länge, UTF-8, Postings (`u32` Anzahl, je `u32` Slot, `u32` tf). Slots und Terme strikt aufsteigend bzw. eindeutig (`SegmentPostings::from_decoded`).
+
+#### Rumpf Vektor (Kind 5, nur SQ8-only)
+
+`covered` `u32`; `tail_len`, `retired_in_graph`, `graph_len` je `u64`; `ef`-Zertifikat (`u8` vorhanden, `u64` ef, `u32` Ziel-Recall als Bits, `u64` Stichproben, `u64` Seed, `u8` erreicht); Lücken und zurückgezogene Slots (`u32` Anzahl, aufsteigende `u32`); `u8` Flat vorhanden, dann `u32` Länge und `CTXF`-Block (Dimension, Metrik, je Slot SQ8-Parameter und Code); Segmentzahl `u32` (`<= 16`), je `u32` Länge und `CTXG`-Block (Graph ohne Vektoren). Keine `f32`-Vektoren, keine Dokumentschlüssel; `store_raw = true` wird abgelehnt.
+
+#### Verdrahtung in der Engine (`B-43e`, offen)
+
+1. **Voraussetzung:** Der Vektorteil verlangt `VectorConfig::store_raw = false` (`apply/views.rs`, `VectorState::with_thresholds`; `B-350`/`DR2-07`). Der Textteil ist sofort nutzbar.
+2. **Kennung:** `IndexCacheMeta.covered_seq` ist die angewendete Sequenz, deren Stand kodiert wird (Kodieren unter derselben Sperre, die den Stand festhält). `fingerprint` ist `BLAKE3` über Store-Kennung, Mandant, Collection, Generation, Embedding-Modell und Dimension. `name` ist je Collection und Art eindeutig.
+3. **Schreiben:** Vektor `VectorWriter::to_cache(&meta)`. Text `TextView::freeze(|_| true)` (verschmilzt Segment und Tail) und `encode_text_cache(&meta, analyzer_fingerprint(&cfg), &postings, &doc_lengths)`. Danach `IndexCache::store(name, meta, &bytes)`.
+4. **Laden:** `IndexCache::load(name, &fingerprint)`, dann mit dem **erwarteten** Stand des Stores (nicht ungeprüft dem aus `load`): `VectorWriter::from_cache(config, dimension, &meta, &bytes)` bzw. `decode_text_cache(&meta, analyzer_fingerprint(&cfg), &bytes)`. Das Textsegment kommt in `TextView::segments` mit leerem Tail und `slots` aus `freeze(|_| true).1`.
+5. **Kein Treffer:** `CacheMiss` protokollieren und wie heute aus dem Store aufbauen; nie das Öffnen abbrechen.
+6. **Löschen:** Bei `erase`/`Purged` `IndexCache::invalidate(name)` für beide Arten, bevor Erfolg gemeldet wird. Die Terme stehen im Klartext, SQ8-Codes (auch zurückgezogener Slots) sind abgeleitete personenbezogene Daten. Verschlüsselung at rest ist Pflicht der Umsetzung im Store.
 
 ### 4.1 Exaktes On-Disk-Binärformat `idx-{id:016x}.cseg` (`Kind 4`)
 

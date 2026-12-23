@@ -115,6 +115,18 @@ thread_local! {
     pub(crate) static BUILT_NODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Graphparameter jedes Segments; der Cache lädt nur Segmente mit genau diesen.
+pub(crate) fn segment_config(dim: usize, metric: DistanceMetric) -> HnswConfig {
+    HnswConfig {
+        dimension: dim,
+        distance_metric: metric,
+        m: 16,
+        ef_construction: 128,
+        ef_search: 64,
+        ..HnswConfig::default()
+    }
+}
+
 /// Unveränderliches HNSW-Segment für einen festen Slot-Bereich.
 pub struct ImmutableHnswSegment {
     pub(crate) index: HnswIndex,
@@ -139,14 +151,7 @@ impl ImmutableHnswSegment {
         cancel: Option<&AtomicBool>,
     ) -> Result<Self> {
         let (dim, metric) = (source.dimension(), source.metric());
-        let cfg = HnswConfig {
-            dimension: dim,
-            distance_metric: metric,
-            m: 16,
-            ef_construction: 128,
-            ef_search: 64,
-            ..HnswConfig::default()
-        };
+        let cfg = segment_config(dim, metric);
         #[cfg(test)]
         BUILT_NODES.with(|n| n.set(n.get().saturating_add(slots.len())));
         let mut index = HnswIndex::try_new_with_rng(cfg, Arc::new(layer_rng(seed)))?;

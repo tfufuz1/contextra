@@ -15,14 +15,18 @@ use crate::error::{CorruptKind, FormatError, Result, Section, VectorError};
 use crate::flat::{FlatIndex, Sq8Params};
 use crate::types::{ChunkSlot, DistanceMetric};
 
+/// Slots ab diesem Wert werden weder geschrieben noch geladen: Sie ließen die Seitentabelle
+/// unbegrenzt wachsen.
+pub(crate) const MAX_CODEC_SLOT: u32 = 16 * 1024 * 1024;
+
+/// Obergrenze für den Seitenspeicher eines dekodierten `FlatIndex` (dünn belegte Seiten).
+const MAX_CODEC_PAGE_BYTES: usize = 4 * MAX_CODEC_BYTES;
+
 /// Magic-Bytes für das `FlatIndex`-SQ8-Byteformat.
 pub(crate) const FLAT_CODEC_MAGIC: [u8; 4] = *b"CTXF";
 
 /// Magic-Bytes für das PII-freie Graph-Topologie-Byteformat.
 pub(crate) const GRAPH_CODEC_MAGIC: [u8; 4] = *b"CTXG";
-
-/// Magic-Bytes für das Segment-View-Byteformat (`FlatIndex` + `GraphTopology`-Liste).
-pub(crate) const VIEW_CODEC_MAGIC: [u8; 4] = *b"CTXV";
 
 /// Aktuelle Format-Version des Bytes-Codecs.
 pub(crate) const CODEC_VERSION: u32 = 1;
@@ -246,45 +250,6 @@ pub(crate) struct HnswTopologyCodec {
 }
 
 impl HnswTopologyCodec {
-    /// Berechnet den deterministischen 32-Byte-Fingerabdruck über alle
-    /// ergebnisrelevanten Parameter (Format-Version, Dimension, Metrik, `m`,
-    /// `ef_construction`, `ef_search`, Knotenanzahl und Slots/Kanten).
-    pub(crate) fn fingerprint(&self) -> [u8; 32] {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&GRAPH_CODEC_MAGIC);
-        hasher.update(&CODEC_VERSION.to_le_bytes());
-        hasher.update(&self.dimension.to_le_bytes());
-        hasher.update(&[metric_to_u8(self.metric).unwrap_or(u8::MAX)]);
-        hasher.update(&self.m.to_le_bytes());
-        hasher.update(&self.ef_construction.to_le_bytes());
-        hasher.update(&self.ef_search.to_le_bytes());
-        hasher.update(&self.entry_point.to_le_bytes());
-        hasher.update(&self.ram_entry_point.to_le_bytes());
-        hasher.update(&self.max_layer.to_le_bytes());
-        hasher.update(&(self.node_slots.len() as u64).to_le_bytes());
-        for &slot in &self.node_slots {
-            hasher.update(&slot.to_le_bytes());
-        }
-        hasher.update(&self.deleted_nodes.len().to_le_bytes());
-        for idx in &self.deleted_nodes {
-            hasher.update(&idx.to_le_bytes());
-        }
-        for layers in &self.node_layers {
-            hasher.update(
-                &u32::try_from(layers.len())
-                    .unwrap_or(u32::MAX)
-                    .to_le_bytes(),
-            );
-            for conns in layers {
-                hasher.update(&u32::try_from(conns.len()).unwrap_or(u32::MAX).to_le_bytes());
-                for &n in conns {
-                    hasher.update(&n.to_le_bytes());
-                }
-            }
-        }
-        *hasher.finalize().as_bytes()
-    }
-
     /// Serialisiert die PII-freie Graphtopologie in ein prüfsummengeschütztes Byte-Array.
     pub(crate) fn encode(&self) -> Result<Vec<u8>> {
         if self.node_slots.len() != self.node_layers.len() {
@@ -480,29 +445,6 @@ impl HnswTopologyCodec {
 ///
 /// Speichert ausschließlich SQ8-Codes und `Sq8Params` (keine `f32`-Rohvektoren).
 impl FlatIndex {
-    /// Berechnet den deterministischen 32-Byte-Fingerabdruck über alle
-    /// ergebnisrelevanten Parameter dieses `FlatIndex` (Format-Version, Dimension,
-    /// Metrik, SQ8-Format, belegte Slots und deren `Sq8Params`/Codes).
-    pub(crate) fn fingerprint(&self) -> [u8; 32] {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&FLAT_CODEC_MAGIC);
-        hasher.update(&CODEC_VERSION.to_le_bytes());
-        hasher.update(&(self.dimension() as u64).to_le_bytes());
-        hasher.update(&[metric_to_u8(self.metric()).unwrap_or(u8::MAX)]);
-        // SQ8-Format-Tag (1 = per-vector affine SQ8 mit lo, step, csum, norm_sq).
-        hasher.update(&[1u8]);
-        hasher.update(&(self.len() as u64).to_le_bytes());
-        self.for_each_sq8_entry(|slot, params, code| {
-            hasher.update(&slot.0.to_le_bytes());
-            hasher.update(&params.lo.to_bits().to_le_bytes());
-            hasher.update(&params.step.to_bits().to_le_bytes());
-            hasher.update(&params.csum.to_bits().to_le_bytes());
-            hasher.update(&params.norm_sq.to_bits().to_le_bytes());
-            hasher.update(code);
-        });
-        *hasher.finalize().as_bytes()
-    }
-
     /// Serialisiert `FlatIndex` (nur SQ8-Codes + `Sq8Params`) in ein
     /// prüfsummengeschütztes Byte-Array.
     pub(crate) fn encode(&self) -> Result<Vec<u8>> {
@@ -517,6 +459,11 @@ impl FlatIndex {
             return Err(VectorError::InvalidInput(format!(
                 "zu viele Slots im FlatIndex-Codec: {count} > {MAX_CODEC_SLOTS}"
             )));
+        }
+        if self.next_slot() > MAX_CODEC_SLOT {
+            return Err(VectorError::InvalidInput(
+                "Slot über der Obergrenze des FlatIndex-Codecs".into(),
+            ));
         }
         let entry_size = 4usize
             .checked_add(16)
@@ -594,8 +541,28 @@ impl FlatIndex {
         cur.ensure(expected_bytes)?;
 
         let mut index = Self::new_sq8_only(dim, metric)?;
+        // Ein Slot je Seite belegt trotzdem die ganze Seite: Seiten vor der Allokation zählen.
+        let page_bytes = crate::flat::PAGE_SLOTS.saturating_mul(dim);
+        let mut pages = 0usize;
+        let mut previous: Option<u32> = None;
         for _ in 0..count {
+            let slot_pos = cur.pos;
             let slot = ChunkSlot(cur.read_u32_le()?);
+            let page = |s: u32| s as usize / crate::flat::PAGE_SLOTS;
+            if previous.is_none_or(|p| page(p) != page(slot.0)) {
+                pages = pages.saturating_add(1);
+            }
+            if slot.0 >= MAX_CODEC_SLOT
+                || previous.is_some_and(|p| p >= slot.0)
+                || pages.saturating_mul(page_bytes) > MAX_CODEC_PAGE_BYTES
+            {
+                return Err(corrupt(
+                    Section::Vectors,
+                    slot_pos,
+                    CorruptKind::OutOfBounds,
+                ));
+            }
+            previous = Some(slot.0);
             let params = Sq8Params {
                 lo: cur.read_f32_le()?,
                 step: cur.read_f32_le()?,
@@ -607,153 +574,6 @@ impl FlatIndex {
         }
         cur.finish()?;
         Ok(index)
-    }
-}
-
-/// PII-freie Kodierung einer [`crate::segmented_hnsw::VectorViewSnapshot`] (`B-356`).
-///
-/// Speichert den `FlatIndex`-Tail (nur SQ8-Codes + `Sq8Params`) und die
-/// Graphtopologien aller Segmente (nur Slots + Nachbarlisten, keine Vektoren).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct EncodedView {
-    pub(crate) generation: u64,
-    pub(crate) metric: DistanceMetric,
-    pub(crate) tail_bytes: Vec<u8>,
-    pub(crate) segment_topologies: Vec<Vec<u8>>,
-}
-
-impl EncodedView {
-    /// Berechnet den kombinierten Fingerabdruck über alle Segmente und den Tail.
-    pub(crate) fn fingerprint(&self) -> [u8; 32] {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&VIEW_CODEC_MAGIC);
-        hasher.update(&CODEC_VERSION.to_le_bytes());
-        hasher.update(&[metric_to_u8(self.metric).unwrap_or(u8::MAX)]);
-        hasher.update(&self.generation.to_le_bytes());
-        hasher.update(&(self.tail_bytes.len() as u64).to_le_bytes());
-        hasher.update(&self.tail_bytes);
-        hasher.update(&(self.segment_topologies.len() as u64).to_le_bytes());
-        for seg in &self.segment_topologies {
-            hasher.update(&(seg.len() as u64).to_le_bytes());
-            hasher.update(seg);
-        }
-        *hasher.finalize().as_bytes()
-    }
-
-    /// Serialisiert die gesamte Ansicht als einzelnes prüfsummengeschütztes Byte-Array.
-    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
-        if self.segment_topologies.len() > MAX_CODEC_SEGMENTS {
-            return Err(VectorError::InvalidInput(format!(
-                "zu viele Segmente im View-Codec: {} > {MAX_CODEC_SEGMENTS}",
-                self.segment_topologies.len()
-            )));
-        }
-        let mut buf = Vec::new();
-        buf.extend_from_slice(&VIEW_CODEC_MAGIC);
-        buf.extend_from_slice(&CODEC_VERSION.to_le_bytes());
-        buf.push(metric_to_u8(self.metric)?);
-        buf.extend_from_slice(&self.generation.to_le_bytes());
-        let tail_len = u32::try_from(self.tail_bytes.len())
-            .map_err(|_| VectorError::InvalidInput("tail_bytes überläuft u32".into()))?;
-        buf.extend_from_slice(&tail_len.to_le_bytes());
-        buf.extend_from_slice(&self.tail_bytes);
-        let seg_count = u32::try_from(self.segment_topologies.len())
-            .map_err(|_| VectorError::InvalidInput("Segmentzahl überläuft u32".into()))?;
-        buf.extend_from_slice(&seg_count.to_le_bytes());
-        for seg in &self.segment_topologies {
-            let seg_len = u32::try_from(seg.len())
-                .map_err(|_| VectorError::InvalidInput("Segment-Bytes überläuft u32".into()))?;
-            buf.extend_from_slice(&seg_len.to_le_bytes());
-            buf.extend_from_slice(seg);
-        }
-        if buf.len().saturating_add(TRAILER_LEN) > MAX_CODEC_BYTES {
-            return Err(VectorError::InvalidInput(
-                "View-Codec überschreitet MAX_CODEC_BYTES".into(),
-            ));
-        }
-        Ok(finalize_frame(buf))
-    }
-
-    /// Dekodiert eine prüfsummengeschützte Ansicht mit Längenprüfung vor jeder Allokation.
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
-        let payload = verify_frame(bytes, VIEW_CODEC_MAGIC, Section::Header)?;
-        let mut cur = Cursor::new(payload, Section::Header);
-        let metric_pos = cur.pos;
-        let metric = metric_from_u8(cur.read_u8()?, Section::Header, metric_pos)?;
-        let generation = cur.read_u64_le()?;
-        let tail_len = usize::try_from(cur.read_u32_le()?)
-            .map_err(|_| VectorError::InvalidInput("tail_len überläuft usize".into()))?;
-        let tail_bytes = cur.read_bytes(tail_len)?.to_vec();
-        let seg_pos = cur.pos;
-        let seg_count = usize::try_from(cur.read_u32_le()?)
-            .map_err(|_| VectorError::InvalidInput("Segmentzahl überläuft usize".into()))?;
-        if seg_count > MAX_CODEC_SEGMENTS {
-            return Err(corrupt(Section::Header, seg_pos, CorruptKind::OutOfBounds));
-        }
-        let min_seg_headers = seg_count
-            .checked_mul(4)
-            .ok_or_else(|| corrupt(Section::Header, seg_pos, CorruptKind::OutOfBounds))?;
-        cur.ensure(min_seg_headers)?;
-        let mut segment_topologies = Vec::with_capacity(seg_count);
-        for _ in 0..seg_count {
-            let seg_len = usize::try_from(cur.read_u32_le()?)
-                .map_err(|_| VectorError::InvalidInput("seg_len überläuft usize".into()))?;
-            let seg_bytes = cur.read_bytes(seg_len)?.to_vec();
-            segment_topologies.push(seg_bytes);
-        }
-        cur.finish()?;
-        Ok(Self {
-            generation,
-            metric,
-            tail_bytes,
-            segment_topologies,
-        })
-    }
-}
-
-/// Hilfsfunktion, um eine `ImmutableHnswSegment`-Topologie als `Arc`-freies `HnswTopologyCodec`
-/// auszulesen (nur Slots + Kanten, keine Vektoren).
-impl crate::segmented_hnsw::ImmutableHnswSegment {
-    pub(crate) fn export_topology(&self) -> HnswTopologyCodec {
-        self.index.export_topology()
-    }
-}
-
-impl crate::segmented_hnsw::SegmentedHnswCell {
-    /// Kodiert den aktuellen Snapshot PII-frei als Bytes (Tail: SQ8-Codes + Params,
-    /// Segmente: nur Slots + Graphtopologie).
-    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
-        let snap = self.load();
-        let tail_bytes = snap.flat_tail.encode()?;
-        let mut segment_topologies = Vec::with_capacity(snap.segments.len());
-        for seg in &snap.segments {
-            segment_topologies.push(seg.export_topology().encode()?);
-        }
-        let view = EncodedView {
-            generation: snap.generation,
-            metric: snap.metric,
-            tail_bytes,
-            segment_topologies,
-        };
-        view.encode()
-    }
-
-    /// Berechnet den Fingerabdruck der aktuellen Sicht über Metrik, Generation,
-    /// SQ8-Tail und alle Segment-Topologien.
-    pub(crate) fn fingerprint(&self) -> Result<[u8; 32]> {
-        let snap = self.load();
-        let tail_bytes = snap.flat_tail.encode()?;
-        let mut segment_topologies = Vec::with_capacity(snap.segments.len());
-        for seg in &snap.segments {
-            segment_topologies.push(seg.export_topology().encode()?);
-        }
-        Ok(EncodedView {
-            generation: snap.generation,
-            metric: snap.metric,
-            tail_bytes,
-            segment_topologies,
-        }
-        .fingerprint())
     }
 }
 
@@ -820,7 +640,7 @@ impl crate::hnsw::HnswIndex {
 mod tests {
     use super::*;
     use crate::flat::FlatIndex;
-    use crate::segmented_hnsw::{ImmutableHnswSegment, SegmentedHnswCell, VectorViewSnapshot};
+    use crate::segmented_hnsw::ImmutableHnswSegment;
     use roaring::RoaringBitmap;
     use std::sync::Arc;
 
@@ -831,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn flat_codec_roundtrip_bitgleich_und_fingerprint_sensitiv() {
+    fn flat_codec_roundtrip_bitgleich() {
         let dim = 16usize;
         let mut flat = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
         for s in 0..32u32 {
@@ -840,7 +660,7 @@ mod tests {
         }
         let encoded = flat.encode().unwrap();
         let decoded = FlatIndex::decode(&encoded).unwrap();
-        assert_eq!(flat.fingerprint(), decoded.fingerprint());
+        assert_eq!(encoded, decoded.encode().unwrap());
         assert_eq!(flat.len(), decoded.len());
         assert_eq!(flat.dimension(), decoded.dimension());
         assert_eq!(flat.metric(), decoded.metric());
@@ -852,28 +672,10 @@ mod tests {
         let b_bits: Vec<_> = before.iter().map(|(s, d)| (*s, d.to_bits())).collect();
         let a_bits: Vec<_> = after.iter().map(|(s, d)| (*s, d.to_bits())).collect();
         assert_eq!(b_bits, a_bits, "FlatIndex-Roundtrip nicht bit-identisch");
-
-        // Andere Metrik => anderer Fingerprint.
-        let mut flat_euc = FlatIndex::new_sq8_only(dim, DistanceMetric::Euclidean).unwrap();
-        for s in 0..32u32 {
-            flat_euc
-                .insert(ChunkSlot(s), &sample_vec(s as usize, dim))
-                .unwrap();
-        }
-        assert_ne!(flat.fingerprint(), flat_euc.fingerprint());
-
-        // Andere Dimension => anderer Fingerprint.
-        let mut flat_d32 = FlatIndex::new_sq8_only(32, DistanceMetric::Cosine).unwrap();
-        for s in 0..32u32 {
-            flat_d32
-                .insert(ChunkSlot(s), &sample_vec(s as usize, 32))
-                .unwrap();
-        }
-        assert_ne!(flat.fingerprint(), flat_d32.fingerprint());
     }
 
     #[test]
-    fn graph_topology_codec_roundtrip_und_fingerprint() {
+    fn graph_topology_codec_roundtrip() {
         let dim = 16usize;
         let entries: Vec<_> = (0..24u32)
             .map(|i| (ChunkSlot(i * 3), sample_vec(i as usize, dim)))
@@ -881,59 +683,10 @@ mod tests {
         let seg = Arc::new(
             ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 77, &entries).unwrap(),
         );
-        let topo = seg.export_topology();
+        let topo = seg.index.export_topology();
         let bytes = topo.encode().unwrap();
         let decoded = HnswTopologyCodec::decode(&bytes).unwrap();
         assert_eq!(topo, decoded);
-        assert_eq!(topo.fingerprint(), decoded.fingerprint());
-
-        // Änderung von m, ef_construction, Metrik oder Dimension ändert den Fingerabdruck.
-        let mut t2 = topo.clone();
-        t2.m = topo.m + 1;
-        assert_ne!(topo.fingerprint(), t2.fingerprint());
-        let mut t3 = topo.clone();
-        t3.ef_construction = topo.ef_construction + 1;
-        assert_ne!(topo.fingerprint(), t3.fingerprint());
-        let mut t4 = topo.clone();
-        t4.metric = DistanceMetric::Euclidean;
-        assert_ne!(topo.fingerprint(), t4.fingerprint());
-        let mut t5 = topo.clone();
-        t5.dimension = topo.dimension + 1;
-        assert_ne!(topo.fingerprint(), t5.fingerprint());
-    }
-
-    #[test]
-    fn segmented_cell_encode_und_decode_view() {
-        let dim = 16usize;
-        let entries: Vec<_> = (0..16u32)
-            .map(|i| (ChunkSlot(i), sample_vec(i as usize, dim)))
-            .collect();
-        let seg = Arc::new(
-            ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 42, &entries).unwrap(),
-        );
-        let mut tail = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
-        for i in 16..24u32 {
-            tail.insert(ChunkSlot(i), &sample_vec(i as usize, dim))
-                .unwrap();
-        }
-        let cell = SegmentedHnswCell::new(dim, DistanceMetric::Cosine).unwrap();
-        cell.publish(VectorViewSnapshot {
-            segments: vec![seg],
-            flat_tail: tail,
-            metric: DistanceMetric::Cosine,
-            generation: 5,
-        });
-        let encoded = cell.encode().unwrap();
-        let view = EncodedView::decode(&encoded).unwrap();
-        assert_eq!(view.generation, 5);
-        assert_eq!(view.metric, DistanceMetric::Cosine);
-        assert_eq!(view.segment_topologies.len(), 1);
-        assert_eq!(view.fingerprint(), cell.fingerprint().unwrap());
-
-        let decoded_tail = FlatIndex::decode(&view.tail_bytes).unwrap();
-        assert_eq!(decoded_tail.len(), 8);
-        let decoded_topo = HnswTopologyCodec::decode(&view.segment_topologies[0]).unwrap();
-        assert_eq!(decoded_topo.node_slots.len(), 16);
     }
 
     #[test]
@@ -994,9 +747,9 @@ mod tests {
         assert!(FlatIndex::decode(&oom_frame).is_err());
     }
 
-    /// Jedes gekippte Bit und jede Kürzung wird bei allen drei Formaten abgelehnt.
+    /// Jedes gekippte Bit und jede Kürzung wird bei beiden Formaten abgelehnt.
     #[test]
-    fn jede_beschaedigung_wird_in_allen_drei_formaten_erkannt() {
+    fn jede_beschaedigung_wird_in_beiden_formaten_erkannt() {
         let dim = 8usize;
         let entries: Vec<_> = (0..6u32)
             .map(|i| (ChunkSlot(i), sample_vec(i as usize, dim)))
@@ -1007,21 +760,11 @@ mod tests {
         let mut tail = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
         tail.insert(ChunkSlot(9), &sample_vec(9, dim)).unwrap();
         let flat = tail.encode().unwrap();
-        let graph = seg.export_topology().encode().unwrap();
-        let view = EncodedView {
-            generation: 1,
-            metric: DistanceMetric::Cosine,
-            tail_bytes: flat.clone(),
-            segment_topologies: vec![graph.clone()],
-        }
-        .encode()
-        .unwrap();
-
+        let graph = seg.index.export_topology().encode().unwrap();
         type Decoder = fn(&[u8]) -> bool;
-        let cases: [(&[u8], Decoder); 3] = [
+        let cases: [(&[u8], Decoder); 2] = [
             (&flat, |b| FlatIndex::decode(b).is_ok()),
             (&graph, |b| HnswTopologyCodec::decode(b).is_ok()),
-            (&view, |b| EncodedView::decode(b).is_ok()),
         ];
         for (case, (valid, accepts)) in cases.into_iter().enumerate() {
             assert!(accepts(valid), "Format {case}: Original abgelehnt");
@@ -1068,10 +811,7 @@ mod tests {
             7
         );
 
-        // Golden-Hash als Regressionsanker für Cross-ISA-Bitstabilität.
-        let golden_fp = flat.fingerprint();
         let decoded = FlatIndex::decode(&encoded).unwrap();
-        assert_eq!(decoded.fingerprint(), golden_fp);
         assert_eq!(decoded.encode().unwrap(), encoded);
     }
 
@@ -1080,7 +820,6 @@ mod tests {
         fn proptest_codec_decode_panikt_nie(bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..512)) {
             let _ = FlatIndex::decode(&bytes);
             let _ = HnswTopologyCodec::decode(&bytes);
-            let _ = EncodedView::decode(&bytes);
         }
     }
 }

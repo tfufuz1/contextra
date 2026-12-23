@@ -55,6 +55,8 @@ pub mod graph_index;
 pub mod id_gen;
 /// Synchroner Persistenz-Port `IndexCache` für ableitbare Schichten (`Z-9`, `B-152`).
 pub mod index_cache;
+/// Kopf und Prüfungen der Index-Cache-Nutzlast (`B-43e`).
+pub mod index_cache_format;
 /// Synchroner Lese-Port `KvRead` und leihender Cursor `KvCursor` (`B-152`).
 pub mod kv_read;
 /// Grounding validator traits and context preparer contracts.
@@ -98,6 +100,10 @@ pub use embedding::*;
 pub use graph_index::*;
 pub use id_gen::*;
 pub use index_cache::{IndexCache, IndexCacheMeta};
+pub use index_cache_format::{
+    open_index_cache, seal_index_cache, CacheMiss, CacheReader, IndexCacheKind,
+    INDEX_CACHE_HEADER_LEN, MAX_INDEX_CACHE_BYTES,
+};
 pub use kv_read::{KvCursor, KvRead};
 pub use lifecycle::*;
 pub use metrics::*;

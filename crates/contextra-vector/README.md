@@ -9,23 +9,21 @@ Normativitätsklasse: **Klasse A – Autarker Baustein** (`capabilities.toml`, S
 ## Rolle & Zweck
 `contextra-vector` ist ein vollständig isolierter, kopierbarer Vektorindex-Baustein des Contextra-Ökosystems. Er bietet speichereffiziente Vektorsuche und Indexierung (Hierarchical Navigable Small World, HNSW) mit skalarer Quantisierung (SQ8) und konfigurierbaren Distanzmetriken (Kosinus, Euklidisch, Skalarprodukt).
 
-Der Baustein kann isoliert in beliebigen Rust-Systemen als eigenständige Vektor-Engine betrieben werden.
-
 ## Baukasten-Profil (Klasse A)
 - **Ring:** Ring 0 (autarkes Triebwerk)
-- **Status:** 🟡 Autarkie in Arbeit: `contextra-types` wird im Kern noch ungegatet genutzt (siehe Implementierungsspezifikation WP-1); `cargo check --no-default-features --features std` ist noch nicht grün.
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
 - **Zero-Panic-Doktrin:** Kein `unwrap()`, `expect()`, `panic!` im Produktionscode.
-- **Abhängigkeiten (Produktion):** Reine Standard- und Third-Party-Bibliotheken (`ahash`, `parking_lot`, `thiserror`, `blake3`, `zeroize`, `roaring`).
+- **Abhängigkeiten (Produktion):** `contextra-types`, `contextra-ports`, `contextra-simd`; extern `parking_lot`, `thiserror`, `blake3`, `zeroize`, `roaring`, `serde`, `tracing`.
 
 ## Features
 
 - `default = []`
 - `rabitq` (Opt-in, 1.2): RaBitQ-Quantisierer, noch ohne Messung.
+- `adaptive-ef` (Opt-in, 1.2): adaptives `ef` für die Schattenmessung.
 
 ## Speicher und Persistenz
 
-Der Index liegt im RAM und schreibt keine Dateien.
+Der Index liegt im RAM und schreibt keine Dateien. Im SQ8-only-Betrieb liefert `VectorWriter::to_cache` die Nutzlast für den `IndexCache`-Port, `VectorWriter::from_cache` lädt sie ohne Neuaufbau; jede Abweichung ist ein `CacheMiss` (`B-43e`, noch ohne Aufrufer in der Engine).
 
 **Soll (`D-207`, `B-350`):** Im RAM liegen nur SQ8-Codes und Graphtopologie. `f32` steht genau einmal auf der Platte, im Log-Record des Stores. Dateien schreibt nur der Store.
 

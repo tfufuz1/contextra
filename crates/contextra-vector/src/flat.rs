@@ -488,7 +488,7 @@ impl FlatIndex {
     /// die Suche die SQ8-Ränge.
     // TODO(DR2-06, DR1 §1.3, F-07, B-350): Nach `B-545` und `DR2-07` `store_raw` und
     // `raw: Vec<f32>` entfernen.
-    pub fn new_sq8_only(dimension: usize, metric: DistanceMetric) -> Result<Self> {
+    pub(crate) fn new_sq8_only(dimension: usize, metric: DistanceMetric) -> Result<Self> {
         let mut idx = Self::new(dimension, metric)?;
         idx.store_raw = false;
         Ok(idx)

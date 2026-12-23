@@ -4,6 +4,7 @@
 //!   und Kennungs-Tokens.
 //! - [`TextTail`] und [`SegmentPostings`]: Postings als [`PostingSource`].
 //! - [`search`](fn@search) / [`search_stoppable`]: BM25 über die Slots in `allowed`.
+//! - [`encode_text_cache`] / [`decode_text_cache`]: Nutzlast für den `IndexCache`-Port (`B-43e`).
 //!
 //! Persistenz und Sichtbarkeit liegen beim Aufrufer (`contextra-engine`).
 
@@ -12,6 +13,7 @@
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 
 pub mod analyzer;
+mod cache_codec;
 pub mod domain;
 pub mod error;
 pub mod morphology;
@@ -22,6 +24,7 @@ pub use analyzer::{
     analyze, analyze_query, analyzer_fingerprint, Analysis, AnalyzerConfig, AnalyzerLimits,
     DomainSet, Lang, Term, ANALYZER_VERSION,
 };
+pub use cache_codec::{decode_text_cache, encode_text_cache};
 pub use domain::DomainVocabulary;
 #[cfg(feature = "domain-vocabs")]
 pub use domain::{LegalDomainVocabulary, MedicalDomainVocabulary};

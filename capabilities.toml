@@ -186,7 +186,7 @@ capabilities = ['bm25-search', 'inverted-index']
 path = "crates/contextra-text"
 unsafe_island = false
 # contextra-sys nur als Testabhängigkeit (Zählallokator, DR2-15).
-may_depend_on = ['contextra-sys', 'contextra-types']
+may_depend_on = ['contextra-ports', 'contextra-sys', 'contextra-types']
 ci_class = 'pr'
 spec = ['A2', 'A3', 'A4', '0', '4', '16', '17', '18', '21', 'D']
 test = "cargo test -p contextra-text --locked"

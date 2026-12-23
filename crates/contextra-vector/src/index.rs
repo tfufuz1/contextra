@@ -725,26 +725,26 @@ fn validate_request(req: &SearchRequest<'_>) -> Result<()> {
 /// Ein `View` ist entweder der Arbeitsstand des [`VectorWriter`] oder ein veröffentlichter
 /// Snapshot hinter [`PublishCell`]. `clone` kopiert nur Zeiger (`FlatIndex` teilt Seiten).
 #[derive(Clone)]
-struct View {
-    flat: Option<FlatIndex>,
-    segments: Vec<Arc<ImmutableHnswSegment>>,
+pub(crate) struct View {
+    pub(crate) flat: Option<FlatIndex>,
+    pub(crate) segments: Vec<Arc<ImmutableHnswSegment>>,
     /// Grenze dieses Standes: Slots `< covered` außerhalb von `holes` sucht der HNSW, alles
     /// andere der Flat-Tail.
     /// Slots, die der Graph erst nach dem Snapshot aufnimmt, liegen für den Snapshot
     /// oberhalb seiner Grenze und bleiben damit im Tail.
-    covered: u32,
+    pub(crate) covered: u32,
     /// Belegte Slots unter `covered` ohne Segment (nach `compact_into`, `B-366`).
-    holes: Arc<RoaringBitmap>,
+    pub(crate) holes: Arc<RoaringBitmap>,
     /// Vektoren ab `covered` und in `holes`.
-    tail_len: usize,
-    retired_in_graph: usize,
+    pub(crate) tail_len: usize,
+    pub(crate) retired_in_graph: usize,
     /// Knotenzahl des Graphen; Bezugsgröße der Löschschwelle.
-    graph_len: usize,
-    flat_threshold: usize,
+    pub(crate) graph_len: usize,
+    pub(crate) flat_threshold: usize,
     /// Gemeinsamer Zähler aller Stände eines Schreibers (`clone` teilt ihn).
-    acorn_fallbacks: Arc<AtomicU64>,
+    pub(crate) acorn_fallbacks: Arc<AtomicU64>,
     /// Optionales Zertifikat über das selbstkalibrierte `ef_search` (`VEC-WP-61`).
-    ef_cert: Option<EfCertificate>,
+    pub(crate) ef_cert: Option<EfCertificate>,
 }
 
 impl View {
@@ -969,16 +969,16 @@ impl VectorReader {
 /// Änderungen landen im Arbeitsstand und werden erst mit [`Self::publish`] für alle
 /// [`VectorReader`] sichtbar. `insert` schreibt nur in den Flat-Tail und wartet nie auf HNSW.
 pub struct VectorWriter {
-    work: View,
-    published: PublishCell<View>,
-    config: VectorConfig,
+    pub(crate) work: View,
+    pub(crate) published: PublishCell<View>,
+    pub(crate) config: VectorConfig,
     /// Zurückgezogene Slots (Retire); ein neuer Aufbau lässt sie aus.
-    retired: RoaringBitmap,
+    pub(crate) retired: RoaringBitmap,
     /// Zählt veröffentlichte Aufbauten; ein `BuiltGraph` mit anderer Generation ist veraltet.
-    generation: u64,
+    pub(crate) generation: u64,
     /// Zählt Überschreibungen bestehender Slots; ändert sich der Zähler während eines
     /// Aufbaus, passt dessen Eingabe nicht mehr.
-    rewrite_seq: u64,
+    pub(crate) rewrite_seq: u64,
 }
 
 impl VectorWriter {
@@ -1424,11 +1424,6 @@ impl VectorIndex {
                 ..VectorConfig::new(metric)
             }),
         }
-    }
-
-    /// Erzeugt einen `VectorIndex` mit der Standard-Umschaltgrenze [`DEFAULT_FLAT_THRESHOLD`].
-    pub fn with_default_threshold(metric: DistanceMetric) -> Self {
-        Self::new(metric, DEFAULT_FLAT_THRESHOLD)
     }
 
     /// Siehe [`VectorWriter::insert`].

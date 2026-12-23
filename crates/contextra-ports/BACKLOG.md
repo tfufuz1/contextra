@@ -46,5 +46,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- **Index-Cache-Nutzlast (`B-43e`, `DR2-09`):** `src/index_cache_format.rs`, öffentlich `seal_index_cache`, `open_index_cache`, `CacheMiss`, `CacheReader`, `IndexCacheKind`, `INDEX_CACHE_HEADER_LEN`, `MAX_INDEX_CACHE_BYTES`. Layout: `docs/SPEC-IMPL-DR2.md` §4.0. Jeder Zähler aus den Daten geht durch `CacheReader::count`.
+- Geprüft: `cargo test -p contextra-ports --locked --lib index_cache_format` (Bitfehler, Kürzungen, Größenbomben, Zufallsbytes, je Prüfung eine Rot-Probe).
+- **Offen (`B-152`, Store):** Umsetzung von `IndexCache` mit dem Dateilayout aus §4.1 (Verschlüsselung, atomarer Tausch). Ohne sie wird keine Nutzlast gespeichert.
+
 - Das Crate bleibt frei von `tokio` (`INV-LAYER-2`). Die Tokio-Umsetzung eines Ports gehört in `contextra-engine` oder `contextra`.
 - `LayerWitness` wird ausschließlich über `ScanSession::finish` erzeugt (`INV-WITNESS-MINT-1`); niemals `Default`, `Deserialize` oder öffentlichen Konstruktor hinzufügen.

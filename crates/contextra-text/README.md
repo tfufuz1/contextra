@@ -7,6 +7,7 @@ Textanalyse und BM25-Suche, synchron und ohne I/O. Persistenz und Sichtbarkeit l
 - `analyze` / `analyze_query`: deutscher und englischer Analyzer (Umlautfaltung, Komposita-Zerlegung, Kennungs-Tokens).
 - `TextTail` / `SegmentPostings`: Postings als `PostingSource`.
 - `search` / `search_stoppable`: erschöpfendes BM25 über die Slots in `allowed`, mit kooperativem Abbruch.
+- `encode_text_cache` / `decode_text_cache`: Nutzlast für den `IndexCache`-Port (`B-43e`, noch ohne Aufrufer in der Engine). Enthält die Terme im Klartext; beim Löschen verwerfen.
 
 ## Features
 - `domain-vocabs` (Default): Fachvokabulare `legal_de` und `medical_de`.

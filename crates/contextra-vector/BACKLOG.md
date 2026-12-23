@@ -14,7 +14,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-359` | P1 | **Rest (segmentierter HNSW):** (1) `perf record -g` des Einfügepfads (Host: `kernel.perf_event_paranoid = 2`); (2) Messung `M-C2`; (3) `SegmentedHnswCell`/`remapped` in `engine` verdrahten (`B-718`). Cargo-Abnahme für `remapped`, `deep_clone` und den segmentierten Pfad ist erfolgt (2026-12-22: Suite, beide Clippy-Läufe, Exit 0). | `B-717` | `D-208`, `D-211` | Verifiziert |
 | `B-354` | P4 | RaBitQ: Feature `rabitq` (`src/quantize_rabitq.rs`, Default aus) ist ein Prototyp ohne Indexanbindung. Offen vor jeder Nutzung: Schätzer ohne Korrektur je Vektor; `asymmetric_distance` rotiert die Anfrage je Kandidat neu (O(D²)); Sinnvoll erst nach `DR2-07` (`B-717`); Gate siehe unten. | `B-717` | `D-200` | Statisch geprüft |
 | `B-355` | P4 | DiskANN bleibt entfernt (`D-200`, Arch-Gate in `tests/arch/tests/arch.rs` sperrt `src/diskann`). Bester alter Stand ist Commit `f98e124b0`; er ist nicht produktionsreif (eigenes Plattenformat und eigene Persistenz neben dem Store-Kern). Wiederaufnahme nur als Index-Cache-Datei über den Store (`O_DIRECT`, kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-200`, `D-207` | Soll |
-| `B-356` | P2 | **Rest: Codecs auf den `IndexCache`-Port verdrahten** (`B-152`). `src/codec.rs` (`CTXF`/`CTXG`/`CTXV`, `BLAKE3`-Trailer, Prüfung vor jeder Allokation) hat noch keinen Produktionsaufrufer. Die eigene Persistenz und die Kante zu `contextra-sys` sind entfernt. | `B-152`, `B-350` | `D-207`, `D-211` | Verifiziert |
+| `B-356` | P2 | **Rest: `VectorWriter::to_cache`/`from_cache` in der Engine aufrufen** (`B-43e`). Format und Codec stehen (`src/cache_codec.rs`), haben aber noch keinen Produktionsaufrufer. Voraussetzung: `store_raw = false` (`B-350`). Schnittstelle unter „Wissen für Änderungen“. | `B-152`, `B-350`, `B-43e` | `D-207`, `D-211` | Verifiziert |
 
 ## Spezifikationen
 
@@ -40,11 +40,19 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+**Engine-Verdrahtung des Index-Caches (`B-356`/`B-43e`):**
+
+- Schreiben: `VectorWriter::to_cache(&meta) -> Result<Vec<u8>, CacheMiss>`, dann `IndexCache::store(name, meta, &bytes)`; `meta.fingerprint` = BLAKE3 über Store, Mandant, Collection, Generation, Modell, Dimension.
+- Laden: `IndexCache::load`, dann `VectorWriter::from_cache(config, dimension, &meta, &bytes)` mit dem **erwarteten** Datenstand; `CacheMiss` = protokollieren und aus dem Store bauen.
+- Löschen: `IndexCache::invalidate(name)` vor der Erfolgsmeldung; SQ8-Codes (auch zurückgezogener Slots) sind abgeleitete personenbezogene Daten. Ablauf: `docs/SPEC-IMPL-DR2.md` §4.0.
+- `src/codec.rs` trägt nur noch die Blöcke `CTXF`/`CTXG`; das frühere Ansichtsformat `CTXV` und die Fingerabdruck-Methoden sind entfernt. Geprüft: `cargo test -p contextra-vector --locked --lib codec`.
+
+
 - **Keine eigenen Dateien (`B-356`):** Das Crate liest und schreibt nichts auf Platte. `contextra-sys` ist nur Dev-Dependency; `tests/arch` (`public_api_gate`) sperrt die Produktionskante. `HnswIndex` kennt nur RAM-Knoten.
 - **Umschlüsseln (`B-365`):** `VectorWriter::compact_into` übernimmt Segmente mit höchstens `SEGMENT_TOMBSTONE_REBUILD_RATIO` toten Knoten (gezählt gegen alle Knoten, damit sich Tote nicht anhäufen). Lücken und Doppelbelegungen der Abbildung: `VectorError::{SlotMapMissing, SlotMapDuplicate}`.
 - **`ValidatedVec` (`B-250`):** Anfragen und Einfügungen werden an der Grenze einmal geprüft; `FlatIndex::insert_validated` und `HnswIndex::search_acorn{,_into}` verlangen den geprüften Typ. Der HNSW-Einfügepfad (`compute_insert`) prüft weiter selbst, weil ihn auch Wiederaufbauten aus gespeicherten Vektoren nutzen; beim Umbau in `B-350` mitziehen.
 - **SQ8-only und Nachbewertung (`DR2-05`):**
-  - Öffentlich: `FlatIndex::new_sq8_only`, `VectorConfig::store_raw` (Standard `true`), `SearchRequest::{rescore, rescore_factor, end_k}` (Felder setzen, keine Builder), `DEFAULT_RESCORE_FACTOR = 3`. Es gilt für `VectorReader`, `VectorWriter` und `VectorIndex`.
+  - Öffentlich: `VectorConfig::store_raw` (Standard `true`), `SearchRequest::{rescore, rescore_factor, end_k}` (Felder setzen, keine Builder), `DEFAULT_RESCORE_FACTOR = 3`. Es gilt für `VectorReader`, `VectorWriter` und `VectorIndex`.
   - `RescoreReader::read_vectors_batch(slots, out)`: `slots` aufsteigend und eindeutig, `out` erhält genau einen Eintrag je Slot (sonst Fehler), ein Aufruf je Anfrage. `read_vector` ist die Vorgabe darüber.
   - Nachbewertet werden `max(end_k · rescore_factor, 32)` Kandidaten; Faktor `0` schaltet den Reader ab. `k` ist die Kandidatenzahl, `end_k` das Endergebnis. **`contextra-engine` übergibt heute `candidate_k` als `k`: `DR2-07` muss `end_k` setzen.**
   - Ohne Reader liefert SQ8-only die SQ8-Ränge (Euklid als Wurzel, wie die Metrik).

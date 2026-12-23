@@ -21,7 +21,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
-- **Umfang seit `B-405`:** nur Analyse (`analyzer`, `morphology`, `domain`), Postings (`tail`) und Bewertung (`search`). Synchron, ohne I/O, ohne `contextra-ports`; das Gate `tests/arch/tests/text_kern.rs` hält `async` und `tokio` fern. Der alte Speicherpfad (`InvertedIndex`, `Bm25Scorer`, `MemoryTextIndex`, WAND, `PL\x02`-Listen, alter Tokenizer) ist entfernt.
+**Engine-Verdrahtung des Index-Caches (`B-43e`, `DR2-09`, noch ohne Aufrufer):**
+
+- Schreiben: `TextView::freeze(|_| true)`, `encode_text_cache(&meta, analyzer_fingerprint(&cfg), &postings, &doc_lengths)`, dann `IndexCache::store(name, meta, &bytes)`; `meta.fingerprint` = BLAKE3 über Store, Mandant, Collection, Generation, Modell, Dimension.
+- Laden: `IndexCache::load`, dann `decode_text_cache(&meta, analyzer_fingerprint(&cfg), &bytes) -> Result<SegmentPostings, CacheMiss>` mit dem **erwarteten** Datenstand; `CacheMiss` = protokollieren und aus dem Store bauen.
+- Löschen: `IndexCache::invalidate(name)` vor der Erfolgsmeldung; die Terme stehen im Klartext darin. Ablauf: `docs/SPEC-IMPL-DR2.md` §4.0.
+- Neue Kante `contextra-text -> contextra-ports` (`capabilities.toml`). Geprüft: `cargo test -p contextra-text --locked --lib cache_codec`.
+
+- **Umfang seit `B-405`:** nur Analyse (`analyzer`, `morphology`, `domain`), Postings (`tail`) und Bewertung (`search`). Synchron, ohne I/O; aus `contextra-ports` nur der Nutzlastkopf des Index-Caches; das Gate `tests/arch/tests/text_kern.rs` hält `async` und `tokio` fern. Der alte Speicherpfad (`InvertedIndex`, `Bm25Scorer`, `MemoryTextIndex`, WAND, `PL\x02`-Listen, alter Tokenizer) ist entfernt.
 - **Kein Block-Max-WAND, kein BM25F** (`SPEC` §8): `df`/`avgdl` gelten nur über `allowed`, jede Posting-Liste der Anfrage wird ohnehin ganz gelesen.
 - `search` nimmt `k` bis `LOCAL_MAX_SEARCH_K` (10.000), weil die Engine Fusionsfenster abfragt (`B-409`).
 - Unabhängige BM25-Referenz: `tests/bm25_referenz.rs`; Güte auf `benchmarks/data/de_mini`: `tests/de_mini_qualitaet.rs`. `tests/alloc_profiler.rs` stellt den zählenden Allokator für `tail_search.rs`.

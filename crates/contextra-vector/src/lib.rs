@@ -1,7 +1,7 @@
 //! HNSW-Vektorindex mit SQ8-Quantisierung und ACORN-Filtersuche.
 //!
 //! Der Index liegt ausschließlich im RAM und schreibt keine Dateien; Persistenz ist Sache des
-//! Store (`IndexCache`, die Codecs liegen in `codec`). SIMD liegt in `contextra-simd`, der
+//! Store (`IndexCache`; `VectorWriter::to_cache`/`from_cache` liefern die Nutzlast). SIMD liegt in `contextra-simd`, der
 //! Crate selbst enthält kein `unsafe`.
 
 #![forbid(unsafe_code)]
@@ -25,11 +25,8 @@
         clippy::cast_sign_loss
     )
 )]
+mod cache_codec;
 pub(crate) mod casting;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wartet auf den IndexCache-Port (B-152)")
-)]
 pub(crate) mod codec;
 
 pub mod error;
