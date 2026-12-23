@@ -479,33 +479,11 @@ impl PromptInjectionGuard {
 
     /// Extrahiert kandidate Base64-Substrings (Länge >= 16) aus einem Eingabetext.
     pub fn extract_base64_candidates(text: &str) -> Vec<&str> {
-        let mut candidates = Vec::new();
-        let mut start = None;
-
-        for (i, c) in text.char_indices() {
-            let is_b64_char =
-                matches!(c, 'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' | '=' | '-' | '_');
-            if is_b64_char {
-                if start.is_none() {
-                    start = Some(i);
-                }
-            } else if let Some(s) = start {
-                let candidate = &text[s..i];
-                if candidate.len() >= 16 {
-                    candidates.push(candidate);
-                }
-                start = None;
-            }
-        }
-
-        if let Some(s) = start {
-            let candidate = &text[s..];
-            if candidate.len() >= 16 {
-                candidates.push(candidate);
-            }
-        }
-
-        candidates
+        text.split(
+            |c: char| !matches!(c, 'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' | '=' | '-' | '_'),
+        )
+        .filter(|candidate| candidate.len() >= 16)
+        .collect()
     }
 
     /// Rekursive Injektions-Erkennung mit harter Tiefenbegrenzung (max. Tiefe 2 für Base64-Dekodierung).

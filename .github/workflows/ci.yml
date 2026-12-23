@@ -65,6 +65,7 @@ jobs:
           -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic
           -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented
           -F clippy::unreachable -F clippy::await_holding_lock -F clippy::await_holding_refcell_ref
+          -F clippy::string_slice
       - name: Run clippy (store fault-injection, ingest all formats)
         run: |
           cargo clippy -p contextra-store --all-targets --features fault-injection --locked -- -D warnings
@@ -265,15 +266,3 @@ jobs:
           fi
           cargo semver-checks check-release --baseline-rev "$tag" \
             -p contextra -p contextra-vector -p contextra-text -p contextra-types
-
-  # BERICHT, kein Gate (B-950): zählt string_slice-Treffer. continue-on-error hält den Lauf
-  # grün, die Zahl steht im Log. Scharf wird der Lint erst nach Behebung der Treffer.
-  nightly-bericht-string-slice:
-    name: Nightly Bericht string_slice (nicht blockierend)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - name: Bericht string_slice (kein Gate)
-        run: tools/cc/gate.sh bericht

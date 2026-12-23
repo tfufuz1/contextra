@@ -41,9 +41,7 @@ Standardaufrufe knapp über `tools/cc/gate.sh fast|lint|test <filter>|arch|ci`, 
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 # Zero-Panic- und Lock-Gate für Produktionscode (SPEC R-1, R-5, D-85): -F verbietet auch #[allow]
-cargo clippy --workspace --lib --bins --locked -- -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented -F clippy::unreachable -F clippy::await_holding_lock -F clippy::await_holding_refcell_ref
-# BERICHT, kein Gate (B-950): zählt string_slice-Treffer, blockiert nicht. Aufruf: tools/cc/gate.sh bericht
-cargo clippy --workspace --lib --bins --locked -- -W clippy::string_slice
+cargo clippy --workspace --lib --bins --locked -- -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented -F clippy::unreachable -F clippy::await_holding_lock -F clippy::await_holding_refcell_ref -F clippy::string_slice
 cargo test --workspace --locked                                     # inkl. tests/arch
 cargo test -p contextra-store --features fault-injection --test fault --locked
 cargo test -p contextra-arch-tests --locked                         # Ring-, Unsafe- und Kanten-Gate
