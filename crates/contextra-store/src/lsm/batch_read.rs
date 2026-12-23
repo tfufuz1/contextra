@@ -35,7 +35,6 @@ pub struct BatchReader {
 impl LsmStorage {
     /// Öffnet einen [`BatchReader`] auf dem Stand `max_seq`, höchstens dem sichtbaren.
     pub async fn open_batch_reader(&self, max_seq: u64) -> BatchReader {
-        self.compaction_engine.record_read_op();
         let state = self.state.read().await;
         let sstables = self.sstables.read().await;
         let visible = self.pipeline.visible_seq_u64();

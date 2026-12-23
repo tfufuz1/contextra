@@ -124,13 +124,7 @@ pub mod loom_api;
 pub mod wal;
 
 #[cfg(not(contextra_loom))]
-pub use compaction::{
-    adaptive::{
-        AdaptiveCompactionPlan, AdaptiveCompactionPlanner, CompactionStrategy,
-        CostBasedAdaptivePlanner, WorkloadMetrics, WorkloadMetricsSnapshot,
-    },
-    CompactionConfig, CompactionEngine, MergeOperator, TtlMetadata,
-};
+pub use compaction::{CompactionConfig, CompactionEngine, MergeOperator, TtlMetadata};
 #[cfg(not(contextra_loom))]
 pub use key_source::{KeyMaterialSource, OsKeyMaterialSource, StaticKeyMaterialSource};
 #[cfg(not(contextra_loom))]

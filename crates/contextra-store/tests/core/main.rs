@@ -15,9 +15,6 @@
 #[path = "../support/mod.rs"]
 pub mod support;
 
-mod adaptive_compaction_determinism;
-mod adaptive_compaction_regression;
-mod adaptive_compaction_tombstone;
 mod blocking_util_pool_measurement;
 mod budget_drift;
 mod campaign_fuzzregress_memtable_concurrent;
@@ -38,6 +35,7 @@ mod compaction_correctness_and_pinning;
 mod compaction_io_rate_limit;
 mod compaction_key_range_selection;
 mod compaction_merge_operator;
+mod compaction_model;
 mod compaction_noncontiguous_shadowing;
 mod compaction_overlap_scan_and_tombstone;
 mod compaction_sst_name_restart;

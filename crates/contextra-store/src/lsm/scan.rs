@@ -73,7 +73,6 @@ pub(super) struct ScanRequest<'a> {
 impl LsmStorage {
     /// Evaluates detailed traversal metrics (evaluated_sstables, bloom_passes, range_passes, block_reads, found) for point lookups.
     pub async fn point_lookup_metrics(&self, key: &[u8]) -> (usize, usize, usize, usize, bool) {
-        self.compaction_engine.record_read_op();
         let sstables = self.sstables.read().await;
         let mut total_eval = 0usize;
         let mut total_bloom_pass = 0usize;
@@ -113,7 +112,6 @@ impl LsmStorage {
     /// Gesammelt werden höchstens [`contextra_ports::MAX_SCAN_MERGE_ACCUMULATOR`]
     /// Treffer, danach `LimitExceeded`.
     pub(super) async fn merge_visible(&self, request: ScanRequest<'_>) -> Result<ScanPage> {
-        self.compaction_engine.record_read_op();
         let limit = request.limit.filter(|l| *l > 0);
         let mut page = ScanPage {
             entries: Vec::new(),
@@ -276,7 +274,6 @@ impl LsmStorage {
         end: Bound<&[u8]>,
         max_seq: u64,
     ) -> Result<BorrowingScan> {
-        self.compaction_engine.record_read_op();
         let (mems, ssts, vis) = {
             let state = self.state.read().await;
             let sstables = self.sstables.read().await;

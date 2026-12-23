@@ -26,8 +26,6 @@ async fn test_compaction_stress_and_gc() {
             max_peak_memory_bytes: Some(256 * 1024 * 1024),
             max_backpressure_wait: Duration::from_secs(30),
             max_io_bytes_per_second: None,
-            enable_adaptive_compaction: false,
-            adaptive_read_ratio_threshold: 0.70,
             ..CompactionConfig::default()
         },
         encryption_passphrase: None,
@@ -95,8 +93,9 @@ async fn test_compaction_stress_and_gc() {
     for _ in 0..100 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let stats = storage.stats().await.expect("stats"); // expect
-                                                           // If we have few segments, compaction is doing its job
-        if stats.num_segments <= 5 {
+                                                           // Größengestuft bleiben je Stufe mehrere Tabellen stehen; zugesichert ist nur die
+                                                           // Schranke der Auswahl (`selection::MAX_SSTABLES`), ohne Verdichtung wären es über 40.
+        if stats.num_segments <= 16 {
             stabilized = true;
             break;
         }
@@ -133,12 +132,6 @@ async fn test_compaction_stress_and_gc() {
         assert!(val.is_none(), "Key {} should be deleted but found", key);
     }
 
-    // SSTable count should be significantly reduced from the peak
-    assert!(
-        stats.num_segments <= 12,
-        "Compaction failed to reduce segments: {}",
-        stats.num_segments
-    );
     assert!(
         stabilized,
         "Compaction didn't reach target segment count in time"
@@ -530,8 +523,6 @@ async fn test_compaction_cancellation() {
         max_peak_memory_bytes: None,
         max_backpressure_wait: Duration::from_secs(30),
         max_io_bytes_per_second: None,
-        enable_adaptive_compaction: false,
-        adaptive_read_ratio_threshold: 0.70,
         ..CompactionConfig::default()
     };
     let engine = Arc::new(CompactionEngine::new(
@@ -599,8 +590,6 @@ async fn test_concurrent_flush_and_compact_is_safe() {
                 max_peak_memory_bytes: Some(256 * 1024 * 1024),
                 max_backpressure_wait: Duration::from_secs(30),
                 max_io_bytes_per_second: None,
-                enable_adaptive_compaction: false,
-                adaptive_read_ratio_threshold: 0.70,
                 ..CompactionConfig::default()
             },
             encryption_passphrase: None,

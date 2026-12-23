@@ -69,10 +69,6 @@ pub struct CompactionConfig {
     /// aller MVCC-Write-Locks. Max. 100 ms Delay pro Iteration.
     /// Verhindert NVMe-Queue-Depth-Sättigung die P95-Lese-Latenz von hybrid_search() erhöht.
     pub max_io_bytes_per_second: Option<u64>,
-    /// Ob die last-adaptive Compaction-Strategie aktiviert ist (Default: false).
-    pub enable_adaptive_compaction: bool,
-    /// Leselast-Schwellenwert (0.0 bis 1.0) zur Aktivierung der lese-optimierten Compaction.
-    pub adaptive_read_ratio_threshold: f64,
     /// Maximale Fuel-Menge (CPU-Budget) für WASM MergeOperator Ausführung (Default: 10.000.000).
     pub merge_max_fuel: u64,
     /// Wall-Clock-Timeout für die Gesamtausführung eines Merge-Aufrufs (Default: 5s).
@@ -82,8 +78,8 @@ pub struct CompactionConfig {
 impl Default for CompactionConfig {
     fn default() -> Self {
         Self {
-            min_sstables_per_tier: 4,
-            l0_compaction_trigger: 4,
+            min_sstables_per_tier: 6,
+            l0_compaction_trigger: 6,
             level_size_multiplier: 10.0,
             size_ratio: 4.0,
             check_interval: Duration::from_secs(30),
@@ -92,8 +88,6 @@ impl Default for CompactionConfig {
             max_peak_memory_bytes: Some(256 * 1024 * 1024), // 256MB peak memory limit by default
             max_backpressure_wait: Duration::from_secs(30),
             max_io_bytes_per_second: None,
-            enable_adaptive_compaction: false,
-            adaptive_read_ratio_threshold: 0.70,
             merge_max_fuel: 10_000_000,
             merge_wall_clock_timeout: Duration::from_millis(5_000),
         }

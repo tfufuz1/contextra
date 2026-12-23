@@ -2,14 +2,12 @@
 //!
 //! Fuehrt das Zusammenfuehren ueberlappender SSTables durch und bereinigt alte Versionen.
 
-use super::adaptive::{AdaptiveCompactionPlanner, CostBasedAdaptivePlanner, WorkloadMetrics};
 use super::config::CompactionConfig;
 use super::merge_operator::MergeOperator;
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
 use crate::txn::SnapshotRegistry;
 use crate::wal::KeyManager;
 use contextra_ports::gate::ReadGate;
-use contextra_ports::StorageStats;
 use contextra_ports::Vfs;
 use contextra_types::{Result, TOMBSTONE_BIT};
 use std::path::PathBuf;
@@ -209,8 +207,6 @@ pub struct CompactionEngine {
     manifest: Option<Arc<crate::manifest::Manifest>>,
     compaction_counter: AtomicU64,
     pressure_rx: Option<tokio::sync::watch::Receiver<crate::system_pressure::SystemPressure>>,
-    workload_metrics: WorkloadMetrics,
-    adaptive_planner: Option<Arc<dyn AdaptiveCompactionPlanner>>,
     merge_operator: Option<Arc<dyn MergeOperator>>,
     clock: Arc<dyn contextra_ports::Clock>,
     pub(crate) vfs: Arc<dyn Vfs>,
@@ -233,17 +229,6 @@ impl CompactionEngine {
         budget: Arc<contextra_ports::ResourceTracker>,
         manifest: Option<Arc<crate::manifest::Manifest>>,
     ) -> Self {
-        let adaptive_planner: Option<Arc<dyn AdaptiveCompactionPlanner>> =
-            if config.enable_adaptive_compaction {
-                Some(Arc::new(CostBasedAdaptivePlanner::new(
-                    config.adaptive_read_ratio_threshold,
-                    config.min_sstables_per_tier,
-                    config.size_ratio,
-                )))
-            } else {
-                None
-            };
-
         let clock = Arc::clone(snapshot_registry.clock());
         Self {
             config,
@@ -254,8 +239,6 @@ impl CompactionEngine {
             manifest,
             compaction_counter: AtomicU64::new(0),
             pressure_rx: None,
-            workload_metrics: WorkloadMetrics::new(),
-            adaptive_planner,
             merge_operator: None,
             clock,
             vfs: Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
@@ -340,18 +323,6 @@ impl CompactionEngine {
         self
     }
 
-    /// Records a read operation for workload tracking.
-    #[inline]
-    pub fn record_read_op(&self) {
-        self.workload_metrics.record_read();
-    }
-
-    /// Records a write operation for workload tracking.
-    #[inline]
-    pub fn record_write_op(&self, seq_no: u64) {
-        self.workload_metrics.record_write(seq_no);
-    }
-
     /// Evaluates whether compaction should run and performs it if needed.
     ///
     /// Takes a write-lock on the SSTable list to atomically swap old SSTables
@@ -386,45 +357,17 @@ impl CompactionEngine {
                 return Ok(false);
             }
 
-            if self.config.enable_adaptive_compaction {
-                if let Some(ref planner) = self.adaptive_planner {
-                    let total_size_bytes = ssts.iter().map(|s| s.metadata().file_size).sum();
-                    let stats = StorageStats {
-                        num_segments: ssts.len(),
-                        total_size_bytes,
-                        memtable_size_bytes: 0,
-                    };
-                    let metrics_snap = self.workload_metrics.snapshot();
-                    let min_seq = self.snapshot_registry.min_active_seqno();
-
-                    if let Some(plan) =
-                        planner.plan_compaction(&stats, &metrics_snap, &ssts, min_seq)?
-                    {
-                        if plan.candidates.len() >= 2 {
-                            (plan.candidates, plan.is_full_compaction)
-                        } else {
-                            return Ok(false);
-                        }
-                    } else {
-                        return Ok(false);
-                    }
-                } else {
-                    match self.select_compaction_candidates(&ssts) {
-                        Some(candidates) if candidates.len() >= 2 => {
-                            let is_full = candidates.len() == ssts.len();
-                            (candidates, is_full)
-                        }
-                        _ => return Ok(false),
-                    }
+            match self.select_compaction_candidates(&ssts) {
+                // Grabsteine dürfen weg, sobald die älteste Tabelle dabei ist: Darunter liegt
+                // nichts mehr, jüngere Tabellen überdecken ohnehin.
+                Some(candidates) if candidates.len() >= 2 => {
+                    let has_oldest = candidates
+                        .first()
+                        .zip(ssts.first())
+                        .is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+                    (candidates, has_oldest)
                 }
-            } else {
-                match self.select_compaction_candidates(&ssts) {
-                    Some(candidates) if candidates.len() >= 2 => {
-                        let is_full = candidates.len() == ssts.len();
-                        (candidates, is_full)
-                    }
-                    _ => return Ok(false),
-                }
+                _ => return Ok(false),
             }
         };
 
@@ -671,19 +614,30 @@ impl CompactionEngine {
     .await
     }
 
-    /// Selects SSTables to compact using Size-Tiered strategy.
-    ///
-    /// Groups by size class and returns the group that meets the threshold,
-    /// prioritizing key range overlap and contiguity.
+    /// Wählt benachbarte, ähnlich große SSTables aus `ssts` (älteste zuerst).
     pub fn select_compaction_candidates(
         &self,
         ssts: &[Arc<SstableReader>],
     ) -> Option<Vec<Arc<SstableReader>>> {
-        super::adaptive::select_stcs_candidates(
-            ssts,
-            self.config.min_sstables_per_tier,
-            self.config.size_ratio,
-        )
+        let sizes: Vec<u64> = ssts.iter().map(|s| s.metadata().file_size).collect();
+        let select = |fits: &dyn Fn(usize, usize) -> bool| {
+            super::selection::select_window(
+                &sizes,
+                self.config.min_sstables_per_tier,
+                self.config.size_ratio,
+                fits,
+            )
+        };
+        let within_peak = |start: usize, end: usize| {
+            self.config.max_peak_memory_bytes.is_none_or(|limit| {
+                ssts.get(start..end)
+                    .is_some_and(|w| self.estimate_compaction_peak_bytes(w) <= limit)
+            })
+        };
+        // Passt nichts in die Speichergrenze, bleibt die Auswahl stehen: Der Merge meldet dann
+        // `MemoryBudgetExceeded`, statt still nichts zu tun.
+        let (start, end) = select(&within_peak).or_else(|| select(&|_, _| true))?;
+        ssts.get(start..end).map(<[_]>::to_vec)
     }
 
     /// Estimates the peak memory consumption (in bytes) during a multi-way merge of candidates.

@@ -3,7 +3,6 @@
 
 use bytes::Bytes;
 use contextra_ports::StorageEngine;
-use contextra_store::compaction::adaptive::{CostBasedAdaptivePlanner, WorkloadMetricsSnapshot};
 use contextra_store::compaction::{CompactionConfig, CompactionEngine};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
@@ -17,7 +16,6 @@ async fn test_compaction_candidate_selection_is_contiguous() {
         compaction: CompactionConfig {
             min_sstables_per_tier: 4,
             size_ratio: 4.0,
-            enable_adaptive_compaction: true,
             ..Default::default()
         },
         ..Default::default()
@@ -75,38 +73,6 @@ async fn test_compaction_candidate_selection_is_contiguous() {
             assert!(
                 std::sync::Arc::ptr_eq(cand, &sstables_guard[start_pos + idx]),
                 "Compaction candidates must be contiguous without skipping intermediate SSTables (S-01)"
-            );
-        }
-    }
-
-    // Test CostBasedAdaptivePlanner plan_compaction
-    let planner = CostBasedAdaptivePlanner::new(0.70, 4, 4.0);
-    use contextra_store::AdaptiveCompactionPlanner;
-    let stats = contextra_ports::StorageStats {
-        num_segments: sstables_guard.len(),
-        total_size_bytes: sstables_guard.iter().map(|s| s.metadata().file_size).sum(),
-        memtable_size_bytes: 0,
-    };
-    let metrics = WorkloadMetricsSnapshot {
-        read_count: 100,
-        write_count: 100,
-        last_seq_no: 100,
-    };
-
-    let plan_res = planner
-        .plan_compaction(&stats, &metrics, &sstables_guard, 0)
-        .expect("plan_compaction");
-
-    if let Some(plan) = plan_res {
-        let start_pos = sstables_guard
-            .iter()
-            .position(|s| std::sync::Arc::ptr_eq(s, &plan.candidates[0]))
-            .expect("First candidate in adaptive plan must exist in SSTables list");
-
-        for (idx, cand) in plan.candidates.iter().enumerate() {
-            assert!(
-                std::sync::Arc::ptr_eq(cand, &sstables_guard[start_pos + idx]),
-                "Adaptive planner compaction candidates must be contiguous without skipping intermediate SSTables (S-01)"
             );
         }
     }

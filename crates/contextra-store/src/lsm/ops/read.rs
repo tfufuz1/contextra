@@ -64,7 +64,6 @@ pub(super) async fn get_at_seq(
     seq_no: u64,
 ) -> Result<Option<Bytes>> {
     validate_key(key)?;
-    storage.compaction_engine.record_read_op();
     let visible = storage.pipeline.visible_seq_u64();
     let eff_seq = (seq_no & !TOMBSTONE_BIT).min(visible);
     let snapshot_tx = visible;

@@ -65,7 +65,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 |---|---|---|
 | `src/system_pressure.rs` | `PressureLevel::{Normal, Elevated, Critical}`, `SystemPressure`, `SystemPressureMonitor`, Schwellenwerte (`WAL_QUEUE_*`, `SCHEDULER_QUEUE_*`, `BLOCKING_UTIL_*`) | `watch`-Publikation; `f32 ∈ [0, 1]` |
 | `src/tenant_codec.rs` | `TenantKeyCodec` (`t:<tenant>:…`), `StorageEngineHandle`, `TenantScopedStorage<S>` (`impl StorageEngine`) | Strikte Tenant-Präfix-Isolation für alle Zugriffe über den Wrapper |
-| `src/compaction/**` | `CompactionConfig`, `CompactionEngine`, `MergeOperator`, `AdaptiveCompactionPlanner`, `CostBasedAdaptivePlanner`, `WorkloadMetrics*`, `CompactionStrategy`, `TtlMetadata` | `MergeOperator: Send + Sync` (fail-safe) |
+| `src/compaction/**` | `CompactionConfig`, `CompactionEngine`, `MergeOperator`, `TtlMetadata` | `MergeOperator: Send + Sync` (fail-safe) |
 
 ### 3.4 Tier B/C-Module (Auszug)
 - `wal/**`: `Wal`, `WalConfig`, `WalEntry`, `WalOp`, `WalFaults` (nur `fault-injection`), `KeyManager`-Re-Export, `MAX_WAL_ENTRY_SIZE = 64 MiB`, `WAL_V3_HEADER = b"MFW3"`, `WAL_V2_HEADER = b"MFW2"`.
