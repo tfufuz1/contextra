@@ -16,7 +16,7 @@
 //! 1. **AEAD-Blockverschlüsselung:** Authentifizierte Verschlüsselung via AES-256-GCM-SIV
 //!    mit Nonce aus Instanz-Präfix und Zähler (keine Wiederverwendung).
 //! 2. **Schlüsselableitung:** Argon2id für die Passphrase (`keys.hdr`, [`keys_file`]),
-//!    HKDF-SHA256 für dateispezifische Teilschlüssel, HMAC-SHA256 für das Lösch-Ledger.
+//!    HKDF-SHA256 für dateispezifische Teilschlüssel.
 //! 3. **`install.key`:** [`InstallKey`] für Packer-Marker.
 //! 4. **Schlüsselregistratur:** [`SubjectKeyStore`] mit `keys.hdr` v2 und `keys/subjects*.kdb`.
 //! 5. **Löschnachweis:** [`DeletionProofV4`], Ed25519 über kanonisches TLV.
@@ -44,7 +44,7 @@ mod zufall;
 
 pub use aead::{Aad, Domain, MAX_SEALS_PER_KEY};
 pub use contextra_sys::vault::VaultLockStatus;
-pub use crypto::{hkdf_expand, ledger_mac, KdfParams, KeyManager, KeysHeader, SecretString};
+pub use crypto::{hkdf_expand, KdfParams, KeyManager, KeysHeader, SecretString};
 pub use deletion_proof::{
     DeletionProofInput, DeletionProofV4, ProofException, DELETION_PROOF_VERSION,
     GUARANTEE_CRYPTO_ERASED, GUARANTEE_GATED, GUARANTEE_HW_ROOT_BACKED, GUARANTEE_PURGED,

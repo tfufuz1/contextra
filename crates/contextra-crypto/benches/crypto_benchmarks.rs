@@ -3,11 +3,11 @@
 //! Misst Durchsatz und Latenz von AES-256-GCM-SIV, HKDF-Schlüsselableitung und KV-Sharding.
 // FILE-CONTEXT
 // ZWECK: Criterion benchmark suite for contextra-crypto throughput and latency measurement.
-// INVARIANTEN: Measures AES-256-GCM-SIV throughput at 1KB/64KB/1MB/16MB, HKDF derivation, HMAC throughput, and nonce overhead.
+// INVARIANTEN: Measures AES-256-GCM-SIV throughput at 1KB/64KB/1MB/16MB, HKDF derivation, Argon2id, and nonce overhead.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use contextra_crypto::{ledger_mac, KdfParams, KeyManager, KeysHeader, SecretString};
+use contextra_crypto::{KdfParams, KeyManager, KeysHeader, SecretString};
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 
 fn bench_aes_256_gcm_siv_encrypt(c: &mut Criterion) {
@@ -54,14 +54,6 @@ fn bench_hkdf_derivation(c: &mut Criterion) {
     });
 }
 
-fn bench_hmac_integrity(c: &mut Criterion) {
-    let key = [0x5Au8; 32];
-    let record = vec![0x42u8; 256];
-    c.bench_function("ledger_mac_hmac_sha256_256b", |b| {
-        b.iter(|| ledger_mac(black_box(&key), black_box(&record)).unwrap());
-    });
-}
-
 /// Ableitungszeit der Passphrase mit den Standardkosten (`D-63`): Gate ≤ 1 s auf R1.
 fn argon2id_derive(c: &mut Criterion) {
     let hdr = KeysHeader {
@@ -87,7 +79,6 @@ criterion_group!(
     argon2id_derive,
     bench_aes_256_gcm_siv_encrypt,
     bench_aes_256_gcm_siv_decrypt,
-    bench_hkdf_derivation,
-    bench_hmac_integrity
+    bench_hkdf_derivation
 );
 criterion_main!(benches);

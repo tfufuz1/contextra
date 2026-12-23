@@ -15,7 +15,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“), zuerst SSTable-Blöcke ohne AAD. | — | `SPEC §9.1` | Statisch geprüft |
 | `B-308` | P3 | Sammelanlage von DEKs (`ensure_keys`) für den Ingest: Einzeln kostet ein neuer DEK im Blatt vier `fdatasync` und zwei neu geschriebene Tabellen. | — | `D-221` | Statisch geprüft |
-| `B-309` | P3 | `ledger_mac` (`src/crypto.rs:43`) hat außer Unit-Test und Benchmark keinen Aufrufer mehr. Entweder für die Auditkette aus `B-301` nutzen oder samt Reexport, Test und Benchmark entfernen. | — | — | Statisch geprüft |
 | `B-311` | P3 | `README.md`: Minimalbeispiel und Typnamen (`aead::seal_record_with_nonce`, `dek::Dek`, `secret::SecretKey`, `UnitKey`, Reifegrad `stable`) gibt es im Code nicht oder widersprechen `capabilities.toml` (`beta`). | — | — | Statisch geprüft |
 
 ## Lücken der Registratur (statisch geprüft)

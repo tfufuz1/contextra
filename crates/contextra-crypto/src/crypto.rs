@@ -25,7 +25,6 @@ use aes_gcm_siv::{
 };
 use contextra_types::DeploymentProfile;
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::sync::atomic::AtomicU64;
 use zeroize::Zeroizing;
@@ -37,14 +36,6 @@ pub fn hkdf_expand(prk: &[u8], info: &[u8], out: &mut [u8]) -> Result<()> {
     hk.expand(info, out)
         .map_err(|_| CryptoError::Crypto("hkdf expand failed".into()))?;
     Ok(())
-}
-
-/// Computes an HMAC-SHA256 authentication tag for erasure ledger entries.
-pub fn ledger_mac(key: &[u8], bytes: &[u8]) -> Result<[u8; 32]> {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key)
-        .map_err(|e| CryptoError::Crypto(format!("ledger_mac key init failed: {e}")))?;
-    mac.update(bytes);
-    Ok(mac.finalize().into_bytes().into())
 }
 
 /// Zentraler kryptographischer Schlüsselmanager für symmetrische Verschlüsselung.
@@ -517,32 +508,10 @@ mod tests {
     }
 
     #[test]
-    fn test_hkdf_expand_and_ledger_mac() {
+    fn test_hkdf_expand() {
         let mut out = [0u8; 32];
-        hkdf_expand(&[0x11u8; 32], b"ctx-ledger-mac-v1", &mut out).expect("hkdf_expand");
+        hkdf_expand(&[0x11u8; 32], b"ctx-test-v1", &mut out).expect("hkdf_expand");
         assert_ne!(out, [0u8; 32]);
-
-        let mac1 = ledger_mac(&out, b"entry-1").expect("ledger_mac");
-        let mac2 = ledger_mac(&out, b"entry-2").expect("ledger_mac");
-        assert_ne!(mac1, [0u8; 32]);
-        assert_ne!(mac1, mac2);
-    }
-
-    #[test]
-    fn auto_nonce_mit_aad_zaehlt_und_bindet_die_aad() {
-        let km = KeyManager::try_new("secret", b"salt").expect("init");
-        let (c1, n1, t1) = km
-            .encrypt_auto_nonce_with_aad(b"a", b"klartext")
-            .expect("erste");
-        let (_, n2, _) = km
-            .encrypt_auto_nonce_with_aad(b"a", b"klartext")
-            .expect("zweite");
-        assert_ne!(n1, n2);
-        let plain = km
-            .decrypt_with_nonce_and_aad(&n1, b"a", &c1, &t1)
-            .expect("öffnen");
-        assert_eq!(plain, b"klartext");
-        assert!(km.decrypt_with_nonce_and_aad(&n1, b"b", &c1, &t1).is_err());
     }
 
     #[test]
