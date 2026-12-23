@@ -19,7 +19,7 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 2. Die Verträge unten legen Schnittstellen vorab fest. Wer davon abweichen muss, ändert zuerst den Vertrag hier.
 3. Öffentliche Schnittstellen in drei Schritten ändern: Neues ergänzen, Aufrufer umstellen, Altes entfernen. `main` übersetzt nach jedem Commit.
 4. Wurzeldateien (`Cargo.toml`, `capabilities.toml`, `clippy.toml`, `docs/`, diese Datei) nur kurz anfassen und sofort committen.
-5. Cargo nur über `tools/cc/iso.sh`: Das Werkzeug lässt immer nur einen Lauf zu, weitere warten. Wartet ein Lauf lange, ist das kein Hänger.
+5. Cargo nur über `tools/cc/iso.sh`: Das Werkzeug lässt je nach freiem Speicher bis zu drei Läufe zugleich zu, weitere warten. Wartet ein Lauf lange, ist das kein Hänger.
 6. Committen mit `git commit -m … -- <eigene Pfade>`, neue Dateien vorher mit `git add <Pfad>`. Nie `git add -A` oder `-u`, kein Stash, kein Pull, Rebase oder Push, solange fremde Änderungen im Arbeitsbaum liegen. Der Bericht nennt Commit-Hash und „nicht gepusht“.
 
 ## Crates
@@ -72,22 +72,22 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 
 | Paket | Crate | Stand | Voraussetzung |
 | --- | --- | --- | --- |
-| `DR1-03`/`04`, `DR1-05`/`06`, `DR2-03`/`04`, `DR2-16`, `DR2-17` | types, ports, sys, simd, infer-http, ingest | erledigt, Reste im jeweiligen Backlog | — |
-| `DR1-07` (`B-303`) | crypto | erledigt (`b76f90681`), Aufrufer im store folgen mit `DR1-10`/`DR1-14` | — |
-| `DR1-08`, `DR1-09` (`B-300`, `B-301`) | crypto | offen; Vorgaben in `D-215` und `D-216` | `DR1-07` |
-| `DR1-11` (`B-553`), `B-545` | store | startbar | — |
+| `DR1-03` bis `DR1-07`, `DR2-03`/`04`, `DR2-16`, `DR2-17` | types, ports, sys, crypto, simd, infer-http, ingest | erledigt, Reste im jeweiligen Backlog | — |
+| `DR1-08`, `DR1-09` (`B-300`, `B-301`, `B-307`) | crypto | Schlüsselregister und Löschnachweis v4 im Crate erledigt (`50135808d` ff.); Anschluss an den Store offen (`B-573`) | `DR1-12` |
+| `DR1-10`, `B-545`, `B-554`, `B-571` | store | erledigt (`78d3f770e`), Rollback-Schutz folgt mit `DR1-12` | — |
+| `DR1-11` (`B-553`) | store | erledigt ohne Backend `shuttle` | — |
+| `DR1-15` (`B-533`, `B-556`) | store | geschrieben, Prüfung steht aus | — |
 | `B-551` | store | braucht Formatänderung (Frame trägt die bestätigte Grenze) | Entscheidung Speicherkern |
-| `DR1-12` bis `DR1-18` | store | offen, in dieser Reihenfolge | `DR1-07` bis `DR1-11`; `DR1-18` zusätzlich `DR2-12`, `DR2-13` |
-| Löschkette L-01 bis L-14 | engine, store, contextra, cli, mcp | erledigt und geprüft (2026-12-22); Code im Sammel-Commit `188407eac`, Korrekturen und Doku im Folge-Commit; Ergebnisse je Crate unter „Löschkette“, „Löschkern“, „Löschen und Nachweis“, „Löschbefehle“, „Löschwerkzeuge“; Reste (`B-106` und `B-559` erledigt, Folge `B-726`) `B-554`, `B-723` bis `B-725` | — |
-| `DR2-07` → `DR2-06` | engine → vector | offen | `DR2-05`, `B-545`; umgekehrte Reihenfolge verliert Vektoren |
-| `DR2-08` → `DR2-10` | engine | offen, `panic_handler` im L1-Pool zuerst | — |
-| `DR2-12`, `DR2-13` | vector, text, engine | offen | `DR2-09` |
+| `DR1-12` bis `DR1-14`, `DR1-16` bis `DR1-18` | store | offen, in dieser Reihenfolge | Messung `B-1060` |
+| Löschkette nach `D-222` (`B-731` bis `B-733`, `B-736`, `B-578`) | engine | erledigt (`9128783fd`); offen `B-742`, `B-744` | — |
+| `DR2-12`, `DR2-13` | vector, text | durch Entfernen der ungenutzten Persistenz und des asynchronen Textindex erledigt (`131872eea`, `efdb1a5ce`) | — |
+| `DR2-07` → `DR2-06` (`B-717` → `B-350`) | engine → vector | offen; umgekehrte Reihenfolge verliert Vektoren | — |
+| `DR2-08` → `DR2-10` | engine | `DR2-10` erledigt; `DR2-08` offen, `panic_handler` im L1-Pool zuerst | — |
 
-### Reihenfolge der nächsten Sitzungen (Stand 2026-12-22)
+### Reihenfolge der nächsten Arbeit (Stand 2026-12-23)
 
-1. Je Crate ein Agent, untereinander unabhängig. Zuerst store (`B-553`), crypto (`B-303`, `B-305`), engine (`B-720`) und text (`B-406`). Wegen 10 GB RAM höchstens vier bis fünf Sitzungen zugleich.
-2. Vor `DR1-12` `B-1060` auf ruhigem Gerät messen, ohne andere Agenten: Das Ergebnis entscheidet über den neuen Speicherkern.
-3. Danach `B-545` (store), dann `B-717` (engine), erst dann `B-350` (vector).
+1. `B-1060` auf ruhigem Gerät ohne andere Agenten: Das Ergebnis entscheidet über den neuen Speicherkern.
+2. Danach store `DR1-12` bis `DR1-14`; unabhängig davon engine `B-717`, dann vector `B-350`.
 
 ## Arbeit ohne Crate
 
