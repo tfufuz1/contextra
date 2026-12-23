@@ -36,7 +36,7 @@ Gleiche Last, 100.000 Dokumente, Rohdaten im selben Verzeichnis (`*-nach-b584-*`
 4. **Wiederanlauf** nach Abbruch (Engine, je drei Läufe): 2.000 Dokumente 0,31–0,38 s, 4.000 0,65–0,68 s, 8.000 1,2–1,35 s, 16.000 2,3–2,8 s. `Standard` steigt damit von rund 0,65 s auf rund 1,2 s im schlechtesten Fall bei Einzel-Commits. `A-5` (`≤ 500 ms` bei 10.000) war vorher nicht erfüllt und ist es weiter nicht.
 5. **Vorabnullung** bleibt bei 1 MiB. Wiederverwendung scheidet aus (Klartext-Frames binden weder Segment noch Offset, gelöschte Bytes überlebten); kleinere Schritte brächten bei 10 statt 26 Segmentwechseln höchstens rund 0,1.
 
-**Ergebnis:** `AB-5` (`< 6,0×`) ist bei Einzel-Commits mit 6,03 im Median **verfehlt**. Alle drei Läufe sind zudem ungültig (2 bis 280 Swap-Seiten, keine fremde Schreiblast). Die Schwelle bleibt. Nächster Hebel, nicht gezogen: 64 MiB für `Standard` (erwartet unter 6,0, Wiederanlauf dann rund 2,5 s).
+**Ergebnis:** `AB-5` (`< 6,0×`) ist bei Einzel-Commits mit 6,03 im Median **verfehlt**. Alle drei Läufe sind zudem ungültig (2 bis 280 Swap-Seiten, keine fremde Schreiblast). Die Schwelle bleibt. **Entschieden:** `Standard` bleibt bei 32 MiB; 64 MiB verlängerten den Wiederanlauf auf rund 2,5 s, und `A-5` ist schon jetzt verfehlt.
 
 **Abstand Gerät zu Zählung:** Ein `fdatasync` in eine vorab genullte Datei kostet am Gerät nur die geschriebene Seite (4.102 Byte ausgerichtet, 7.199 angehängt, `fsync-probe.txt`); ein ext4-Journalschreiben je Commit gibt es also nicht. Die verbleibende Differenz von rund 1,1 (je 1) und 0,9 (je 16) ist **ungeklärt**.
 
