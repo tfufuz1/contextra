@@ -6,9 +6,7 @@ const VERBOTEN: [&str; 4] = ["async fn", ".await", "futures::", "tokio"];
 
 fn rust_dateien(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-        let path = entry
-            .map_err(|e| format!("{}: {e}", dir.display()))?
-            .path();
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
         if path.is_dir() {
             rust_dateien(&path, out)?;
         } else if path.extension().is_some_and(|e| e == "rs") {

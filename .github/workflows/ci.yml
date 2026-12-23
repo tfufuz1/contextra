@@ -59,6 +59,12 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Code hinter Features sieht der Workspace-Lauf nicht (`simd-avx512`: eigener Job).
+      - name: Run clippy (Zero-Panic- und Lock-Gate, SPEC R-1/R-5)
+        run: >
+          cargo clippy --workspace --lib --bins --locked --
+          -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic
+          -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented
+          -F clippy::unreachable -F clippy::await_holding_lock -F clippy::await_holding_refcell_ref
       - name: Run clippy (store fault-injection, ingest all formats)
         run: |
           cargo clippy -p contextra-store --all-targets --features fault-injection --locked -- -D warnings

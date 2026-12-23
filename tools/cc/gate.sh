@@ -76,7 +76,8 @@ mode_lint() {
         --message-format=short -- \
         -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic \
         -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented \
-        -F clippy::unreachable || return 1
+        -F clippy::unreachable \
+        -F clippy::await_holding_lock -F clippy::await_holding_refcell_ref || return 1
     # Code hinter Features sieht der Workspace-Lauf nicht; ein Bruch dort fiele sonst erst in
     # der CI auf.
     run_step clippy-store-fault cargo clippy -p contextra-store --all-targets \

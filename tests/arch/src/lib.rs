@@ -1076,7 +1076,7 @@ pub fn check_d93_expect_reasons(root: &Path, crates: &[Krate]) -> Vec<String> {
                     ));
                     continue;
                 };
-                let rest = &trimmed[marker + "D-93/".len()..];
+                let rest = trimmed.get(marker + "D-93/".len()..).unwrap_or("");
                 let cat = rest.split(':').next().unwrap_or("");
                 if !D93_CATEGORIES.contains(&cat) || !rest.contains(':') {
                     violations.push(format!(
