@@ -44,7 +44,6 @@ mail-parser = { workspace = true, optional = true }
 [dev-dependencies]
 criterion = { workspace = true }
 proptest = "1.4"
-tempfile = { workspace = true }
 zip = { workspace = true, default-features = false, features = ["deflate", "time"] }
 lopdf = { workspace = true }
 
