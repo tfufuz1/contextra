@@ -188,7 +188,9 @@ fn run_text_signal_on_view(
         &one_source
     };
     // Statistik strikt über `allowed` (I-ENG-8), mit O(1)-/Differenz-Schnellpfad (S4c).
-    let stats = state.text.stats_over(allowed);
+    let Some(stats) = state.text.stats_over(allowed, should_stop) else {
+        return SignalOutput::cut_off();
+    };
     if terms.is_empty() || stats.n == 0 {
         return SignalOutput::empty(false);
     }

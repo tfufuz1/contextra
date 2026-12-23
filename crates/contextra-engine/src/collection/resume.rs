@@ -115,6 +115,7 @@ impl CollectionHandle {
                     resumed: own != Some(job.id),
                     exceptions: Some(job.exceptions.clone()),
                     derived_kept: Some(derived_kept),
+                    disk_residue: false,
                 };
                 ops.push(StagedOp::KvPut {
                     key: Receipt::key(&self.install_key, tenant, col, &hex)?,
@@ -162,7 +163,54 @@ impl CollectionHandle {
             derived_kept: r
                 .derived_kept
                 .and_then(|n| usize::try_from(n).into_iter().next()),
+            disk_residue: r.disk_residue,
         }))
+    }
+
+    /// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`, `D-222` Nr. 9).
+    /// Mit `residue` meldet [`Self::erasure_evidence`] für diese Dokumente nie `Purged`, bis
+    /// ein späterer Aufruf ohne Rest folgt. Dokumente ohne Beleg bleiben unberührt.
+    ///
+    /// # Fehler
+    /// Store- und Commit-Fehler; `Closed` nach dem Schließen.
+    pub async fn record_disk_check(&self, doc_keys: &[DocKey], residue: bool) -> Result<()> {
+        self.ensure_open()?;
+        for doc_key in doc_keys {
+            let _doc = self.doc_locks.write(self.tenant, self.col, doc_key).await;
+            self.amend_receipts(std::slice::from_ref(doc_key), |receipt| {
+                receipt.disk_residue = residue;
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Ändert vorhandene Löschbelege in einem Commit.
+    pub(super) async fn amend_receipts(
+        &self,
+        doc_keys: &[DocKey],
+        change: impl Fn(&mut Receipt),
+    ) -> Result<()> {
+        let mut ops = Vec::new();
+        for doc_key in doc_keys {
+            let Some(mut receipt) = self.receipt(doc_key).await? else {
+                continue;
+            };
+            change(&mut receipt);
+            ops.push(StagedOp::KvPut {
+                key: Receipt::key(&self.install_key, self.tenant, self.col, &hex_key(doc_key))?,
+                value: receipt.encode()?,
+            });
+        }
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let seq = self
+            .storage
+            .submit_commit(CommitRequest::SubmitBatch { ops })
+            .await
+            .into_result()?;
+        self.wait_visible(seq).await
     }
 
     /// Belegter Löschzustand eines Dokuments. Grundlage sind Manifest, offene Aufträge,
@@ -210,6 +258,8 @@ impl CollectionHandle {
             });
         }
         Ok(match self.receipt(doc_key).await? {
+            // Der Plattenscan widerlegt den Beleg.
+            Some(receipt) if receipt.disk_residue => ErasureEvidence::Pending,
             Some(receipt) => ErasureEvidence::Purged {
                 erasure_id: hex_id(receipt.id),
                 completed_at_ms: receipt.completed_at_ms,

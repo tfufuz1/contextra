@@ -100,7 +100,8 @@ pub enum ErasureEvidence {
         /// Verbliebene Datensätze.
         records: usize,
     },
-    /// Physische Löschung angenommen, aber noch nicht abgeschlossen.
+    /// Physische Löschung angenommen, aber noch nicht abgeschlossen oder durch den
+    /// Plattenscan widerlegt.
     Pending,
     /// Löschbeleg, abgeschlossener Journal-Auftrag und keine verbliebenen Datensätze.
     Purged {
@@ -124,6 +125,8 @@ pub struct ErasureReceipt {
     pub exceptions: Option<Vec<ErasureException>>,
     /// Behaltene Ableitungen; `None` wie bei `exceptions`.
     pub derived_kept: Option<usize>,
+    /// Der Plattenscan fand nach dem Löschlauf noch Marken.
+    pub disk_residue: bool,
 }
 
 /// Ergebnis der Vorschau

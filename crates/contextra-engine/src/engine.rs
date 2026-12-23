@@ -454,10 +454,9 @@ impl Engine {
             Arc::clone(&applier) as Arc<dyn contextra_ports::CommitApplier>,
         )
         .await?;
-        let vfs = contextra_store::io_seam::RealFs;
-        let install_key = InstallKey::load_or_create(&vfs, &dir).map_err(|e| {
-            ContextraError::Internal(format!("install key load failed: {e}").into())
-        })?;
+        // Über das `Vfs` des Stores, damit Fehlerinjektion den Schreibweg erfasst (`B-746`).
+        let install_key = InstallKey::load_or_create(storage.vfs().as_ref(), &dir)
+            .map_err(ContextraError::from)?;
         let install_key = Arc::new(install_key);
 
         let storage = Arc::new(storage);
@@ -526,13 +525,12 @@ impl Engine {
         let old_secret = old.secret(&ctx)?;
         let new_secret = new.secret(&ctx)?;
         let data_dir = self.data_dir.clone();
-        tokio::task::spawn_blocking(move || {
-            let vfs = contextra_store::io_seam::RealFs;
-            KeyManager::change_passphrase(&vfs, &data_dir, &old_secret, new_secret)
+        let vfs = Arc::clone(self.storage.vfs());
+        crate::compute_pool::run_background(move || {
+            KeyManager::change_passphrase(vfs.as_ref(), &data_dir, &old_secret, new_secret)
                 .map_err(ContextraError::from)
         })
-        .await
-        .map_err(|e| ContextraError::Internal(format!("change_passphrase task join: {e}").into()))?
+        .await?
     }
 
     /// Öffnungs- und Recovery-Bericht des Stores (`B-700`, `D-183`): gekürzte WAL-Enden,

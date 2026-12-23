@@ -892,3 +892,30 @@ async fn ungepinnter_vorgaenger_blockiert_keinen_cutover() {
     assert!(col.compact_now().await.unwrap());
     assert!(col.compact_now().await.unwrap());
 }
+
+/// `B-738` (4): Unter `FailFast` ist auch der Fristablauf im Scope ein Fehler.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failfast_meldet_jeden_fristablauf() {
+    let (_dir, _engine, col, name) = setup(2).await;
+    col.insert(doc_write(&name, "d", &[], false, "hallo welt"))
+        .await
+        .unwrap();
+    let clock: Arc<dyn contextra_ports::Clock> =
+        Arc::new(StepClock(std::sync::atomic::AtomicU64::new(CLOCK_START)));
+    col.storage.set_clock(Arc::clone(&clock));
+    let timer = contextra_ports::ManualTimer::new(Arc::clone(&clock));
+    let mut query = text_query(10);
+    query.degrade_policy = crate::search::signals::DegradePolicy::FailFast;
+    let (mut failed, mut complete) = (0, false);
+    for total in 0..200 {
+        let budget = SearchBudget::new(clock.monotonic_nanos(), Duration::from_nanos(total));
+        match col.search_within(query.clone(), &budget, &timer).await {
+            Ok(response) => {
+                assert!(!response.deadline_hit, "nach {total} ns");
+                complete = true;
+            }
+            Err(_) => failed += 1,
+        }
+    }
+    assert!(complete && failed > 0);
+}

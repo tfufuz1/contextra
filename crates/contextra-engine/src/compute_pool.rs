@@ -272,6 +272,22 @@ pub fn default_pool() -> Option<&'static ComputePool> {
         .as_ref()
 }
 
+/// Führt blockierende Arbeit als `L2`-Auftrag des Standard-Pools aus (`DR2-08`). Das Permit
+/// bleibt bis zum Ende von `f` belegt, auch wenn der Aufrufer abbricht.
+///
+/// # Errors
+/// [`ContextraError::Panic`], wenn `f` panikt; `Internal` ohne Rechenpool.
+pub(crate) async fn run_background<R, F>(f: F) -> Result<R>
+where
+    R: Send + 'static,
+    F: FnOnce() -> R + Send + 'static,
+{
+    default_pool()
+        .ok_or_else(|| ContextraError::Internal("kein Rechenpool".into()))?
+        .run(WorkClass::L2, f)
+        .await
+}
+
 /// Führt zwei Zweige auf dem Standard-Rechenpool aus (1-Kern-Bypass aktiv).
 pub fn join<A, B, RA, RB>(a: A, b: B) -> (RA, RB)
 where

@@ -52,6 +52,9 @@ pub(crate) struct ErasureDriver {
     /// lehnt der Store für Datensatzschlüssel ab.
     #[cfg(test)]
     pub(crate) unreadable: Mutex<BTreeSet<DocKey>>,
+    /// Nur Tests: eine Ausnahme, die kein Teilauftrag im Journal führt.
+    #[cfg(test)]
+    pub(crate) injected: Mutex<Option<ErasureException>>,
     /// Absichten, die der letzte Durchlauf nicht lesen konnte (`D-222` Nr. 10).
     pub(crate) stuck: Mutex<BTreeSet<Bytes>>,
     /// Fundstellen je Dokument in abgelösten Generationen.
@@ -340,6 +343,8 @@ pub(crate) struct Receipt {
     pub(crate) exceptions: Option<Vec<ErasureException>>,
     /// Behaltene Ableitungen; `None` wie bei `exceptions`.
     pub(crate) derived_kept: Option<u64>,
+    /// Der Plattenscan nach dem Löschlauf fand noch Marken (`B-744`).
+    pub(crate) disk_residue: bool,
 }
 
 impl Receipt {
@@ -363,7 +368,11 @@ impl Receipt {
         let mut out = vec![RECEIPT_VERSION, u8::from(self.resumed)];
         out.extend_from_slice(&self.id.0);
         out.extend_from_slice(&self.completed_at_ms.to_le_bytes());
-        out.extend(serde_json::to_vec(&(&self.exceptions, self.derived_kept))?);
+        out.extend(serde_json::to_vec(&(
+            &self.exceptions,
+            self.derived_kept,
+            self.disk_residue,
+        ))?);
         Ok(Bytes::from(out))
     }
 
@@ -373,8 +382,8 @@ impl Receipt {
         let (id, rest) = rest.split_first_chunk::<16>().ok_or_else(bad)?;
         let (at, tail) = rest.split_first_chunk::<8>().ok_or_else(bad)?;
         let [version, resumed] = *head;
-        let (exceptions, derived_kept) = match version {
-            MARK_VERSION if tail.is_empty() => (None, None),
+        let (exceptions, derived_kept, disk_residue) = match version {
+            MARK_VERSION if tail.is_empty() => (None, None, false),
             RECEIPT_VERSION => serde_json::from_slice(tail).map_err(|_| bad())?,
             _ => return Err(bad()),
         };
@@ -384,6 +393,7 @@ impl Receipt {
             resumed: resumed != 0,
             exceptions,
             derived_kept,
+            disk_residue,
         })
     }
 }
@@ -420,6 +430,7 @@ mod tests {
             resumed: true,
             exceptions: Some(vec![ErasureException::ExternalHardlink { files: 2 }]),
             derived_kept: Some(3),
+            disk_residue: true,
         };
         assert_eq!(
             Receipt::decode(&receipt.encode().unwrap()).unwrap(),

@@ -195,10 +195,18 @@ impl MetadataIndex {
         Some(match expr {
             FilterExpr::Eq { field, value } => self.eval_eq(field, value, universe),
             FilterExpr::Ne { field, value } => universe - &self.eval_eq(field, value, universe),
-            FilterExpr::Gt { field, value } => self.eval_cmp(field, value, CmpOp::Gt, universe),
-            FilterExpr::Gte { field, value } => self.eval_cmp(field, value, CmpOp::Gte, universe),
-            FilterExpr::Lt { field, value } => self.eval_cmp(field, value, CmpOp::Lt, universe),
-            FilterExpr::Lte { field, value } => self.eval_cmp(field, value, CmpOp::Lte, universe),
+            FilterExpr::Gt { field, value } => {
+                self.eval_cmp(field, value, CmpOp::Gt, universe, should_stop)?
+            }
+            FilterExpr::Gte { field, value } => {
+                self.eval_cmp(field, value, CmpOp::Gte, universe, should_stop)?
+            }
+            FilterExpr::Lt { field, value } => {
+                self.eval_cmp(field, value, CmpOp::Lt, universe, should_stop)?
+            }
+            FilterExpr::Lte { field, value } => {
+                self.eval_cmp(field, value, CmpOp::Lte, universe, should_stop)?
+            }
             FilterExpr::In { field, values } => self.eval_in(field, values, universe),
             FilterExpr::NotIn { field, values } => {
                 universe - &self.eval_in(field, values, universe)
@@ -257,14 +265,18 @@ impl MetadataIndex {
         value: &Value,
         op: CmpOp,
         universe: &RoaringBitmap,
-    ) -> RoaringBitmap {
+        should_stop: &dyn Fn() -> bool,
+    ) -> Option<RoaringBitmap> {
         let Some(field_vals) = self.by_field.get(field) else {
-            return RoaringBitmap::new();
+            return Some(RoaringBitmap::new());
         };
         let mut out = RoaringBitmap::new();
         match value {
             Value::Number(n) => {
-                for (key, bm) in field_vals {
+                for (i, (key, bm)) in field_vals.iter().enumerate() {
+                    if i % 64 == 63 && should_stop() {
+                        return None;
+                    }
                     if let Some(actual) = key.as_number() {
                         if contextra_types::compare_numbers(&actual, n)
                             .is_some_and(|ord| op.matches(ord))
@@ -275,7 +287,10 @@ impl MetadataIndex {
                 }
             }
             Value::String(target) => {
-                for (key, bm) in field_vals {
+                for (i, (key, bm)) in field_vals.iter().enumerate() {
+                    if i % 64 == 63 && should_stop() {
+                        return None;
+                    }
                     if let MetaKey::Str(actual) = key {
                         if op.matches(actual.cmp(target)) {
                             out |= bm;
@@ -283,9 +298,9 @@ impl MetadataIndex {
                     }
                 }
             }
-            _ => return out,
+            _ => return Some(out),
         }
-        out & universe
+        Some(out & universe)
     }
 }
 
@@ -492,5 +507,33 @@ mod tests {
             };
             assert_eq!(idx.eval(&expr, &universe, &stop).is_some(), limit == 4);
         }
+    }
+}
+
+#[cfg(test)]
+mod frist_tests {
+    use super::*;
+
+    /// `B-738` (1): Auch die Schleife über die Werte eines Feldes prüft die Frist.
+    #[test]
+    fn vergleichsfilter_bricht_in_der_werteschleife_ab() {
+        let mut idx = MetadataIndex::default();
+        for slot in 0..200u32 {
+            let value = MetadataScalar::Int(i64::from(slot));
+            idx.insert(ChunkSlot(slot), &BTreeMap::from([("n".into(), value)]));
+        }
+        let universe: RoaringBitmap = (0..200).collect();
+        let expr = FilterExpr::Gt {
+            field: "n".into(),
+            value: serde_json::json!(5),
+        };
+        let calls = std::cell::Cell::new(0);
+        // Der erste Aufruf gehört dem Knoten, der zweite der Schleife.
+        let stop = || {
+            calls.set(calls.get() + 1);
+            calls.get() > 1
+        };
+        assert!(idx.eval(&expr, &universe, &stop).is_none());
+        assert!(idx.eval(&expr, &universe, &|| false).is_some());
     }
 }

@@ -22,3 +22,22 @@ async fn open_auf_neuem_pfad_gelingt() {
         "install.key fehlt nach Öffnen"
     );
 }
+
+/// `B-746`: `install.key` wird über das `Vfs` des Stores geschrieben.
+#[tokio::test]
+async fn schreibfehler_beim_install_key_laesst_das_oeffnen_scheitern() {
+    use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("neu");
+    let vfs = CrashVfs::new(CrashSeed(0x746));
+    vfs.fail_write(&dir.join("install.key"), 0, ErrKind::NoSpace);
+    let error = Engine::open(support::crash_cfg(&vfs, &dir))
+        .await
+        .err()
+        .expect("Öffnen trotz Schreibfehler");
+    assert!(
+        !matches!(error, contextra_types::ContextraError::Internal(_)),
+        "{error:?}"
+    );
+}

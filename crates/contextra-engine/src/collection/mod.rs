@@ -207,6 +207,16 @@ pub struct CollectionHandle {
     pub(crate) text_rebuild: Arc<crate::engine::TextRebuild>,
 }
 
+/// `FailFast` gilt für jeden Fristablauf, nicht nur für gekürzte Signale (`B-738`).
+fn within_policy(policy: DegradePolicy, response: SearchResponse) -> Result<SearchResponse> {
+    if policy == DegradePolicy::FailFast && response.deadline_hit {
+        return Err(ContextraError::Internal(
+            "search degraded under FailFast policy".into(),
+        ));
+    }
+    Ok(response)
+}
+
 impl CollectionHandle {
     /// Liefert den Mandanten dieser Collection.
     pub fn tenant(&self) -> TenantId {
@@ -826,6 +836,7 @@ impl CollectionHandle {
         // Fremder Mandant: `NotFound` sofort, auch bei belegter Grenze (`EN-2`).
         self.check_tenant(&query.principal)?;
         let k = query.k;
+        let policy = query.degrade_policy;
         let pool = crate::compute_pool::default_pool()
             .ok_or_else(|| ContextraError::Internal("kein Rechenpool für die Suche".into()))?;
 
@@ -838,10 +849,10 @@ impl CollectionHandle {
             Ok::<_, ContextraError>((slots, worker))
         };
         let Some(admitted) = wait_within(deadline, admission).await else {
-            return Ok(SearchResponse::cut_off(
-                CommitSeq::ZERO,
-                DegradedSignal::AdmissionQueue,
-            ));
+            return within_policy(
+                policy,
+                SearchResponse::cut_off(CommitSeq::ZERO, DegradedSignal::AdmissionQueue),
+            );
         };
         let (slots, worker) = admitted?;
 
@@ -855,7 +866,7 @@ impl CollectionHandle {
             })
             .await??;
         let (scope, fused, mut degraded_signals, mut deadline_hit) = match computed {
-            ControlFlow::Break(response) => return Ok(response),
+            ControlFlow::Break(response) => return within_policy(policy, response),
             ControlFlow::Continue(found) => found,
         };
 
@@ -865,15 +876,18 @@ impl CollectionHandle {
             deadline_hit = true;
             degraded_signals.insert(DegradedSignal::Hydration);
         }
-        Ok(SearchResponse {
-            seq: scope.seq(),
-            underfilled: deadline_hit && hits.len() < k,
-            hits,
-            degraded: !degraded_signals.is_empty(),
-            security_index_rebuilding: false,
-            deadline_hit,
-            degraded_signals,
-        })
+        within_policy(
+            policy,
+            SearchResponse {
+                seq: scope.seq(),
+                underfilled: deadline_hit && hits.len() < k,
+                hits,
+                degraded: !degraded_signals.is_empty(),
+                security_index_rebuilding: false,
+                deadline_hit,
+                degraded_signals,
+            },
+        )
     }
 
     async fn acquire_search_slots(&self, hybrid: bool) -> Result<SearchSlots> {

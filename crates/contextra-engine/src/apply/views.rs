@@ -64,6 +64,28 @@ impl VectorState {
         }
     }
 
+    /// Index der nächsten Generation unter `old_to_new`, nur mit den Slots aus `keep`. Die
+    /// HNSW-Segmente werden übernommen statt neu gebaut (`B-718`).
+    pub(crate) fn compacted(
+        &self,
+        old_to_new: &[u32],
+        keep: &RoaringBitmap,
+    ) -> Result<Self, String> {
+        let writer = self
+            .writer
+            .compact_into(old_to_new, keep)
+            .map_err(|e| e.to_string())?;
+        let reader = writer.reader();
+        Ok(Self {
+            writer,
+            reader,
+            dirty: false,
+            building: false,
+            min_vectors: self.min_vectors,
+            min_tail: self.min_tail,
+        })
+    }
+
     /// Legt den Vektor von `slot` im Tail ab.
     pub(crate) fn put(&mut self, slot: ChunkSlot, values: &[f32]) -> Result<(), String> {
         self.writer
@@ -362,14 +384,25 @@ impl TextView {
 
     /// Statistik über `allowed`: O(1), wenn keine Text-Slots ausgeschlossen sind; bei wenigen
     /// Ausschlüssen O(|excluded|) über `totals() - Σ len(excluded)`, sonst `CorpusStats::over`.
-    pub(crate) fn stats_over(&self, allowed: &RoaringBitmap) -> CorpusStats {
+    /// `None`: `should_stop` hat abgebrochen (`B-738`).
+    pub(crate) fn stats_over(
+        &self,
+        allowed: &RoaringBitmap,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Option<CorpusStats> {
         let excluded_count = self.slots.difference_len(allowed);
         if excluded_count == 0 {
-            return self.total_stats();
+            return Some(self.total_stats());
+        }
+        if should_stop() {
+            return None;
         }
         if excluded_count < allowed.len() {
             let mut stats = self.total_stats();
-            for slot in &self.slots - allowed {
+            for (i, slot) in (&self.slots - allowed).into_iter().enumerate() {
+                if i % 64 == 63 && should_stop() {
+                    return None;
+                }
                 let len = self.tail.doc_len(ChunkSlot(slot)).or_else(|| {
                     self.segments
                         .as_ref()
@@ -380,15 +413,15 @@ impl TextView {
                     stats.total_len = stats.total_len.saturating_sub(u64::from(len));
                 }
             }
-            return stats;
+            return Some(stats);
         }
-        if let Some(ref seg) = self.segments {
+        Some(if let Some(ref seg) = self.segments {
             let sources: [&dyn PostingSource; 2] = [seg, &self.tail];
             CorpusStats::over(allowed, &sources)
         } else {
             let sources: [&dyn PostingSource; 1] = [&self.tail];
             CorpusStats::over(allowed, &sources)
-        }
+        })
     }
 
     /// Merkt einen Slot zum Entfernen vor.
@@ -817,8 +850,12 @@ mod text_view_tests {
 
         let check = |v: &TextView, allowed: &RoaringBitmap| {
             let expected = CorpusStats::over(allowed, &[&v.tail]);
-            assert_eq!(v.stats_over(allowed), expected);
+            assert_eq!(v.stats_over(allowed, &|| false), Some(expected));
         };
+
+        // `B-738`: Die Differenzschleife prüft die Frist.
+        let fewer: RoaringBitmap = (33..100).collect();
+        assert_eq!(view.stats_over(&fewer, &|| true), None);
 
         // 1. Alle sichtbaren Slots (O(1)-Pfad).
         let all: RoaringBitmap = (30..100).collect();
@@ -1275,5 +1312,29 @@ mod exact_path_measurement {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod umschluesseln_tests {
+    use super::*;
+
+    /// `B-718`: Die Umschlüsselung übernimmt die Segmente.
+    #[test]
+    fn umschluesseln_behaelt_die_segmente() {
+        let mut old = VectorState::with_thresholds(4, 4);
+        for slot in 0..32u32 {
+            let angle = slot as f32 * 0.1;
+            old.put(ChunkSlot(slot), &[angle.cos(), angle.sin()])
+                .unwrap();
+        }
+        let job = old.writer.build_job(32).unwrap();
+        old.finish_build(job.run(&AtomicBool::new(false)).unwrap());
+        assert_eq!(old.hnsw_covered(), 32);
+
+        let identity: Vec<u32> = (0..32).collect();
+        let new = old.compacted(&identity, &(0..32).collect()).unwrap();
+        assert_eq!((new.len(), new.hnsw_covered()), (32, 32));
     }
 }

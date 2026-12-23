@@ -633,3 +633,71 @@ async fn rest_nach_dem_wal_schnitt_wird_gemeldet_und_entfernt() {
         assert!(left.is_none(), "Rest nach dem Beleg");
     }
 }
+
+/// `B-744`: Ein Rest im Plattenscan widerlegt den Beleg.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rest_im_plattenscan_widerlegt_den_beleg() {
+    use crate::erasure::ErasureEvidence;
+
+    let (_dir, _engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    col.erase_batch(vec![doc.clone()], AwaitLevel::Purged)
+        .await
+        .unwrap();
+    col.record_disk_check(std::slice::from_ref(&doc), true)
+        .await
+        .unwrap();
+    let evidence = col.erasure_evidence(&doc).await.unwrap();
+    assert_eq!(evidence, ErasureEvidence::Pending);
+    col.record_disk_check(std::slice::from_ref(&doc), false)
+        .await
+        .unwrap();
+    let evidence = col.erasure_evidence(&doc).await.unwrap();
+    assert!(
+        matches!(evidence, ErasureEvidence::Purged { .. }),
+        "{evidence:?}"
+    );
+}
+
+/// `B-745`: Namen zählen nicht als geprüfter Text, auch nach dem Zusammenführen.
+#[test]
+fn namensmarken_sind_kein_text() {
+    use crate::collection::purge::ErasureMarks;
+
+    let mut names = ErasureMarks::default();
+    names.push_name(b"gemeinsamer-name");
+    assert_eq!((names.len(), names.text_len()), (1, 0));
+    let mut texts = ErasureMarks::default();
+    texts.push_text("gemeinsamer-name");
+    names.extend(texts);
+    assert_eq!((names.len(), names.text_len()), (1, 1));
+}
+
+/// `B-742`: Teilt sich ein Plan in mehrere Aufträge, trägt jeder Beleg alle Ausnahmen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn geteilte_ausnahmen_stehen_in_allen_belegen() {
+    use contextra_types::ErasureException;
+
+    let (_dir, _engine, col, name) = open().await;
+    let docs = [
+        DocKey::try_new(b"erstes".to_vec()).unwrap(),
+        DocKey::try_new(b"zweites".to_vec()).unwrap(),
+    ];
+    for doc in ["erstes", "zweites"] {
+        col.insert(write(&name, doc, 1)).await.unwrap();
+    }
+    let injected = ErasureException::ExternalHardlink { files: 7 };
+    *col.erasure.injected.lock() = Some(injected.clone());
+    col.erase_batch(docs.to_vec(), AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert!(col.purge_jobs.load(Ordering::Relaxed) > 1, "nicht geteilt");
+    for doc in &docs {
+        let receipt = col.erasure_receipt(doc).await.unwrap().expect("Beleg");
+        assert!(
+            receipt.exceptions.iter().flatten().any(|e| *e == injected),
+            "{receipt:?}"
+        );
+    }
+}

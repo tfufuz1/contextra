@@ -232,6 +232,37 @@ fn rekey_view(
     let old_st = old.state.read();
     {
         let mut st = new.state.write();
+        // Abbildung `alter Slot -> neuer Slot` aller Dokumente, die mitwandern.
+        let moved: BTreeMap<u32, u32> = manifests
+            .iter()
+            .filter_map(|(doc_key, manifest)| {
+                let prev = old_st.manifests.get(doc_key).filter(|p| p.gen == old.gen)?;
+                Some(prev.chunk_slots.iter().zip(&manifest.chunk_slots))
+            })
+            .flatten()
+            .map(|(from, to)| (from.as_u32(), to.as_u32()))
+            .collect();
+        let failed = |e: String| ApplyInvariantViolation {
+            seq,
+            op_index: 0,
+            reason: format!("Vektorindex nicht umschlüsselbar: {e}").into(),
+        };
+        let len = moved
+            .last_key_value()
+            .map_or(0, |(&from, _)| u64::from(from).saturating_add(1));
+        let len = usize::try_from(len).map_err(|e| failed(e.to_string()))?;
+        let mut old_to_new = vec![u32::MAX; len];
+        for (&from, &to) in &moved {
+            let index = usize::try_from(from).map_err(|e| failed(e.to_string()))?;
+            if let Some(entry) = old_to_new.get_mut(index) {
+                *entry = to;
+            }
+        }
+        let keep = moved.keys().copied().collect();
+        st.vectors = old_st
+            .vectors
+            .compacted(&old_to_new, &keep)
+            .map_err(failed)?;
         for (doc_key, manifest) in manifests {
             let Some(prev) = old_st.manifests.get(doc_key) else {
                 continue;
@@ -242,13 +273,8 @@ fn rekey_view(
             for (&from, &to) in prev.chunk_slots.iter().zip(&manifest.chunk_slots) {
                 new.observe_slot(to);
                 new.total_slots.fetch_add(1, Ordering::AcqRel);
-                if let Some(v) = old_st.vectors.raw(from) {
+                if old_st.vectors.raw(from).is_some() {
                     st.has_vector.insert(to.as_u32());
-                    // Fehler nur bei Dimensionswechsel innerhalb einer Collection; dann fehlt der
-                    // Vektor im neuen Index und `has_vector` bleibt aus.
-                    if st.vectors.put(to, v).is_err() {
-                        st.has_vector.remove(to.as_u32());
-                    }
                 }
                 if old_st.tainted.contains(from.as_u32()) {
                     st.tainted.insert(to.as_u32());
@@ -256,15 +282,6 @@ fn rekey_view(
                 new.vis.record_insert(to, seq);
             }
         }
-        let moved: BTreeMap<u32, u32> = manifests
-            .iter()
-            .filter_map(|(doc_key, manifest)| {
-                let prev = old_st.manifests.get(doc_key).filter(|p| p.gen == old.gen)?;
-                Some(prev.chunk_slots.iter().zip(&manifest.chunk_slots))
-            })
-            .flatten()
-            .map(|(from, to)| (from.as_u32(), to.as_u32()))
-            .collect();
         st.text = old_st
             .text
             .remap(&moved)

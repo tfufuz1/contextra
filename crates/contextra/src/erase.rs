@@ -435,6 +435,8 @@ pub(crate) async fn erase_batch(
         }
     }
 
+    // Vor dem Verbrauch von `by_key`: Diese Belege bekommen den Befund des Plattenscans.
+    let checked: Vec<DocKey> = by_key.keys().cloned().collect();
     let mut results = Vec::with_capacity(keys.len());
     if let Some(sources) = sources {
         let mut erased = BTreeSet::new();
@@ -482,6 +484,7 @@ pub(crate) async fn erase_batch(
     report.stage = stage.filter(|_| all_ok);
     if physical && results.iter().any(|s| s.outcome.is_ok()) {
         check_disk(&scan, marks, &mut report).await?;
+        record_check(col, &checked, &report).await?;
         if report.occurrences > 0 {
             for detail in results.iter_mut().filter_map(|s| s.detail.as_mut()) {
                 detail.stage = lower_stage(detail.stage, EraseStage::Purging);
@@ -605,8 +608,10 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
         ..EraseReport::default()
     };
     let mut marks = ErasureMarks::default();
+    let mut checked = Vec::new();
     for col in &scan.collections {
-        let (outcome, col_marks) = col.purge_retired_with_marks().await?;
+        let (outcome, col_marks, keys) = col.purge_retired_with_keys().await?;
+        checked.push((col, keys));
         marks.extend(col_marks);
         report.chunks = report.chunks.saturating_add(outcome.affected_slots);
         report.stage = report.stage.map(|s| lower_stage(s, outcome.stage));
@@ -617,7 +622,28 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
         }
     }
     check_disk(&scan, marks, &mut report).await?;
+    for (col, keys) in checked {
+        record_check(col, &keys, &report).await?;
+    }
     Ok(report)
+}
+
+/// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`). Ohne Scan bleibt der
+/// frühere Befund stehen.
+async fn record_check(
+    col: &CollectionHandle,
+    keys: &[DocKey],
+    report: &EraseReport,
+) -> Result<(), ContextraError> {
+    if matches!(
+        report.disk_check,
+        Some(DiskCheck::NotPossible(
+            NotCheckable::Encrypted | NotCheckable::NotConfirmed
+        ))
+    ) {
+        return Ok(());
+    }
+    col.record_disk_check(keys, report.occurrences > 0).await
 }
 
 /// Findet den Dokumentschlüssel zu einer Quelle, auch wenn sie schon weich gelöscht ist.
@@ -683,15 +709,18 @@ async fn check_disk(
         }
         marks = scan_marks(scan.data_dir, marks, report).await?;
     }
+    // Nur Namensmarken ergeben nie `Clean`: Dann wurde kein Text geprüft (`B-745`).
     report.disk_check = match (
         NonZeroUsize::new(report.occurrences),
-        NonZeroUsize::new(marks.len()),
+        NonZeroUsize::new(marks.len()).filter(|_| marks.text_len() > 0),
     ) {
         (Some(occurrences), _) => Some(DiskCheck::Residue { occurrences }),
         (None, Some(marks)) => Some(DiskCheck::Clean {
             files: report.files_scanned,
             marks,
         }),
+        (None, None) if report.shared_marks > 0 => not_possible(NotCheckable::SharedText),
+        (None, None) if marks.unconfirmed_count() > 0 => not_possible(NotCheckable::NotConfirmed),
         (None, None) => not_possible(NotCheckable::TextTooShort),
     };
     // Bei gefundenem Rest nie `Purged` melden (`D-222` Nr. 9).

@@ -17,7 +17,8 @@ use bytes::Bytes;
 use contextra_ports::erasure::ErasureError;
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
 use contextra_store::record::{
-    manifest_key, record_key, record_prefix, ChunkRecord, DocumentManifest, MetadataScalar,
+    decode_manifest_key, manifest_key, record_key, record_prefix, ChunkRecord, DocumentManifest,
+    MetadataScalar,
 };
 use contextra_types::{
     AwaitLevel, ChunkSlot, ContextraError, DocKey, EraseTarget as PortEraseTarget,
@@ -63,6 +64,8 @@ pub struct ErasureMarks {
     /// Marken, die schon vor dem Purge nicht als Klartext auf der Platte standen und deshalb
     /// nichts belegen ([`Self::confirm_on_disk`]).
     unconfirmed: usize,
+    /// Nadeln, die nur ein Name sind: Ihr Fehlen belegt nichts über Texte (`B-745`).
+    name_only: BTreeSet<Vec<u8>>,
 }
 
 impl fmt::Debug for ErasureMarks {
@@ -78,11 +81,12 @@ impl fmt::Debug for ErasureMarks {
 }
 
 impl ErasureMarks {
-    fn push_text(&mut self, text: &str) {
+    pub(super) fn push_text(&mut self, text: &str) {
         if text.is_empty() {
             self.empty_count = self.empty_count.saturating_add(1);
             return;
         }
+        self.name_only.remove(text.as_bytes());
         if text.len() < MARK_MIN {
             self.short_needles.insert(text.as_bytes().to_vec());
             return;
@@ -92,6 +96,7 @@ impl ErasureMarks {
             start = start.saturating_add(1);
         }
         if let Some(slice) = text.as_bytes().get(start..) {
+            self.name_only.remove(slice);
             if slice.len() >= MARK_MIN {
                 self.long_needles.insert(slice.to_vec());
             } else {
@@ -102,13 +107,15 @@ impl ErasureMarks {
 
     /// Marke für einen Namen (Dokumentschlüssel, URI, Abschnittskennung; `D-222` Nr. 1). Kurze
     /// Namen stehen zufällig überall und belegen nichts.
-    fn push_name(&mut self, name: &[u8]) {
+    pub(super) fn push_name(&mut self, name: &[u8]) {
         if name.len() < MARK_MIN {
             return;
         }
         let start = name.len().saturating_sub(MARK_MAX);
         if let Some(tail) = name.get(start..) {
-            self.long_needles.insert(tail.to_vec());
+            if self.long_needles.insert(tail.to_vec()) {
+                self.name_only.insert(tail.to_vec());
+            }
         }
     }
 
@@ -118,6 +125,18 @@ impl ErasureMarks {
         self.long_needles
             .len()
             .saturating_add(self.short_needles.len())
+    }
+
+    /// Marken aus Texten und Metadatenwerten. Ist das `0`, hat ein Scan nur Namen geprüft und
+    /// darf nicht als sauber gelten (`B-745`).
+    #[must_use]
+    pub fn text_len(&self) -> usize {
+        let names = self
+            .name_only
+            .iter()
+            .filter(|n| self.long_needles.contains(*n))
+            .count();
+        self.len().saturating_sub(names)
     }
 
     /// `true`, wenn keine prüfbaren Inhaltsmarken vorliegen.
@@ -133,7 +152,14 @@ impl ErasureMarks {
     }
 
     /// Fügt weitere Marken hinzu (z. B. über mehrere Collections beim `purge`).
-    pub fn extend(&mut self, other: Self) {
+    pub fn extend(&mut self, mut other: Self) {
+        // Was auf einer Seite Text ist, bleibt Text.
+        other
+            .name_only
+            .retain(|n| self.name_only.contains(n) || !self.long_needles.contains(n));
+        self.name_only
+            .retain(|n| other.name_only.contains(n) || !other.long_needles.contains(n));
+        self.name_only.append(&mut other.name_only);
         self.long_needles.extend(other.long_needles);
         self.short_needles.extend(other.short_needles);
         self.empty_count = self.empty_count.saturating_add(other.empty_count);
@@ -159,6 +185,7 @@ impl ErasureMarks {
     /// I/O-Fehler beim Lesen des Datenverzeichnisses.
     pub fn confirm_on_disk(&mut self, root: &Path) -> Result<()> {
         let before = self.len();
+        let texts = self.text_len();
         // Ein Vorkommen je Marke genügt; danach ist der Rest des Bestands uninteressant.
         let scan = self.scan(root, before)?;
         let found: BTreeSet<Vec<u8>> = scan.found.into_iter().cloned().collect();
@@ -166,7 +193,7 @@ impl ErasureMarks {
         self.short_needles.retain(|m| found.contains(m));
         self.unconfirmed = self
             .unconfirmed
-            .saturating_add(before.saturating_sub(self.len()));
+            .saturating_add(texts.saturating_sub(self.text_len()));
         Ok(())
     }
 
@@ -885,12 +912,11 @@ impl CollectionHandle {
 
     async fn confirm_marks(&self, mut marks: ErasureMarks) -> Result<ErasureMarks> {
         let root = self.storage.data_path().to_path_buf();
-        tokio::task::spawn_blocking(move || {
+        crate::compute_pool::run_background(move || {
             marks.confirm_on_disk(&root)?;
             Ok(marks)
         })
-        .await
-        .map_err(|e| ContextraError::Internal(format!("Markenprüfung: {e}").into()))?
+        .await?
     }
 
     /// Entfernt Marken, die auch in noch gespeicherten Datensätzen dieser Collection stehen
@@ -1112,6 +1138,15 @@ impl CollectionHandle {
     /// aus demselben Scan (`SPEC-HO A1b`, H1). Je [`MAX_ERASE_BATCH_DOCS`] Dokumente ein
     /// Löschauftrag.
     pub async fn purge_retired_with_marks(&self) -> Result<(EraseOutcome, ErasureMarks)> {
+        let (outcome, marks, _) = self.purge_retired_with_keys().await?;
+        Ok((outcome, marks))
+    }
+
+    /// Wie [`Self::purge_retired_with_marks`], dazu die betroffenen Dokumente: Ihre Belege
+    /// bekommen den Befund des Plattenscans ([`Self::record_disk_check`], `B-744`).
+    pub async fn purge_retired_with_keys(
+        &self,
+    ) -> Result<(EraseOutcome, ErasureMarks, Vec<DocKey>)> {
         self.ensure_open()?;
         let result = self.purge_retired_inner().await;
         if result.is_err() {
@@ -1120,7 +1155,7 @@ impl CollectionHandle {
         result
     }
 
-    async fn purge_retired_inner(&self) -> Result<(EraseOutcome, ErasureMarks)> {
+    async fn purge_retired_inner(&self) -> Result<(EraseOutcome, ErasureMarks, Vec<DocKey>)> {
         let mut documents = self.retired_current_records().await?;
         for (doc_key, recs) in self.older_generations(None).await? {
             documents.entry(doc_key).or_default().absorb(recs);
@@ -1150,6 +1185,7 @@ impl CollectionHandle {
             exceptions: Vec::new(),
             derived_kept: 0,
         };
+        let keys: Vec<DocKey> = documents.keys().cloned().collect();
         let mut documents = documents.into_iter().peekable();
         while documents.peek().is_some() {
             let mut chunk: Vec<(DocKey, DocRecords)> =
@@ -1189,7 +1225,7 @@ impl CollectionHandle {
             .old_generations
             .lock()
             .remove(&(self.tenant, self.col));
-        Ok((outcome, marks))
+        Ok((outcome, marks, keys))
     }
 
     /// Datensätze eines Dokuments in der Generation des Quellendatensatzes (`B-703`).
@@ -1397,8 +1433,20 @@ impl CollectionHandle {
             view.purge_text_now();
         }
         let mut exceptions = Vec::new();
+        let documents: Vec<DocKey> = exact_keys
+            .iter()
+            .filter_map(|key| decode_manifest_key(key).map(|(_, _, doc_key)| doc_key))
+            .collect();
         let patterns = kernel::scope_patterns(&record_keys, exact_keys);
-        for patterns in kernel::split_patterns(patterns) {
+        #[allow(unused_mut)]
+        let mut parts = kernel::split_patterns(patterns);
+        // Nur Tests: Teilung erzwingen; echte Grenzen erreicht erst ein sehr großer Plan.
+        #[cfg(test)]
+        if self.erasure.injected.lock().is_some() {
+            parts = parts.concat().into_iter().map(|p| vec![p]).collect();
+        }
+        let split = parts.len() > 1;
+        for patterns in parts {
             // Code-Beweis (`INV-CUTOVER-1`, B-R2-1): `pin` liefert hier ausschließlich
             // `pin.seq_no()` als eindeutige Eingabe für `erasure_id` und wird sofort gedroppt.
             // An dieser Stelle werden weder Generation noch View noch Datensätze unter `pin` gelesen.
@@ -1432,6 +1480,20 @@ impl CollectionHandle {
                 }
             }
             self.finish_completed((!resumed).then_some(id)).await?;
+        }
+        #[cfg(test)]
+        exceptions.extend(self.erasure.injected.lock().take());
+        // Jeder Teilauftrag kennt nur seine Ausnahmen; der Beleg trägt alle (`D-222` Nr. 7).
+        if split && !exceptions.is_empty() {
+            self.amend_receipts(&documents, |receipt| {
+                let known = receipt.exceptions.get_or_insert_with(Vec::new);
+                for exception in &exceptions {
+                    if !known.contains(exception) {
+                        known.push(exception.clone());
+                    }
+                }
+            })
+            .await?;
         }
         Ok(exceptions)
     }
