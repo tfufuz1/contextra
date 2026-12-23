@@ -17,8 +17,8 @@ use contextra_store::erasure::pending_signal::PendingSignal;
 #[cfg(test)]
 use contextra_store::record::decode_vector_key;
 use contextra_store::record::{
-    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, record_prefix,
-    ChunkRecord, DocumentManifest,
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, decode_vector_into,
+    record_prefix, vector_key, ChunkRecord, DocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
@@ -463,6 +463,7 @@ impl Engine {
         let derived_rebuild_needed = storage.derived_rebuild_needed();
         let pending_text =
             reload_collections_single_scan(&storage, &applier, derived_rebuild_needed).await?;
+        load_missing_vectors(&storage, &applier).await?;
         let text_rebuild = Arc::new(TextRebuild::default());
         // `RankingAsync` (`Z-9`): Text-Tokenisierung außerhalb des synchronen Open-Pfads.
         let text_tasks = pending_text
@@ -1036,6 +1037,60 @@ async fn reload_one_collection_single_scan(
 }
 
 const LOAD_TEXT_BATCH_SIZE: usize = 256;
+/// Vektorschlüssel je Lesestapel beim Öffnen; begrenzt die Vollpräzision im RAM.
+const LOAD_VECTOR_BATCH_SIZE: usize = 512;
+
+/// Lädt Vektoren lebender Slots aus dem Store, die kein Segment geliefert hat (`B-717`).
+///
+/// Ein Slot ohne Vektorschlüssel ist ein Chunk ohne Vektor: Der Store schreibt Datensatz und
+/// Vektor im selben Commit, ein Lesefehler bricht das Öffnen ab.
+async fn load_missing_vectors(storage: &LsmStorage, applier: &EngineApplier) -> Result<()> {
+    for (tenant, col) in applier.view_ids() {
+        let Some(view) = applier.view(tenant, col) else {
+            continue;
+        };
+        let missing: Vec<ChunkSlot> = {
+            let st = view.state.read();
+            st.manifests
+                .values()
+                .filter(|manifest| manifest.gen == view.gen)
+                .flat_map(|manifest| manifest.chunk_slots.iter().copied())
+                .filter(|&slot| {
+                    !st.has_vector.contains(slot.as_u32()) && !view.vis.is_retired(slot)
+                })
+                .collect()
+        };
+        if missing.is_empty() {
+            continue;
+        }
+        let reader = storage.open_batch_reader(u64::MAX).await;
+        let mut values = Vec::new();
+        for batch in missing.chunks(LOAD_VECTOR_BATCH_SIZE) {
+            let keys: Vec<Bytes> = batch
+                .iter()
+                .map(|&slot| vector_key(tenant, col, view.gen, slot))
+                .collect();
+            let refs: Vec<&[u8]> = keys.iter().map(|key| key.as_ref()).collect();
+            let found = reader.get_many(&refs)?;
+            let mut st = view.state.write();
+            for (&slot, raw) in batch.iter().zip(found) {
+                let Some(raw) = raw else {
+                    continue;
+                };
+                // `decode_vector_into` hängt an.
+                values.clear();
+                decode_vector_into(&raw, &mut values)?;
+                st.vectors.put(slot, &values).map_err(|e| {
+                    ContextraError::Internal(format!("Vektor beim Öffnen abgelehnt: {e}").into())
+                })?;
+                st.has_vector.insert(slot.as_u32());
+            }
+            st.vectors.publish();
+        }
+        crate::apply::views::maybe_spawn_hnsw_build(&view);
+    }
+    Ok(())
+}
 
 fn flush_text_batch(
     text: &mut TextView,

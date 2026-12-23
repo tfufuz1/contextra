@@ -1,7 +1,7 @@
 //! Abnahme `B-717`: Kein Vektor geht verloren, wenn Flush und WAL-Schnitt, Neustart und
 //! Verdichtung vergangen sind.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
@@ -121,6 +121,34 @@ async fn vektoren_ueberleben_flush_neustart_und_verdichtung() {
     let (engine, col) = support::reopen(support::disk_cfg(dir.path())).await;
     let compacted = recall(&col, &live).await;
     assert!(compacted >= MIN_RECALL, "nach der Verdichtung: {compacted}");
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+/// `B-717`: Fehlen die Vektorsegmente, kommen die Vektoren aus dem Store.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn beschaedigte_vektorsegmente_kosten_keinen_vektor() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, col) = create(dir.path()).await;
+    for i in 0..DOCS {
+        col.insert(write(i)).await.unwrap();
+    }
+    flush_and_close(engine, col, dir.path()).await;
+    let mut damaged = 0;
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with("vec-") && name.ends_with(".csg") {
+            std::fs::write(&path, b"kaputt").unwrap();
+            damaged += 1;
+        }
+    }
+    assert!(damaged > 0, "kein Vektorsegment geschrieben");
+
+    let (engine, col) = support::reopen(support::disk_cfg(dir.path())).await;
+    let live: Vec<u64> = (0..DOCS).collect();
+    let found = recall(&col, &live).await;
+    assert!(found >= MIN_RECALL, "{found}");
     drop(col);
     engine.close().await.unwrap();
 }
