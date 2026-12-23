@@ -1,0 +1,17 @@
+wal_bytes=9437184
+docs=2000 oeffnen ms=311 frames=2001 segmente=0
+docs=2000 oeffnen ms=305 frames=2001 segmente=0
+docs=2000 oeffnen ms=378 frames=2001 segmente=0
+wal_bytes=17825792
+docs=4000 oeffnen ms=650 frames=4001 segmente=0
+docs=4000 oeffnen ms=647 frames=4001 segmente=0
+docs=4000 oeffnen ms=680 frames=4001 segmente=0
+wal_bytes=33554432
+docs=8000 oeffnen ms=1197 frames=8001 segmente=0
+docs=8000 oeffnen ms=1236 frames=8001 segmente=0
+docs=8000 oeffnen ms=1348 frames=8001 segmente=0
+wal_bytes=66236416
+docs=16000 oeffnen ms=2805 frames=16001 segmente=0
+docs=16000 oeffnen ms=2286 frames=16001 segmente=0
+docs=16000 oeffnen ms=2442 frames=16001 segmente=0
+iso: exit=0 zeit=106s spitze=364MiB

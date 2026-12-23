@@ -86,7 +86,7 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 
 ### Reihenfolge der nächsten Arbeit (Stand 2026-12-23)
 
-1. store: `DR1-12` bis `DR1-14` (Go nach `D-223`), daneben `B-584` (Schreibverstärkung bei Einzel-Commits 8,3 statt `< 6,0`).
+1. store: `DR1-12` bis `DR1-14` (Go nach `D-223`), daneben `B-584` (Schreibverstärkung bei Einzel-Commits 6,03 statt `< 6,0`, vorher 8,3; `D-223` Nachtrag).
 2. Unabhängig davon engine `B-717`, dann vector `B-350`.
 
 ## Arbeit ohne Crate

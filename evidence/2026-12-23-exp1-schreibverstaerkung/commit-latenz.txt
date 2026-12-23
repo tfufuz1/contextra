@@ -1,0 +1,7 @@
+vor r1 latenz commits=20000 p50_us=2371 p99_us=12365
+nach r1 latenz commits=20000 p50_us=2276 p99_us=6559
+vor r2 latenz commits=20000 p50_us=2315 p99_us=6977
+nach r2 latenz commits=20000 p50_us=2288 p99_us=6723
+vor r3 latenz commits=20000 p50_us=2335 p99_us=7333
+nach r3 latenz commits=20000 p50_us=2287 p99_us=6505
+iso: exit=0 zeit=344s spitze=48MiB

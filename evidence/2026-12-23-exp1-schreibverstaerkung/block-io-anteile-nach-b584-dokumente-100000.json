@@ -1,0 +1,138 @@
+[
+  {
+    "load": "dokumente",
+    "docs": 100000,
+    "value_bytes": 2806,
+    "group": 1,
+    "payload_bytes": 281900000,
+    "wa_total": 4.909329890031927,
+    "dir_syncs": 110,
+    "shares": [
+      {
+        "kind": "wal_vorabnullung",
+        "bytes": 419430400,
+        "page_bytes": 419430400,
+        "syncs": 400,
+        "preallocated_bytes": 0,
+        "wa": 1.4878694572543456
+      },
+      {
+        "kind": "wal_nutzdaten",
+        "bytes": 309800216,
+        "page_bytes": 409600000,
+        "syncs": 100000,
+        "preallocated_bytes": 0,
+        "wa": 1.4529975168499467
+      },
+      {
+        "kind": "sst_flush",
+        "bytes": 315714977,
+        "page_bytes": 315748352,
+        "syncs": 10,
+        "preallocated_bytes": 0,
+        "wa": 1.1200721958141184
+      },
+      {
+        "kind": "sst_verdichtung",
+        "bytes": 198824246,
+        "page_bytes": 198828032,
+        "syncs": 1,
+        "preallocated_bytes": 0,
+        "wa": 0.7053140546293012
+      },
+      {
+        "kind": "manifest",
+        "bytes": 2581,
+        "page_bytes": 45056,
+        "syncs": 11,
+        "preallocated_bytes": 0,
+        "wa": 0.00015982972685349415
+      },
+      {
+        "kind": "katalog_snapshot",
+        "bytes": 30906310,
+        "page_bytes": 30928896,
+        "syncs": 10,
+        "preallocated_bytes": 0,
+        "wa": 0.10971584249733948
+      },
+      {
+        "kind": "sonstiges",
+        "bytes": 9159279,
+        "page_bytes": 9359360,
+        "syncs": 50,
+        "preallocated_bytes": 0,
+        "wa": 0.03320099326002129
+      }
+    ],
+    "bypassing_vfs": []
+  },
+  {
+    "load": "dokumente",
+    "docs": 100000,
+    "value_bytes": 2806,
+    "group": 16,
+    "payload_bytes": 281900000,
+    "wa_total": 4.272989627527492,
+    "dir_syncs": 101,
+    "shares": [
+      {
+        "kind": "wal_vorabnullung",
+        "bytes": 315621376,
+        "page_bytes": 315179008,
+        "syncs": 292,
+        "preallocated_bytes": 0,
+        "wa": 1.118052529265697
+      },
+      {
+        "kind": "wal_nutzdaten",
+        "bytes": 306425216,
+        "page_bytes": 307200000,
+        "syncs": 6250,
+        "preallocated_bytes": 0,
+        "wa": 1.08974813763746
+      },
+      {
+        "kind": "sst_flush",
+        "bytes": 315715289,
+        "page_bytes": 315736064,
+        "syncs": 10,
+        "preallocated_bytes": 0,
+        "wa": 1.120028605888613
+      },
+      {
+        "kind": "sst_verdichtung",
+        "bytes": 234436796,
+        "page_bytes": 234438656,
+        "syncs": 1,
+        "preallocated_bytes": 0,
+        "wa": 0.8316376587442356
+      },
+      {
+        "kind": "manifest",
+        "bytes": 2618,
+        "page_bytes": 45056,
+        "syncs": 11,
+        "preallocated_bytes": 0,
+        "wa": 0.00015982972685349415
+      },
+      {
+        "kind": "katalog_snapshot",
+        "bytes": 31178470,
+        "page_bytes": 31195136,
+        "syncs": 10,
+        "preallocated_bytes": 0,
+        "wa": 0.11066029088329195
+      },
+      {
+        "kind": "sonstiges",
+        "bytes": 579598,
+        "page_bytes": 761856,
+        "syncs": 50,
+        "preallocated_bytes": 0,
+        "wa": 0.002702575381340901
+      }
+    ],
+    "bypassing_vfs": []
+  }
+]
