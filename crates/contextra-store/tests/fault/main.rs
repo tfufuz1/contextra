@@ -28,4 +28,5 @@ mod st_befunde_fault;
 mod t_apply_1_replay_over_budget;
 mod t_out_1_flusher_drop;
 mod v3_actor_faults;
+mod wal_groups;
 mod wal_write_failure_recovery;

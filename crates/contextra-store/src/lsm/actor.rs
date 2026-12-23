@@ -20,7 +20,7 @@ use crate::memtable::MemTable;
 use crate::time_index::TimeIndex;
 use crate::txn::SnapshotRegistry;
 use crate::wal::mfw5::{
-    encode_frame, Mfw5Header, WalCheckpoint, MFW5_FLAG_ENCRYPTED, MFW5_FORMAT_VERSION,
+    encode_frame, FrameSite, Mfw5Header, WalCheckpoint, MFW5_FLAG_ENCRYPTED, MFW5_FORMAT_VERSION,
 };
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
@@ -439,6 +439,7 @@ impl Mfw5PipelineHandle {
             seg_id: init.active_seg_id,
             seg_path: init.active_seg_path,
             seg_offset: init.active_seg_offset,
+            durable_to: init.active_seg_offset,
             preallocated_len: init.active_seg_offset,
             header_written: init.active_header_written,
             seg_file: None,
@@ -847,6 +848,9 @@ struct WalWriterActorCtx {
     seg_id: u32,
     seg_path: PathBuf,
     seg_offset: u64,
+    /// Bis hier ist das aktive Segment mit `fsync` bestätigt (`B-551`). Beim Fortsetzen das
+    /// ganze Segment: Das Öffnen schreibt es dauerhaft neu.
+    durable_to: u64,
     preallocated_len: u64,
     header_written: bool,
     /// Offenes Schreib-Handle des aktiven Segments (`I-STO-11`): einmal je Segment
@@ -1328,6 +1332,7 @@ impl WalWriterActorCtx {
         self.seg_id = self.seg_id.saturating_add(1);
         self.seg_path = self.data_dir.join(format!("wal_{:06}.wal", self.seg_id));
         self.seg_offset = 0;
+        self.durable_to = 0;
         self.preallocated_len = 0;
         self.synced_prealloc = 0;
         self.header_written = false;
@@ -2187,9 +2192,12 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 for (batch, _, _) in &admitted {
                     let (frame, next_tag) = match encode_frame(
                         batch,
-                        ctx.seg_id,
-                        working_offset,
-                        &working_tag,
+                        FrameSite {
+                            seg_id: ctx.seg_id,
+                            offset: working_offset,
+                            durable_to: ctx.durable_to,
+                            prev_tag: &working_tag,
+                        },
                         &ctx.boot_random,
                         working_counter,
                         ctx.key_manager.as_deref(),
@@ -2387,6 +2395,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     }
                     ctx.io.write_stats().record_commit_payload(group_bytes);
                     ctx.seg_offset = working_offset;
+                    if do_sync {
+                        ctx.durable_to = working_offset;
+                    }
                     ctx.prev_tag = working_tag;
                     ctx.frame_counter = working_counter;
                     ctx.maybe_spawn_bg_prezero();

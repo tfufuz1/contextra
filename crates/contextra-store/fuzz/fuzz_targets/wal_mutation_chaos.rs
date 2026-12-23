@@ -4,7 +4,8 @@ use arbitrary::Arbitrary;
 use bytes::Bytes;
 use contextra_ports::{DurableBatch, WalOp};
 use contextra_store::wal::mfw5::{
-    encode_frame, replay_segment_streaming, Mfw5Header, WalTailPolicy, MFW5_FORMAT_VERSION,
+    encode_frame, replay_segment_streaming, FrameSite, Mfw5Header, WalTailPolicy,
+    MFW5_FORMAT_VERSION,
 };
 use contextra_types::{CommitSeq, DurabilityMode};
 use libfuzzer_sys::fuzz_target;
@@ -45,9 +46,13 @@ fuzz_target!(|input: Mfw5MutationInput| {
             }],
             applied_bytes: 16,
         };
-        if let Ok((frame, _)) =
-            encode_frame(&batch, 1, bytes.len() as u64, &[0u8; 16], &[0u8; 8], 0, None)
-        {
+        if let Ok((frame, _)) = encode_frame(
+            &batch,
+            FrameSite::after_confirmed(1, bytes.len() as u64, &[0u8; 16]),
+            &[0u8; 8],
+            0,
+            None,
+        ) {
             bytes.extend_from_slice(&frame);
         }
     }

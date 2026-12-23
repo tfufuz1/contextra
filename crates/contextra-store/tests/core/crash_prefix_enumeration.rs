@@ -315,7 +315,7 @@ async fn setup_p6_variant(variant: P6Variant, dir: &Path) -> (BTreeMap<u64, usiz
 ///
 /// Bewusst unabhängig vom Produktions-Scanner, damit ein Fehler dort das Orakel nicht mitzieht.
 fn frame_ends(raw: &[u8], aead: bool) -> Vec<usize> {
-    let overhead = if aead { 40 } else { 16 };
+    let overhead = if aead { 52 } else { 28 };
     let mut ends = Vec::new();
     let mut pos = WAL_HEADER_LEN;
     while let Some(head) = raw.get(pos..pos + 8) {

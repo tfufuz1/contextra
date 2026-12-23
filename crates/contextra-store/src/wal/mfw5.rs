@@ -1,17 +1,42 @@
-//! Einheitliches Batch-WAL-Format `MFW5` (`SPEC §6.3`, `I-1`, `I-WAL-1`, `I-9`..`I-14`, `D-81`, `D-92`, `D-96`).
+//! Einheitliches Batch-WAL-Format `MFW5` Version 2 (`SPEC §6.3`, `I-1`, `I-WAL-1`, `I-9`..`I-14`, `D-81`, `D-92`, `D-96`).
 //!
 //! Datei-Header (24 B):
-//! `"MFW5" | ver:u8 (1) | flags:u8 | rsv:u16le (0) | first_seq:u64le | hdr_crc:u32le | seg_id:u32le`
+//! `"MFW5" | ver:u8 (2) | flags:u8 | rsv:u16le (0) | first_seq:u64le | hdr_crc:u32le | seg_id:u32le`
 //!
-//! Frame unverschlüsselt (`flags & 0x01 == 0`):
-//! `sync:u32le (0xC7F5_A5C7) | len:u32le | crc32:u32le | payload[len] | end:u32le (!len)`
+//! Frame-Kopf (20 B, auch bei Verschlüsselung im Klartext):
+//! `sync:u32le (0xC7F5_A5C7) | len:u32le | durable_to:u64le | head_crc:u32le`
+//! mit `head_crc` über die 16 Byte davor, `seg_id` und Frame-Offset.
 //!
-//! Frame verschlüsselt (`flags & 0x01 == 1`):
-//! `sync:u32le (0xC7F5_A5C7) | len:u32le | nonce[12] | ct[len] | tag[16] | end:u32le (!len)`
+//! Danach unverschlüsselt (`flags & 0x01 == 0`):
+//! `crc32:u32le | payload[len] | end:u32le (!len)`
+//!
+//! oder verschlüsselt (`flags & 0x01 == 1`):
+//! `nonce[12] | ct[len] | tag[16] | end:u32le (!len)`
 //! mit `nonce = boot_random[8] || frame_counter_u32le[4]` (`I-13`) und
-//! `aad = seg_id:u32le || frame_offset:u64le || prev_tag:[u8; 16]`.
+//! `aad = seg_id:u32le || frame_offset:u64le || prev_tag:[u8; 16] || durable_to:u64le`.
+//!
+//! # Bestätigte Grenze (`B-551`)
+//!
+//! Ein Gruppencommit ist ein `write` und ein `fsync`. Fällt der Strom dazwischen, überlebt eine
+//! beliebige Teilmenge der Sektoren, und ein gültiger Frame kann hinter einem abgerissenen
+//! stehen. `durable_to` ist das Ende des letzten Frames, den ein `fsync` vor diesem
+//! Schreibvorgang bestätigt hat; die Füllung bis zur nächsten Seite zählt zur neuen Gruppe. Im
+//! ersten Schreibvorgang eines Segments ist es 0, denn der Datei-Header gehört dazu.
+//!
+//! Steht an einer Stelle kein gültiger Frame, gilt:
+//!
+//! | Befund | Folge |
+//! | --- | --- |
+//! | Ein späterer Frame-Kopf nennt eine Grenze dahinter, das Segment ist versiegelt oder das `MANIFEST` bezeugt die Stelle ([`SegmentFacts`]) | bestätigte Daten beschädigt: `WalCorruption`, nichts wird verändert |
+//! | Nur der Anfang eines Frames, dahinter nichts | abgebrochener Schreibvorgang: kürzen und zählen (`D-183`) |
+//! | Alles andere | letzte, womöglich bestätigte Gruppe: [`WalTailPolicy`] |
+//!
+//! **Grenzen:** Schaden an der letzten bestätigten Gruppe ist nicht von einem abgerissenen
+//! Schreibvorgang zu unterscheiden. Fehlt ihr Ende oder steht dort nur noch Null, sieht sie aus
+//! wie nie fertig geschrieben und wird gekürzt und gezählt. Beides erkennt nur ein Zeuge
+//! außerhalb des Segments.
 
-use crate::io_seam::{DurableRewrite, RewriteTarget};
+use crate::io_seam::{parent_dir, temp_path_for, DurableRewrite, IoWriteCategory, RewriteTarget};
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
 use contextra_ports::{Clock, DurableBatch, WalOp};
@@ -25,7 +50,7 @@ use std::sync::Arc;
 /// 4-Byte-Dateikopf für `MFW5`.
 pub const MFW5_MAGIC: &[u8; 4] = b"MFW5";
 /// Aktuelle Header-Version innerhalb `MFW5`.
-pub const MFW5_FORMAT_VERSION: u8 = 1;
+pub const MFW5_FORMAT_VERSION: u8 = 2;
 /// Flag für AES-256-GCM-SIV-verkettete Frames (`SPEC §6.3`).
 pub const MFW5_FLAG_ENCRYPTED: u8 = 0x01;
 /// Exakte Header-Größe in Bytes.
@@ -64,6 +89,7 @@ pub const fn wal_checkpoint_max_bytes(profile: contextra_types::DeploymentProfil
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WalTailPolicy {
     /// Rohbytes nach `wal.quarantine/<seg>-<off>.bin` retten, kürzen und in `OpenReport.wal_tail_loss` ausweisen.
+    /// Ein schon belegter Name erhält eine laufende Nummer.
     #[default]
     Quarantine,
     /// Fail-stop mit `ContextraError::WalTailAmbiguous` ohne Dateiänderung.
@@ -75,7 +101,7 @@ pub enum WalTailPolicy {
 pub struct WalTailLossReport {
     /// Betroffene Segment-ID.
     pub segment: u32,
-    /// Byte-Offset des verworfenen letzten Frames.
+    /// Byte-Offset, ab dem das Segmentende verworfen wurde.
     pub offset: u64,
     /// Anzahl gesicherter Rohbytes.
     pub bytes: usize,
@@ -88,7 +114,7 @@ pub struct WalTailLossReport {
 pub struct OpenReport {
     /// Gesetzter Hinweis bei abgeschnittenem `Ambiguous`-WAL-Ende unter `WalTailPolicy::Quarantine`.
     pub wal_tail_loss: Option<WalTailLossReport>,
-    /// Zähler für still gekürzte `Torn`-Frames am WAL-Ende (`I-10`).
+    /// Verworfene WAL-Enden (`I-10`): abgerissene ebenso wie die in `wal_tail_loss` gemeldeten.
     pub wal_torn_tail_total: u64,
     /// `true`, wenn im `Buffered`-Modus ein Verlust festgestellt wurde.
     pub recovered_with_loss: bool,
@@ -190,14 +216,7 @@ impl Mfw5Header {
 
     /// Dekodiert einen 24-Byte-Header fail-closed und lehnt Legacy-Formate `MFW2`/`3`/`4` ab (`D-92`).
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if let Some(magic) = bytes.get(..4) {
-            if magic == b"MFW2" || magic == b"MFW3" || magic == b"MFW4" {
-                let label = String::from_utf8_lossy(magic);
-                return Err(ContextraError::UnsupportedStoreVersion {
-                    found: format!("WAL {label}").into_boxed_str(),
-                });
-            }
-        }
+        Self::reject_other_versions(bytes)?;
         let buf: [u8; MFW5_HEADER_LEN] = bytes
             .get(..MFW5_HEADER_LEN)
             .and_then(|s| s.first_chunk().copied())
@@ -247,6 +266,23 @@ impl Mfw5Header {
             flags,
             first_seq,
             seg_id,
+        })
+    }
+}
+
+impl Mfw5Header {
+    /// Lehnt `MFW2` bis `MFW4` und jede andere `MFW5`-Version ab. Ein abgerissener Header
+    /// (Version noch 0) ist kein fremdes Format.
+    fn reject_other_versions(bytes: &[u8]) -> Result<()> {
+        let found = match bytes {
+            [b'M', b'F', b'W', old @ b'2'..=b'4', ..] => format!("WAL MFW{}", char::from(*old)),
+            [b'M', b'F', b'W', b'5', ver, ..] if *ver != 0 && *ver != MFW5_FORMAT_VERSION => {
+                format!("MFW5 ver={ver}")
+            }
+            _ => return Ok(()),
+        };
+        Err(ContextraError::UnsupportedStoreVersion {
+            found: found.into_boxed_str(),
         })
     }
 }
@@ -499,13 +535,107 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
     })
 }
 
-/// Baut AAD `[seg_id:u32le | frame_offset:u64le | prev_tag:[u8; 16]]` (28 Bytes).
-pub fn build_frame_aad(seg_id: u32, frame_offset: u64, prev_tag: &[u8; 16]) -> [u8; 28] {
-    let mut aad = [0u8; 28];
-    aad[0..4].copy_from_slice(&seg_id.to_le_bytes());
-    aad[4..12].copy_from_slice(&frame_offset.to_le_bytes());
-    aad[12..28].copy_from_slice(prev_tag);
+/// Wo ein Frame liegt und was bei seinem Schreiben schon dauerhaft war.
+#[derive(Debug, Clone, Copy)]
+pub struct FrameSite<'a> {
+    pub seg_id: u32,
+    /// Anfang des Frames in der Segmentdatei.
+    pub offset: u64,
+    /// Alles vor diesem Offset war mit `fsync` bestätigt, bevor der Frame geschrieben wurde
+    /// (`B-551`): das Ende des letzten bestätigten Frames, 0 im ersten Schreibvorgang.
+    pub durable_to: u64,
+    /// Tag des Frames davor.
+    pub prev_tag: &'a [u8; 16],
+}
+
+impl<'a> FrameSite<'a> {
+    /// Frame direkt hinter dem bestätigten Bestand, ohne Füllung davor.
+    pub const fn after_confirmed(seg_id: u32, offset: u64, prev_tag: &'a [u8; 16]) -> Self {
+        Self {
+            seg_id,
+            offset,
+            durable_to: offset,
+            prev_tag,
+        }
+    }
+}
+
+/// AAD eines Frames: `seg_id | offset | prev_tag | durable_to`.
+fn build_frame_aad(site: FrameSite<'_>) -> [u8; 36] {
+    let mut aad = [0u8; 36];
+    aad[0..4].copy_from_slice(&site.seg_id.to_le_bytes());
+    aad[4..12].copy_from_slice(&site.offset.to_le_bytes());
+    aad[12..28].copy_from_slice(site.prev_tag);
+    aad[28..36].copy_from_slice(&site.durable_to.to_le_bytes());
     aad
+}
+
+/// Länge des Frame-Kopfs, siehe Moduldoku.
+const FRAME_HEAD_LEN: usize = 20;
+
+/// Unversehrter Frame-Kopf.
+///
+/// Er beweist `durable_to` für sich allein, auch wenn der Rest des Frames beschädigt oder ohne
+/// den Tag des Vorgängers nicht zu entschlüsseln ist: Geschrieben wurde er erst nach dem
+/// `fsync`, auf den er sich beruft. Die CRC bindet Segment und Offset, damit Bytes in einer
+/// Payload oder ein verirrter Sektor nicht als Kopf gelten.
+#[derive(Debug, Clone, Copy)]
+struct FrameHead {
+    /// Rohwert, dessen Komplement den Frame abschließt.
+    len: u32,
+    payload_len: usize,
+    durable_to: u64,
+}
+
+impl FrameHead {
+    fn encode(len: u32, site: FrameSite<'_>) -> [u8; FRAME_HEAD_LEN] {
+        let mut head = [0u8; FRAME_HEAD_LEN];
+        head[0..4].copy_from_slice(&MFW5_FRAME_SYNC.to_le_bytes());
+        head[4..8].copy_from_slice(&len.to_le_bytes());
+        head[8..16].copy_from_slice(&site.durable_to.to_le_bytes());
+        let crc = Self::checksum(&head[0..16], site.seg_id, site.offset);
+        head[16..20].copy_from_slice(&crc.to_le_bytes());
+        head
+    }
+
+    fn checksum(fields: &[u8], seg_id: u32, offset: u64) -> u32 {
+        let mut h = crc32fast::Hasher::new();
+        h.update(fields);
+        h.update(&seg_id.to_le_bytes());
+        h.update(&offset.to_le_bytes());
+        h.finalize()
+    }
+
+    /// `None`, wenn `buf` nicht mit dem unversehrten Kopf eines Frames an dieser Stelle beginnt.
+    fn decode(buf: &[u8], seg_id: u32, offset: u64) -> Option<Self> {
+        let (sync, rest) = buf.split_first_chunk::<4>()?;
+        if u32::from_le_bytes(*sync) != MFW5_FRAME_SYNC {
+            return None;
+        }
+        let (len, rest) = rest.split_first_chunk::<4>()?;
+        let (durable_to, rest) = rest.split_first_chunk::<8>()?;
+        let (crc, _) = rest.split_first_chunk::<4>()?;
+        if Self::checksum(buf.get(..16)?, seg_id, offset) != u32::from_le_bytes(*crc) {
+            return None;
+        }
+        let len = u32::from_le_bytes(*len);
+        let Ok(payload_len) = usize::try_from(len) else {
+            return None;
+        };
+        let durable_to = u64::from_le_bytes(*durable_to);
+        let plausible = (1..=MAX_MFW5_PAYLOAD_LEN).contains(&payload_len) && durable_to <= offset;
+        plausible.then_some(Self {
+            len,
+            payload_len,
+            durable_to,
+        })
+    }
+
+    /// Länge des ganzen Frames: Kopf, Payload, Prüfwerte und das Komplement am Ende.
+    fn frame_len(&self, header: Mfw5Header) -> usize {
+        let checks = if header.is_encrypted() { 12 + 16 } else { 4 };
+        self.payload_len + FRAME_HEAD_LEN + checks + 4
+    }
 }
 
 /// Baut Nonce `boot_random[8 B] || frame_counter_u32le[4 B]` (`I-13`).
@@ -516,17 +646,21 @@ pub fn build_frame_nonce(boot_random: &[u8; 8], frame_counter: u32) -> [u8; 12] 
     nonce
 }
 
-/// Länge der Nullfüllung, falls bei `offset` nur sie steht und an der nächsten Grenze ein Frame
-/// beginnt, sonst 0. Ohne Frame dahinter bleibt es Segmentende oder zerrissener Tail.
-fn padding_before_frame(offset: u64, buf: &[u8]) -> usize {
+/// Länge der Nullfüllung, falls bei `offset` nur sie steht und an der nächsten Grenze der erste
+/// Frame des nächsten Schreibvorgangs beginnt, sonst 0.
+///
+/// Er muss `offset` als bestätigte Grenze nennen. Sonst fehlt in der Lücke ein Frame.
+fn padding_before_frame(seg_id: u32, offset: u64, buf: &[u8]) -> usize {
+    let aligned = offset.next_multiple_of(MFW5_WRITE_ALIGN);
     // Die Lücke ist kleiner als `MFW5_WRITE_ALIGN` und passt in `usize`.
-    let Ok(gap) = usize::try_from(offset.next_multiple_of(MFW5_WRITE_ALIGN) - offset) else {
+    let Ok(gap) = usize::try_from(aligned - offset) else {
         return 0;
     };
-    let frame_follows = buf
+    let next_write = buf
         .get(gap..)
-        .is_some_and(|rest| rest.starts_with(&MFW5_FRAME_SYNC.to_le_bytes()));
-    if frame_follows && buf.get(..gap).is_some_and(|p| p.iter().all(|&b| b == 0)) {
+        .and_then(|rest| FrameHead::decode(rest, seg_id, aligned))
+        .is_some_and(|head| head.durable_to == offset);
+    if next_write && buf.get(..gap).is_some_and(|p| p.iter().all(|&b| b == 0)) {
         gap
     } else {
         0
@@ -534,37 +668,45 @@ fn padding_before_frame(offset: u64, buf: &[u8]) -> usize {
 }
 
 /// Puffermenge, mit der [`padding_before_frame`] sicher entscheiden kann.
-const PADDING_LOOKAHEAD: usize = 4 * 1024 + 8;
-const _: () = assert!(PADDING_LOOKAHEAD as u64 == MFW5_WRITE_ALIGN + 8);
+const PADDING_LOOKAHEAD: usize = 4 * 1024 + FRAME_HEAD_LEN;
+const _: () = assert!(PADDING_LOOKAHEAD as u64 == MFW5_WRITE_ALIGN + FRAME_HEAD_LEN as u64);
 
 /// Kodiert einen vollständigen `MFW5`-Frame (Klartext oder AES-256-GCM-SIV-verkettet).
 ///
 /// Liefert `(frame_bytes, new_tag)`. Im Klartextfall ist `new_tag == [0u8; 16]`.
 pub fn encode_frame(
     batch: &DurableBatch,
-    seg_id: u32,
-    frame_offset: u64,
-    prev_tag: &[u8; 16],
+    site: FrameSite<'_>,
     boot_random: &[u8; 8],
     frame_counter: u32,
     key_manager: Option<&KeyManager>,
 ) -> Result<(Vec<u8>, [u8; 16])> {
+    // Ein Leser verwürfe den Frame, nachdem der Commit bestätigt ist.
+    if site.durable_to > site.offset {
+        return Err(ContextraError::Internal(
+            format!(
+                "MFW5 frame at {} claims {} as confirmed",
+                site.offset, site.durable_to
+            )
+            .into(),
+        ));
+    }
     let payload = encode_batch_payload(batch)?;
     let len = u32::try_from(payload.len())
         .map_err(|_| ContextraError::invalid_input("MFW5 frame len exceeds u32"))?;
     let end = !len;
+    let head = FrameHead::encode(len, site);
 
     if let Some(km) = key_manager {
         let nonce = build_frame_nonce(boot_random, frame_counter);
-        let aad = build_frame_aad(seg_id, frame_offset, prev_tag);
+        let aad = build_frame_aad(site);
         let (ct, tag) = km
             .encrypt_with_nonce_and_aad(&nonce, &aad, &payload)
             .map_err(|e| {
                 ContextraError::Crypto(format!("MFW5 frame encrypt failed: {e}").into())
             })?;
-        let mut frame = Vec::with_capacity(40 + ct.len());
-        frame.extend_from_slice(&MFW5_FRAME_SYNC.to_le_bytes());
-        frame.extend_from_slice(&len.to_le_bytes());
+        let mut frame = Vec::with_capacity(FRAME_HEAD_LEN + 32 + ct.len());
+        frame.extend_from_slice(&head);
         frame.extend_from_slice(&nonce);
         frame.extend_from_slice(&ct);
         frame.extend_from_slice(&tag);
@@ -572,9 +714,8 @@ pub fn encode_frame(
         Ok((frame, tag))
     } else {
         let crc = crc32fast::hash(&payload);
-        let mut frame = Vec::with_capacity(16 + payload.len());
-        frame.extend_from_slice(&MFW5_FRAME_SYNC.to_le_bytes());
-        frame.extend_from_slice(&len.to_le_bytes());
+        let mut frame = Vec::with_capacity(FRAME_HEAD_LEN + 8 + payload.len());
+        frame.extend_from_slice(&head);
         frame.extend_from_slice(&crc.to_le_bytes());
         frame.extend_from_slice(&payload);
         frame.extend_from_slice(&end.to_le_bytes());
@@ -606,11 +747,8 @@ impl Mfw5ReplayReport {
 #[derive(Debug)]
 enum FrameCheck {
     CleanEof,
-    Torn,
-    AmbiguousOrCorrupt {
-        frame_len: usize,
-        reason: String,
-    },
+    /// Hier steht etwas, aber kein gültiger Frame. Was das heißt, entscheidet [`scan_tail`].
+    Damaged(String),
     Valid {
         batch: DurableBatch,
         frame_len: usize,
@@ -625,111 +763,64 @@ fn inspect_frame_slice(
     prev_tag: &[u8; 16],
     key_manager: Option<&KeyManager>,
 ) -> FrameCheck {
-    if buf.is_empty() || buf.iter().all(|&b| b == 0) {
+    if buf.iter().all(|&b| b == 0) {
         return FrameCheck::CleanEof;
     }
-    if buf.len() < 8 {
-        return FrameCheck::Torn;
-    }
-    let Some(sync_slice) = buf.get(0..4).and_then(|s| s.first_chunk::<4>().copied()) else {
-        return FrameCheck::Torn;
+    let damaged = |reason: &str| FrameCheck::Damaged(reason.into());
+    let Some(head) = FrameHead::decode(buf, header.seg_id, frame_offset) else {
+        return damaged("MFW5 frame head missing or damaged");
     };
-    let sync = u32::from_le_bytes(sync_slice);
-    if sync != MFW5_FRAME_SYNC {
-        return FrameCheck::Torn;
-    }
-    let Some(len_slice) = buf.get(4..8).and_then(|s| s.first_chunk::<4>().copied()) else {
-        return FrameCheck::Torn;
-    };
-    let len_u32 = u32::from_le_bytes(len_slice);
-    let Ok(len_usize) = usize::try_from(len_u32) else {
-        return FrameCheck::Torn;
-    };
-    if len_usize == 0 || len_usize > MAX_MFW5_PAYLOAD_LEN {
-        return FrameCheck::Torn;
-    }
-    let overhead = if header.is_encrypted() {
-        40usize
-    } else {
-        16usize
-    };
-    let Some(total_len) = len_usize.checked_add(overhead) else {
-        return FrameCheck::Torn;
-    };
-    if buf.len() < total_len {
-        return FrameCheck::Torn;
-    }
-    let Some(end_slice) = buf
-        .get(total_len - 4..total_len)
-        .and_then(|s| s.first_chunk::<4>().copied())
+    let frame_len = head.frame_len(header);
+    let Some((body, end)) = buf
+        .get(FRAME_HEAD_LEN..frame_len)
+        .and_then(|rest| rest.split_last_chunk::<4>())
     else {
-        return FrameCheck::Torn;
+        return damaged("MFW5 frame is cut off");
     };
-    if u32::from_le_bytes(end_slice) != !len_u32 {
-        return FrameCheck::Torn;
+    if u32::from_le_bytes(*end) != !head.len {
+        return damaged("MFW5 frame end marker mismatch");
     }
 
-    if header.is_encrypted() {
+    let (payload, tag) = if header.is_encrypted() {
         let Some(km) = key_manager else {
-            return FrameCheck::AmbiguousOrCorrupt {
-                frame_len: total_len,
-                reason: "encrypted MFW5 frame without KeyManager".into(),
-            };
+            return damaged("encrypted MFW5 frame without KeyManager");
         };
-        let (Some(nonce), Some(ct), Some(tag)) = (
-            buf.get(8..20).and_then(|s| s.first_chunk::<12>().copied()),
-            buf.get(20..20 + len_usize),
-            buf.get(20 + len_usize..36 + len_usize)
-                .and_then(|s| s.first_chunk::<16>().copied()),
-        ) else {
-            return FrameCheck::Torn;
+        let Some((nonce, (ct, tag))) = body
+            .split_first_chunk::<12>()
+            .and_then(|(nonce, rest)| Some((nonce, rest.split_last_chunk::<16>()?)))
+        else {
+            return damaged("MFW5 frame is too short");
         };
-        let aad = build_frame_aad(header.seg_id, frame_offset, prev_tag);
-        let Ok(payload) = km.decrypt_with_nonce_and_aad(&nonce, &aad, ct, &tag) else {
-            return FrameCheck::AmbiguousOrCorrupt {
-                frame_len: total_len,
-                reason: "MFW5 AEAD authentication failed".into(),
-            };
+        let aad = build_frame_aad(FrameSite {
+            seg_id: header.seg_id,
+            offset: frame_offset,
+            durable_to: head.durable_to,
+            prev_tag,
+        });
+        let Ok(payload) = km.decrypt_with_nonce_and_aad(nonce, &aad, ct, tag) else {
+            return damaged("MFW5 AEAD authentication failed");
         };
-        match decode_batch_payload(&payload, frame_offset) {
-            Ok(batch) => FrameCheck::Valid {
-                batch,
-                frame_len: total_len,
-                tag,
-            },
-            Err(e) => FrameCheck::AmbiguousOrCorrupt {
-                frame_len: total_len,
-                reason: e.to_string(),
-            },
-        }
+        (std::borrow::Cow::Owned(payload), *tag)
     } else {
-        let (Some(crc_slice), Some(payload)) = (
-            buf.get(8..12).and_then(|s| s.first_chunk::<4>().copied()),
-            buf.get(12..12 + len_usize),
-        ) else {
-            return FrameCheck::Torn;
+        let Some((crc, payload)) = body.split_first_chunk::<4>() else {
+            return damaged("MFW5 frame is too short");
         };
-        let expected_crc = u32::from_le_bytes(crc_slice);
+        let expected_crc = u32::from_le_bytes(*crc);
         let actual_crc = crc32fast::hash(payload);
         if expected_crc != actual_crc {
-            return FrameCheck::AmbiguousOrCorrupt {
-                frame_len: total_len,
-                reason: format!(
-                    "MFW5 CRC mismatch (expected {expected_crc:#x}, got {actual_crc:#x})"
-                ),
-            };
+            return FrameCheck::Damaged(format!(
+                "MFW5 CRC mismatch (expected {expected_crc:#x}, got {actual_crc:#x})"
+            ));
         }
-        match decode_batch_payload(payload, frame_offset) {
-            Ok(batch) => FrameCheck::Valid {
-                batch,
-                frame_len: total_len,
-                tag: [0u8; 16],
-            },
-            Err(e) => FrameCheck::AmbiguousOrCorrupt {
-                frame_len: total_len,
-                reason: e.to_string(),
-            },
-        }
+        (std::borrow::Cow::Borrowed(payload), [0u8; 16])
+    };
+    match decode_batch_payload(&payload, frame_offset) {
+        Ok(batch) => FrameCheck::Valid {
+            batch,
+            frame_len,
+            tag,
+        },
+        Err(e) => FrameCheck::Damaged(e.to_string()),
     }
 }
 
@@ -778,33 +869,40 @@ fn remaining_stream_is_all_zeros(
     Ok(true)
 }
 
-/// Zustand eines Segments vor dem ersten vollständigen Header, siehe [`unstarted_segment`].
+/// Zustand eines letzten Segments ohne lesbaren Header, siehe [`unstarted_segment`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnstartedSegment {
     /// Vollständig genullt, auch mit Länge 0 (`ST-25`) oder nach der Vorabfüllung (`B-08`).
     Blank,
     /// Abgerissener Header, dahinter nur Nullen (`D-183`).
     TornHeader,
+    /// Header genullt, dahinter Reste ohne einen einzigen Frame-Kopf (`B-52`).
+    HeaderLost,
 }
 
-/// Erkennt ein Segment, in dem kein Frame stehen kann; `None`: normal lesen.
+/// Erkennt ein letztes Segment, dessen Header nie dauerhaft wurde; `None`: normal lesen.
 ///
 /// Header und erste Frames entstehen gemeinsam und werden erst nach dem fsync bestätigt. Ist
 /// hinter dem Header alles null, gab es keinen bestätigten Commit, und der Rest eines
 /// abgebrochenen Header-Schreibens darf das Öffnen nicht verhindern. Als abgerissen gilt nur ein
 /// Anfang von `MFW5`; fremde oder ältere Formate bleiben fail-closed.
-/// Stehen hinter dem genullten Header Nicht-Null-Bytes, bleibt der Store fail-closed (`D-183`, `SPEC §5.1`).
+///
+/// Fehlt der Sektor mit dem Header samt dem ersten Frame-Kopf und findet sich dahinter kein
+/// weiterer, ist kein Frame mehr nachweisbar. Dann gilt die [`WalTailPolicy`]. Steht noch einer
+/// da, könnte er bestätigt sein, und der Store bleibt fail-closed.
 /// Nur für das **letzte** Segment aussagekräftig.
 pub(crate) fn unstarted_segment(
     io: &crate::io_seam::StoreIo,
     path: &Path,
+    seg_id: u32,
 ) -> Result<Option<UnstartedSegment>> {
-    let len = io.vfs().len(path)?;
-    if !tail_is_all_zeros(io, path, MFW5_HEADER_LEN as u64, len)? {
-        return Ok(None);
-    }
     let head = read_segment_header(io, path)?;
     let written = head.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let len = io.vfs().len(path)?;
+    if !tail_is_all_zeros(io, path, MFW5_HEADER_LEN as u64, len)? {
+        let lost = written == 0 && scan_segment_tail(io, path, seg_id)?.holds_no_frame();
+        return Ok(lost.then_some(UnstartedSegment::HeaderLost));
+    }
     if written == 0 {
         return Ok(Some(UnstartedSegment::Blank));
     }
@@ -813,6 +911,49 @@ pub(crate) fn unstarted_segment(
         && (written <= MFW5_MAGIC.len() || head.get(4) == Some(&MFW5_FORMAT_VERSION))
         && Mfw5Header::decode(&head).is_err();
     Ok(torn.then_some(UnstartedSegment::TornHeader))
+}
+
+/// Entfernt ein Segment nach [`unstarted_segment`] dauerhaft; der Writer legt es neu an.
+///
+/// Reste ohne Header könnten ein einzelner bestätigter Frame gewesen sein und folgen `policy`.
+pub(crate) fn discard_unstarted_segment(
+    io: &crate::io_seam::StoreIo,
+    (seg_id, path): (u32, &Path),
+    kind: UnstartedSegment,
+    policy: WalTailPolicy,
+    quarantine_dir: &Path,
+) -> Result<Option<WalTailLossReport>> {
+    let loss = if kind == UnstartedSegment::HeaderLost {
+        if policy == WalTailPolicy::Fail {
+            return Err(tail_ambiguous(seg_id, 0, "MFW5 header is missing".into()));
+        }
+        let end = scan_segment_tail(io, path, seg_id)?.data_end;
+        let file = io
+            .vfs()
+            .open(path, &contextra_ports::VfsOpenOptions::read_only())?;
+        Some(quarantine_tail(io, &*file, quarantine_dir, seg_id, 0..end)?)
+    } else {
+        None
+    };
+    io.vfs().remove_file(path)?;
+    io.vfs().sync_dir(parent_dir(path))?;
+    Ok(loss)
+}
+
+/// Kennung des Segments, dessen Ende noch unbestätigt sein kann. Jedes andere ist versiegelt.
+///
+/// Der Writer beginnt ein Segment erst, wenn das vorige mit `fsync` bestätigt ist. Ein leeres
+/// beweist das nicht, denn es wird vorab angelegt. `unstarted` beschreibt das letzte Segment.
+pub(crate) fn unsealed_segment(
+    segments: &[(u32, PathBuf)],
+    unstarted: Option<UnstartedSegment>,
+) -> Option<u32> {
+    let newest = match unstarted {
+        None => segments.last(),
+        Some(UnstartedSegment::Blank) => segments.iter().rev().nth(1),
+        Some(UnstartedSegment::TornHeader | UnstartedSegment::HeaderLost) => None,
+    };
+    newest.map(|(id, _)| *id)
 }
 
 /// Prüft rein lesend, ob der Bereich `[start, end)` einer WAL-Datei ausschließlich aus Nullbytes besteht.
@@ -859,90 +1000,163 @@ fn vfs_read_exact_at(
     Ok(())
 }
 
-/// Prüft, ob nach einem defekten Frame im verbleibenden Segment ein gültiger Folgeframe liegt (`Corrupt` vs. `Ambiguous`/`Torn`).
-fn has_subsequent_valid_frame(
-    file: &dyn contextra_ports::VfsFile,
-    start_offset: u64,
-    file_len: u64,
-    header: Mfw5Header,
-) -> Result<bool> {
-    if start_offset >= file_len {
-        return Ok(false);
+/// Was außerhalb eines Segments über seinen Inhalt feststeht.
+///
+/// Der Vorgabewert behauptet nichts und passt für ein einzeln gelesenes Segment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SegmentFacts {
+    /// Ein späteres Segment ist begonnen ([`unsealed_segment`]) oder das `MANIFEST` bezeugt eine
+    /// Grenze darin: Jeder Frame hier ist bestätigt.
+    pub(crate) sealed: bool,
+    /// Alles vor diesem Offset bezeugt das `MANIFEST` (dieselbe Aussage wie `confirms_frame_at`).
+    /// 0, wenn es über dieses Segment nichts sagt.
+    pub(crate) confirmed_to: u64,
+    /// Das Segment beginnt genau bei der erwarteten Sequenz, weil der Bestand davor bekannt ist.
+    /// Sonst bliebe ein verlorenes Ende des vorigen Segments unbemerkt (`B-587`).
+    pub(crate) gapless: bool,
+}
+
+/// Was ab einer Stelle ohne gültigen Frame noch in der Datei steht (`B-551`).
+#[derive(Debug)]
+struct TailScan {
+    start: u64,
+    /// Erstes und Ende des letzten Bytes ungleich null.
+    first_data: Option<u64>,
+    data_end: u64,
+    /// Erster unversehrter Frame-Kopf samt Offset.
+    first_head: Option<(u64, FrameHead)>,
+    /// Ein Frame-Kopf nennt eine bestätigte Grenze hinter `start`. Der Scan endet dort.
+    confirmed: bool,
+}
+
+impl TailScan {
+    fn holds_no_frame(&self) -> bool {
+        self.first_head.is_none() && !self.confirmed
     }
-    let mut read_pos = start_offset;
-    let mut scan_buf = Vec::new();
+
+    /// `true`, wenn nur der Anfang eines Frames dasteht: Sein Ende ist nie null, also wurde es
+    /// nie geschrieben. Das ist die Form jedes abgebrochenen Schreibvorgangs (`D-183` Nr. 2).
+    ///
+    /// Alles Übrige enthält Daten hinter dem Schaden und könnte bestätigt gewesen sein.
+    fn is_torn(&self, header: Mfw5Header) -> bool {
+        let aligned = self.start.next_multiple_of(MFW5_WRITE_ALIGN);
+        // Füllung vor dem Frame, wie in `padding_before_frame`.
+        let frame_start = match self.first_data {
+            Some(first) if first >= aligned => aligned,
+            _ => self.start,
+        };
+        let expected = match self.first_head {
+            Some((at, head)) if at == frame_start => head.frame_len(header),
+            // Vom Kopf selbst fehlt etwas: mehr als er darf nicht dastehen.
+            _ => return self.data_end <= frame_start.saturating_add(FRAME_HEAD_LEN as u64),
+        };
+        self.data_end < frame_start.saturating_add(expected as u64)
+    }
+}
+
+/// Durchsucht das Segment ab `start` nach Frame-Köpfen und dem Ende der Daten.
+fn scan_tail(file: &dyn contextra_ports::VfsFile, seg_id: u32, start: u64) -> Result<TailScan> {
+    let mut tail = TailScan {
+        start,
+        first_data: None,
+        data_end: start,
+        first_head: None,
+        confirmed: false,
+    };
     let mut chunk = vec![0u8; STREAM_READ_CHUNK_BYTES];
-    let sync_le = MFW5_FRAME_SYNC.to_le_bytes();
-
+    let mut buf = Vec::new();
+    // Offset von `buf[0]` in der Datei.
+    let mut buf_offset = start;
     loop {
+        let read_pos = buf_offset.saturating_add(buf.len() as u64);
         let n = vfs_read_chunk_at(file, read_pos, &mut chunk)?;
-        read_pos = read_pos.saturating_add(n as u64);
-        if n == 0 && scan_buf.is_empty() {
-            return Ok(false);
+        let read = chunk.get(..n).unwrap_or_default();
+        if let Some(last) = read.iter().rposition(|&b| b != 0) {
+            tail.data_end = read_pos.saturating_add(last as u64).saturating_add(1);
         }
-        if let Some(read_bytes) = chunk.get(..n) {
-            scan_buf.extend_from_slice(read_bytes);
+        if tail.first_data.is_none() {
+            let first = read.iter().position(|&b| b != 0);
+            tail.first_data = first.map(|i| read_pos.saturating_add(i as u64));
         }
+        buf.extend_from_slice(read);
 
-        // Suche nach Sync-Muster und prüfe vollständige Framing+Integritätsbedingungen.
         let mut pos = 0usize;
-        while pos + 8 <= scan_buf.len() {
-            if scan_buf.get(pos..pos + 4) == Some(sync_le.as_slice()) {
-                let candidate = scan_buf.get(pos..).unwrap_or(&[]);
-                let len_u32 = candidate
-                    .get(4..8)
-                    .and_then(|s| s.first_chunk::<4>().copied())
-                    .map(u32::from_le_bytes)
-                    .unwrap_or(0);
-                if let Ok(len_usize) = usize::try_from(len_u32) {
-                    let overhead = if header.is_encrypted() { 40 } else { 16 };
-                    if len_usize > 0 && len_usize <= MAX_MFW5_PAYLOAD_LEN {
-                        if let Some(need) = len_usize.checked_add(overhead) {
-                            while scan_buf.len() < pos + need {
-                                let more = vfs_read_chunk_at(file, read_pos, &mut chunk)?;
-                                read_pos = read_pos.saturating_add(more as u64);
-                                if more == 0 {
-                                    break;
-                                }
-                                if let Some(b) = chunk.get(..more) {
-                                    scan_buf.extend_from_slice(b);
-                                }
-                            }
-                            if let Some(slice) = scan_buf.get(pos..pos + need) {
-                                let abs_off = start_offset.saturating_add(pos as u64);
-                                // Bei verschlüsselten Segmenten genügt hier Framing `end == !len`
-                                // + gültiger Sync (da `prev_tag` am korrupten Frame unklar sein kann);
-                                // unverschlüsselt prüfen wir voll über CRC+Decode!
-                                let is_followup = if header.is_encrypted() {
-                                    slice
-                                        .get(need - 4..need)
-                                        .and_then(|s| s.first_chunk::<4>().copied())
-                                        .is_some_and(|e| u32::from_le_bytes(e) == !len_u32)
-                                } else {
-                                    matches!(
-                                        inspect_frame_slice(
-                                            slice, header, abs_off, &[0u8; 16], None
-                                        ),
-                                        FrameCheck::Valid { .. }
-                                    )
-                                };
-                                if is_followup {
-                                    return Ok(true);
-                                }
-                            }
-                        }
-                    }
+        while let Some(rest) = buf.get(pos..).filter(|rest| rest.len() >= FRAME_HEAD_LEN) {
+            let at = buf_offset.saturating_add(pos as u64);
+            if let Some(head) = FrameHead::decode(rest, seg_id, at) {
+                if head.durable_to > start {
+                    tail.confirmed = true;
+                    return Ok(tail);
                 }
+                tail.first_head.get_or_insert((at, head));
             }
             pos += 1;
         }
         if n == 0 {
-            return Ok(false);
+            return Ok(tail);
         }
-        // Behalte letzte 7 Bytes über Chunk-Grenze hinweg.
-        let keep = scan_buf.len().saturating_sub(7);
-        scan_buf.drain(..keep);
+        // Ein Kopf kann über die Lesegrenze reichen.
+        buf.drain(..pos);
+        buf_offset = buf_offset.saturating_add(pos as u64);
     }
+}
+
+/// [`scan_tail`] über eine ganze Datei ohne lesbaren Header.
+fn scan_segment_tail(io: &crate::io_seam::StoreIo, path: &Path, seg_id: u32) -> Result<TailScan> {
+    let file = io
+        .vfs()
+        .open(path, &contextra_ports::VfsOpenOptions::read_only())?;
+    scan_tail(&*file, seg_id, 0)
+}
+
+fn tail_ambiguous(segment: u32, offset: u64, reason: String) -> ContextraError {
+    ContextraError::WalTailAmbiguous(Box::new(WalTailAmbiguousDetail {
+        segment,
+        offset,
+        reason: reason.into_boxed_str(),
+    }))
+}
+
+/// Sichert `range` dauerhaft nach `<seg>-<off>.bin`, bevor der Aufrufer es verwirft.
+fn quarantine_tail(
+    io: &crate::io_seam::StoreIo,
+    file: &dyn contextra_ports::VfsFile,
+    dir: &Path,
+    segment: u32,
+    range: std::ops::Range<u64>,
+) -> Result<WalTailLossReport> {
+    let offset = range.start;
+    io.vfs().create_dir_all(dir)?;
+    // Ohne den Namen des Verzeichnisses verlöre ein Stromausfall nach dem Kürzen die Kopie.
+    io.vfs().sync_dir(parent_dir(dir))?;
+    // Nach dem Kürzen kann dieselbe Stelle noch einmal verloren gehen; die ältere Kopie bleibt.
+    let mut path = dir.join(format!("{segment}-{offset}.bin"));
+    let mut copy = 1u32;
+    while io.vfs().exists(&path)? {
+        path = dir.join(format!("{segment}-{offset}.{copy}.bin"));
+        copy = copy.saturating_add(1);
+    }
+    let target = RewriteTarget::NewFile(temp_path_for(&path));
+    let mut out = DurableRewrite::begin(io, &path, target, IoWriteCategory::Wal)?;
+    let mut chunk = vec![0u8; STREAM_READ_CHUNK_BYTES];
+    let mut pos = offset;
+    while pos < range.end {
+        let left = range.end.saturating_sub(pos);
+        let len = usize::try_from(left).map_or(chunk.len(), |left| left.min(chunk.len()));
+        let piece = chunk
+            .get_mut(..len)
+            .ok_or_else(|| ContextraError::Internal("quarantine chunk out of range".into()))?;
+        vfs_read_exact_at(file, pos, piece)?;
+        out.push(piece)?;
+        pos = pos.saturating_add(len as u64);
+    }
+    out.commit(0)?;
+    Ok(WalTailLossReport {
+        segment,
+        offset,
+        bytes: usize::try_from(range.end.saturating_sub(offset)).unwrap_or(usize::MAX),
+        quarantine_path: path,
+    })
 }
 
 /// Cursor-basierter Streaming-Leser für ein einzelnes `MFW5`-Segment (`O(MAX_WAL_ENTRY_SIZE)` RAM).
@@ -952,12 +1166,12 @@ pub struct Mfw5SegmentReader {
     clock: Arc<dyn Clock>,
     path: PathBuf,
     file: Box<dyn contextra_ports::VfsFile>,
-    file_len: u64,
     quarantine_dir: PathBuf,
     key_manager: Option<Arc<KeyManager>>,
     tail_policy: WalTailPolicy,
     durability_mode: DurabilityMode,
     min_expected_seq: CommitSeq,
+    facts: SegmentFacts,
     header: Mfw5Header,
     report: Mfw5ReplayReport,
     buf: Vec<u8>,
@@ -1028,12 +1242,12 @@ impl Mfw5SegmentReader {
             clock: Arc::clone(&env.clock),
             path: seg_path.to_path_buf(),
             file,
-            file_len,
             quarantine_dir: quarantine_dir.to_path_buf(),
             key_manager: key_manager.cloned(),
             tail_policy,
             durability_mode,
             min_expected_seq,
+            facts: SegmentFacts::default(),
             header,
             report,
             buf: Vec::with_capacity(STREAM_READ_CHUNK_BYTES),
@@ -1046,6 +1260,23 @@ impl Mfw5SegmentReader {
             finished: false,
             last_padding: 0,
         })
+    }
+
+    /// Ergänzt, was der Aufrufer aus den übrigen Segmenten und dem `MANIFEST` weiß.
+    ///
+    /// Die Lücke zum vorigen Segment zeigt schon der Header. Auf den ersten Frame zu warten
+    /// genügt nicht: Fehlt das Ende des Vorgängers, scheitert er an dessen Tag und gälte als
+    /// abgerissenes Ende dieses Segments.
+    pub(crate) fn with_facts(mut self, facts: SegmentFacts) -> Result<Self> {
+        self.facts = facts;
+        if facts.gapless && self.header.first_seq != self.min_expected_seq {
+            return Err(self.corruption(format!(
+                "confirmed frames missing: expected seq {}, segment starts at {}",
+                self.min_expected_seq.as_u64(),
+                self.header.first_seq.as_u64()
+            )));
+        }
+        Ok(self)
     }
 
     /// Liefert den unkonsumierten Rest des Lesepuffers (`O(1)`).
@@ -1093,43 +1324,22 @@ impl Mfw5SegmentReader {
                 }
             }
 
-            let padding = padding_before_frame(self.offset, self.remaining());
+            let padding = padding_before_frame(self.header.seg_id, self.offset, self.remaining());
             self.last_padding = padding;
             self.offset = self.offset.saturating_add(padding as u64);
             self.buf_pos = self.buf_pos.saturating_add(padding);
 
-            if self.remaining().len() >= 8
-                && self.remaining().get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice())
+            if let Some(head) = FrameHead::decode(self.remaining(), self.header.seg_id, self.offset)
             {
-                if let Some(len_slice) = self
-                    .remaining()
-                    .get(4..8)
-                    .and_then(|s| s.first_chunk::<4>().copied())
-                {
-                    if let Ok(len_usize) = usize::try_from(u32::from_le_bytes(len_slice)) {
-                        let overhead = if self.header.is_encrypted() {
-                            40usize
-                        } else {
-                            16usize
-                        };
-                        if len_usize > 0 && len_usize <= MAX_MFW5_PAYLOAD_LEN {
-                            if let Some(need) = len_usize.checked_add(overhead) {
-                                while !self.eof_reached && self.remaining().len() < need {
-                                    self.compact_buf();
-                                    let n = vfs_read_chunk_at(
-                                        &*self.file,
-                                        self.read_pos,
-                                        &mut self.read_chunk,
-                                    )?;
-                                    self.read_pos = self.read_pos.saturating_add(n as u64);
-                                    if n == 0 {
-                                        self.eof_reached = true;
-                                    } else if let Some(slice) = self.read_chunk.get(..n) {
-                                        self.buf.extend_from_slice(slice);
-                                    }
-                                }
-                            }
-                        }
+                let need = head.frame_len(self.header);
+                while !self.eof_reached && self.remaining().len() < need {
+                    self.compact_buf();
+                    let n = vfs_read_chunk_at(&*self.file, self.read_pos, &mut self.read_chunk)?;
+                    self.read_pos = self.read_pos.saturating_add(n as u64);
+                    if n == 0 {
+                        self.eof_reached = true;
+                    } else if let Some(slice) = self.read_chunk.get(..n) {
+                        self.buf.extend_from_slice(slice);
                     }
                 }
             }
@@ -1155,12 +1365,18 @@ impl Mfw5SegmentReader {
                     &mut self.read_chunk,
                     &mut self.eof_reached,
                 )? {
-                FrameCheck::Torn
+                FrameCheck::Damaged("zeroed gap in front of later data".into())
             } else {
                 check
             };
             match check {
                 FrameCheck::CleanEof => {
+                    if self.offset < self.facts.confirmed_to {
+                        return Err(self.corruption(format!(
+                            "MFW5 segment ends before the confirmed offset {}",
+                            self.facts.confirmed_to
+                        )));
+                    }
                     self.finished = true;
                     Ok(None)
                 }
@@ -1224,79 +1440,41 @@ impl Mfw5SegmentReader {
                     self.buf_pos = self.buf_pos.saturating_add(frame_len);
                     Ok(Some(batch))
                 }
-                FrameCheck::Torn => {
-                    if has_subsequent_valid_frame(
-                        &*self.file,
-                        self.offset.saturating_add(1),
-                        self.file_len,
-                        self.header,
-                    )? {
-                        return Err(ContextraError::wal_corruption_at(
-                            self.header.seg_id,
-                            self.offset,
-                            "corrupt MFW5 frame followed by subsequent valid frame",
-                        ));
-                    }
-                    self.file.set_len(self.offset)?;
-                    self.file.sync_all()?;
-                    self.report.wal_torn_tail_total =
-                        self.report.wal_torn_tail_total.saturating_add(1);
-                    if self.durability_mode == DurabilityMode::Buffered {
-                        self.report.recovered_with_loss = true;
-                    }
-                    self.finished = true;
-                    Ok(None)
-                }
-                FrameCheck::AmbiguousOrCorrupt { frame_len, reason } => {
-                    let next_off = self.offset.saturating_add(frame_len as u64);
-                    if has_subsequent_valid_frame(
-                        &*self.file,
-                        next_off,
-                        self.file_len,
-                        self.header,
-                    )? {
-                        return Err(ContextraError::wal_corruption_at(
-                            self.header.seg_id,
-                            self.offset,
-                            format!(
-                                "Corrupt MFW5 frame at offset {} with valid subsequent frame: {reason}",
-                                self.offset
-                            ),
-                        ));
-                    }
-                    match self.tail_policy {
-                        WalTailPolicy::Fail => Err(ContextraError::WalTailAmbiguous(Box::new(
-                            WalTailAmbiguousDetail {
-                                segment: self.header.seg_id,
-                                offset: self.offset,
-                                reason: reason.into_boxed_str(),
-                            },
-                        ))),
-                        WalTailPolicy::Quarantine => {
-                            self.io.vfs().create_dir_all(&self.quarantine_dir)?;
-                            let mut raw_frame = vec![0u8; frame_len];
-                            vfs_read_exact_at(&*self.file, self.offset, &mut raw_frame)?;
-                            let q_name = format!("{}-{}.bin", self.header.seg_id, self.offset);
-                            let q_path = self.quarantine_dir.join(q_name);
-                            self.io.vfs().write_atomic(&q_path, &raw_frame)?;
-                            self.file.set_len(self.offset)?;
-                            self.file.sync_all()?;
-                            self.report.wal_tail_loss = Some(WalTailLossReport {
-                                segment: self.header.seg_id,
-                                offset: self.offset,
-                                bytes: frame_len,
-                                quarantine_path: q_path,
-                            });
-                            if self.durability_mode == DurabilityMode::Buffered {
-                                self.report.recovered_with_loss = true;
-                            }
-                            self.finished = true;
-                            Ok(None)
-                        }
-                    }
-                }
+                FrameCheck::Damaged(reason) => self.stop_at_damage(reason),
             }
         }
+    }
+
+    fn corruption(&self, reason: String) -> ContextraError {
+        ContextraError::wal_corruption_at(self.header.seg_id, self.offset, reason)
+    }
+
+    /// Beendet das Lesen bei [`Self::offset`], wo kein gültiger Frame steht (Moduldoku).
+    fn stop_at_damage(&mut self, reason: String) -> Result<Option<DurableBatch>> {
+        let tail = scan_tail(&*self.file, self.header.seg_id, self.offset)?;
+        if tail.confirmed || self.facts.sealed || self.offset < self.facts.confirmed_to {
+            return Err(self.corruption(format!("confirmed MFW5 frame is damaged: {reason}")));
+        }
+        if !tail.is_torn(self.header) {
+            if self.tail_policy == WalTailPolicy::Fail {
+                return Err(tail_ambiguous(self.header.seg_id, self.offset, reason));
+            }
+            self.report.wal_tail_loss = Some(quarantine_tail(
+                &self.io,
+                &*self.file,
+                &self.quarantine_dir,
+                self.header.seg_id,
+                self.offset..tail.data_end,
+            )?);
+        }
+        self.file.set_len(self.offset)?;
+        self.file.sync_all()?;
+        self.report.wal_torn_tail_total = self.report.wal_torn_tail_total.saturating_add(1);
+        if self.durability_mode == DurabilityMode::Buffered {
+            self.report.recovered_with_loss = true;
+        }
+        self.finished = true;
+        Ok(None)
     }
 
     /// Liest bis zu `max_frames` aufeinanderfolgende Batches in `out` (`B-547`, `B-523`).
@@ -1460,6 +1638,16 @@ pub fn list_mfw5_segments(io: &crate::io_seam::StoreIo, dir: &Path) -> Result<Ve
     Ok(out)
 }
 
+/// Lehnt einen Bestand mit WAL einer anderen Version rein lesend ab. Das Öffnen ruft dies auf,
+/// bevor es irgendetwas verändert.
+pub(crate) fn reject_other_wal_versions(io: &crate::io_seam::StoreIo, dir: &Path) -> Result<()> {
+    list_mfw5_segments(io, dir)?
+        .iter()
+        .try_for_each(|(_, path)| {
+            Mfw5Header::reject_other_versions(&read_segment_header(io, path)?)
+        })
+}
+
 /// Liest höchstens die ersten `MFW5_HEADER_LEN` Bytes eines Segments (kürzer bei kurzer Datei).
 pub(crate) fn read_segment_header(io: &crate::io_seam::StoreIo, path: &Path) -> Result<Vec<u8>> {
     let file = io
@@ -1471,38 +1659,6 @@ pub(crate) fn read_segment_header(io: &crate::io_seam::StoreIo, path: &Path) -> 
     Ok(buf)
 }
 
-/// Läuft über die Längenfelder der ersten `frames` Frames und liefert (Ende, Dateilänge).
-fn frames_end_offset(
-    io: &crate::io_seam::StoreIo,
-    path: &Path,
-    overhead: u64,
-    frames: u64,
-) -> Result<(u64, u64)> {
-    let file = io
-        .vfs()
-        .open(path, &contextra_ports::VfsOpenOptions::read_only())?;
-    let len = file.len()?;
-    let mut pos = MFW5_HEADER_LEN as u64;
-    let mut seen = 0u64;
-    let mut head = [0u8; 8];
-    while seen < frames && pos.saturating_add(8) <= len {
-        vfs_read_exact_at(&*file, pos, &mut head)?;
-        let [s0, s1, s2, s3, l0, l1, l2, l3] = head;
-        let aligned = pos.next_multiple_of(MFW5_WRITE_ALIGN);
-        if [s0, s1, s2, s3] != MFW5_FRAME_SYNC.to_le_bytes() && aligned != pos {
-            pos = aligned;
-            continue;
-        }
-        let frame_len = overhead.saturating_add(u64::from(u32::from_le_bytes([l0, l1, l2, l3])));
-        if pos.saturating_add(frame_len) > len {
-            break;
-        }
-        pos = pos.saturating_add(frame_len);
-        seen = seen.saturating_add(1);
-    }
-    Ok((pos, len))
-}
-
 /// Liest gültige `MFW5`-Frames eines Segments **rein lesend** im 1-MiB-Streaming (`I-9`, `K-51`)
 /// und liefert das letzte beobachtete AEAD-Tag (`[0u8; 16]` im Klartext).
 pub fn scan_segment_readonly<F>(
@@ -1510,8 +1666,22 @@ pub fn scan_segment_readonly<F>(
     seg_path: &Path,
     key_manager: Option<&Arc<KeyManager>>,
     initial_prev_tag: [u8; 16],
-    mut on_batch: F,
+    on_batch: F,
 ) -> Result<[u8; 16]>
+where
+    F: FnMut(&DurableBatch) -> Result<bool>,
+{
+    scan_frames(io, seg_path, key_manager, initial_prev_tag, on_batch).map(|(tag, _)| tag)
+}
+
+/// [`scan_segment_readonly`]; der zweite Wert ist `true` bei einem abgerissenen Ende.
+fn scan_frames<F>(
+    io: &crate::io_seam::StoreIo,
+    seg_path: &Path,
+    key_manager: Option<&Arc<KeyManager>>,
+    initial_prev_tag: [u8; 16],
+    mut on_batch: F,
+) -> Result<([u8; 16], bool)>
 where
     F: FnMut(&DurableBatch) -> Result<bool>,
 {
@@ -1520,15 +1690,14 @@ where
         .open(seg_path, &contextra_ports::VfsOpenOptions::read_only())
     {
         Ok(f) => f,
-        Err(ContextraError::NotFound(_)) => return Ok(initial_prev_tag),
+        Err(ContextraError::NotFound(_)) => return Ok((initial_prev_tag, false)),
         Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(initial_prev_tag)
+            return Ok((initial_prev_tag, false))
         }
         Err(e) => return Err(e),
     };
-    let file_len = file.len()?;
-    if file_len < MFW5_HEADER_LEN as u64 {
-        return Ok(initial_prev_tag);
+    if file.len()? < MFW5_HEADER_LEN as u64 {
+        return Ok((initial_prev_tag, false));
     }
     let mut hdr_buf = [0u8; MFW5_HEADER_LEN];
     vfs_read_exact_at(&*file, 0, &mut hdr_buf)?;
@@ -1559,30 +1728,18 @@ where
                 buf.extend_from_slice(slice);
             }
         }
-        let padding = padding_before_frame(offset, &buf);
+        let padding = padding_before_frame(header.seg_id, offset, &buf);
         offset = offset.saturating_add(padding as u64);
         buf.drain(..padding);
-        if buf.len() >= 8 && buf.get(0..4) == Some(MFW5_FRAME_SYNC.to_le_bytes().as_slice()) {
-            if let Some(len_slice) = buf.get(4..8).and_then(|s| s.first_chunk::<4>().copied()) {
-                if let Ok(len_usize) = usize::try_from(u32::from_le_bytes(len_slice)) {
-                    let overhead = if header.is_encrypted() {
-                        40usize
-                    } else {
-                        16usize
-                    };
-                    if len_usize > 0 && len_usize <= MAX_MFW5_PAYLOAD_LEN {
-                        if let Some(need) = len_usize.checked_add(overhead) {
-                            while !eof_reached && buf.len() < need {
-                                let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
-                                read_pos = read_pos.saturating_add(n as u64);
-                                if n == 0 {
-                                    eof_reached = true;
-                                } else if let Some(slice) = read_chunk.get(..n) {
-                                    buf.extend_from_slice(slice);
-                                }
-                            }
-                        }
-                    }
+        if let Some(head) = FrameHead::decode(&buf, header.seg_id, offset) {
+            let need = head.frame_len(header);
+            while !eof_reached && buf.len() < need {
+                let n = vfs_read_chunk_at(&*file, read_pos, &mut read_chunk)?;
+                read_pos = read_pos.saturating_add(n as u64);
+                if n == 0 {
+                    eof_reached = true;
+                } else if let Some(slice) = read_chunk.get(..n) {
+                    buf.extend_from_slice(slice);
                 }
             }
         }
@@ -1602,7 +1759,7 @@ where
                 &mut read_chunk,
                 &mut eof_reached,
             )? {
-            FrameCheck::Torn
+            FrameCheck::Damaged("zeroed gap in front of later data".into())
         } else {
             check
         };
@@ -1620,22 +1777,17 @@ where
                 }
             }
             FrameCheck::CleanEof => break,
-            FrameCheck::Torn => {
-                // Wie im Replay: Torn Tail ist es nur, wenn kein gültiger Frame mehr folgt.
-                if has_subsequent_valid_frame(&*file, offset.saturating_add(1), file_len, header)? {
-                    return Err(ContextraError::wal_corruption(
-                        offset,
-                        "corrupt MFW5 frame followed by subsequent valid frame",
-                    ));
+            FrameCheck::Damaged(reason) => {
+                // Wie im Replay: Nur ein abgerissenes Ende darf enden, ohne gelesen zu sein.
+                let tail = scan_tail(&*file, header.seg_id, offset)?;
+                if tail.confirmed || !tail.is_torn(header) {
+                    return Err(ContextraError::wal_corruption(offset, reason));
                 }
-                break;
-            }
-            FrameCheck::AmbiguousOrCorrupt { reason, .. } => {
-                return Err(ContextraError::wal_corruption(offset, reason));
+                return Ok((prev_tag, true));
             }
         }
     }
-    Ok(prev_tag)
+    Ok((prev_tag, false))
 }
 
 fn write_bytes_u32(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
@@ -1763,31 +1915,18 @@ pub fn inspect_wal_dir(
                 continue;
             }
         };
-        let scan_res = scan_segment_readonly(io, &path, key_manager, [0u8; 16], |_batch| {
+        let scan_res = scan_frames(io, &path, key_manager, [0u8; 16], |_batch| {
             frames_ok = frames_ok.saturating_add(1);
             Ok(true)
         });
-        // Prüfe rein lesend, ob hinter dem letzten gültigen Frame noch Tail-Bytes stehen
-        // (je Frame nur der 8-Byte-Kopf, SB-10).
-        let overhead: u64 = if hdr.is_encrypted() { 40 } else { 16 };
-        let has_trailing_bytes = match frames_end_offset(io, &path, overhead, frames_ok) {
-            Ok((end, len)) => {
-                if end < len {
-                    !tail_is_all_zeros(io, &path, end, len).unwrap_or(false)
-                } else {
-                    false
-                }
-            }
-            Err(_) => true,
-        };
         match scan_res {
-            Ok(_last_tag) => {
+            Ok((_last_tag, torn)) => {
                 results.push(WalSegmentInspection {
                     seg_id: hdr.seg_id,
                     path,
                     encrypted: hdr.is_encrypted(),
                     frames_ok,
-                    tail_issue: has_trailing_bytes,
+                    tail_issue: torn,
                     error: None,
                 });
             }
@@ -1818,29 +1957,66 @@ pub(crate) fn repair_wal_dir(
     key_manager: Option<&Arc<KeyManager>>,
     policy: WalTailPolicy,
 ) -> Result<Vec<Mfw5ReplayReport>> {
+    replay_wal_dir(env, dir, quarantine_dir, key_manager, policy, |_| ())
+}
+
+fn replay_wal_dir(
+    env: &crate::io_seam::StoreEnv,
+    dir: &Path,
+    quarantine_dir: &Path,
+    key_manager: Option<&Arc<KeyManager>>,
+    policy: WalTailPolicy,
+    mut on_batch: impl FnMut(DurableBatch),
+) -> Result<Vec<Mfw5ReplayReport>> {
     let segments = list_mfw5_segments(&env.io, dir)?;
     let mut reports = Vec::with_capacity(segments.len());
     let mut expected_seq = CommitSeq::from_wire(1);
     let mut prev_tag = [0u8; 16];
+    let unstarted = match segments.last() {
+        Some((id, path)) => unstarted_segment(&env.io, path, *id)?,
+        None => None,
+    };
+    let unsealed = unsealed_segment(&segments, unstarted);
     let last_id = segments.last().map(|(id, _)| *id);
-    for (seg_id, path) in segments {
-        if Some(seg_id) == last_id && unstarted_segment(&env.io, &path)?.is_some() {
+    let mut previous_id = None;
+    for (seg_id, path) in &segments {
+        if let Some(kind) = unstarted.filter(|_| Some(*seg_id) == last_id) {
+            // Leere Segmente und Kopfreste räumt das nächste Öffnen weg.
+            if kind == UnstartedSegment::HeaderLost {
+                let site = (*seg_id, path.as_path());
+                let wal_tail_loss =
+                    discard_unstarted_segment(&env.io, site, kind, policy, quarantine_dir)?;
+                reports.push(Mfw5ReplayReport {
+                    wal_torn_tail_total: 1,
+                    wal_tail_loss,
+                    ..Default::default()
+                });
+            }
             continue;
         }
-        let (_hdr, report) = replay_segment_streaming(
+        let mut reader = Mfw5SegmentReader::open(
             env,
-            &path,
+            path,
             quarantine_dir,
             key_manager,
             policy,
             DurabilityMode::Synced,
             expected_seq,
             prev_tag,
-            |batch| {
-                expected_seq = CommitSeq::from_wire(batch.commit_seq.as_u64().saturating_add(1));
-                Ok(())
-            },
-        )?;
+        )?
+        .with_facts(SegmentFacts {
+            sealed: unsealed != Some(*seg_id),
+            confirmed_to: 0,
+            // Wo das WAL beginnt, steht nur im `MANIFEST`. Unter dem Checkpoint liegen nach
+            // einem Absturz auch einzelne Reste.
+            gapless: previous_id.and_then(|id: u32| id.checked_add(1)) == Some(*seg_id),
+        })?;
+        previous_id = Some(*seg_id);
+        while let Some(batch) = reader.next_batch()? {
+            expected_seq = CommitSeq::from_wire(batch.commit_seq.as_u64().saturating_add(1));
+            on_batch(batch);
+        }
+        let (_hdr, report) = reader.finish();
         prev_tag = report.last_tag;
         reports.push(report);
     }
@@ -1881,6 +2057,9 @@ pub fn repair_wal(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod damage_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1931,7 +2110,7 @@ mod tests {
             bytes.resize(4096, 0);
             bytes.extend_from_slice(tail);
             std::fs::write(&seg, bytes).unwrap();
-            unstarted_segment(&io, &seg).unwrap()
+            unstarted_segment(&io, &seg, 1).unwrap()
         };
         assert_eq!(classify(&[], &[]), Some(UnstartedSegment::Blank));
         for cut in 1..=20 {
@@ -1944,6 +2123,21 @@ mod tests {
         assert_eq!(classify(&hdr, &[]), None, "gültiger Header");
         assert_eq!(classify(&hdr[..10], &[1]), None, "Inhalt hinter dem Header");
         assert_eq!(classify(b"MFW4", &[]), None, "älteres Format");
+        assert_eq!(
+            classify(&[], &[1]),
+            Some(UnstartedSegment::HeaderLost),
+            "Rest ohne Header und ohne Frame"
+        );
+        for durable_to in [0, 24] {
+            let site = FrameSite {
+                seg_id: 1,
+                offset: 4096,
+                durable_to,
+                prev_tag: &[0; 16],
+            };
+            let (frame, _) = encode_frame(&sample_batch(1, 1), site, &[0; 8], 0, None).unwrap();
+            assert_eq!(classify(&[], &frame), None, "Frame ohne Header");
+        }
         let mut fremde_version = hdr;
         fremde_version[4] = MFW5_FORMAT_VERSION + 1;
         assert_eq!(classify(&fremde_version, &[]), None, "fremde Version");
@@ -1964,9 +2158,23 @@ mod tests {
         };
         let b1 = sample_batch(1, 1000);
         let b2 = sample_batch(2, 1005);
-        let (f1, _) = encode_frame(&b1, 1, 24, &[0u8; 16], &[0u8; 8], 0, None).unwrap();
+        let (f1, _) = encode_frame(
+            &b1,
+            FrameSite::after_confirmed(1, 24, &[0u8; 16]),
+            &[0u8; 8],
+            0,
+            None,
+        )
+        .unwrap();
         let off2 = 24 + f1.len() as u64;
-        let (f2, _) = encode_frame(&b2, 1, off2, &[0u8; 16], &[0u8; 8], 1, None).unwrap();
+        let (f2, _) = encode_frame(
+            &b2,
+            FrameSite::after_confirmed(1, off2, &[0u8; 16]),
+            &[0u8; 8],
+            1,
+            None,
+        )
+        .unwrap();
 
         {
             let mut f = std::fs::File::create(&seg).unwrap();
@@ -2001,15 +2209,13 @@ mod tests {
         let valid_len = std::fs::metadata(&seg).unwrap().len();
         let (mut bad_last, _) = encode_frame(
             &sample_batch(3, 1010),
-            1,
-            valid_len,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, valid_len, &[0u8; 16]),
             &[0u8; 8],
             2,
             None,
         )
         .unwrap();
-        bad_last[12] ^= 0xFF; // Korrupt Payload -> CRC mismatch
+        bad_last[FRAME_HEAD_LEN + 4] ^= 0xFF; // Korrupt Payload -> CRC mismatch
         {
             let mut f = std::fs::OpenOptions::new().append(true).open(&seg).unwrap();
             f.write_all(&bad_last).unwrap();
@@ -2053,22 +2259,18 @@ mod tests {
         // Corrupt middle frame: defekter Frame gefolgt von gültigem Frame => IMMER fail-stop!
         let (f3_corrupt, _) = encode_frame(
             &sample_batch(3, 1010),
-            1,
-            valid_len,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, valid_len, &[0u8; 16]),
             &[0u8; 8],
             2,
             None,
         )
         .unwrap();
         let mut mid_bad = f3_corrupt.clone();
-        mid_bad[12] ^= 0xAA;
+        mid_bad[FRAME_HEAD_LEN + 4] ^= 0xAA;
         let off4 = valid_len + mid_bad.len() as u64;
         let (f4_valid, _) = encode_frame(
             &sample_batch(4, 1020),
-            1,
-            off4,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, off4, &[0u8; 16]),
             &[0u8; 8],
             3,
             None,
@@ -2114,9 +2316,7 @@ mod tests {
         };
         let (f1, tag1) = encode_frame(
             &sample_batch(1, 10),
-            1,
-            24,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, 24, &[0u8; 16]),
             &boot_random,
             0,
             Some(&km),
@@ -2125,9 +2325,7 @@ mod tests {
         let off2 = 24 + f1.len() as u64;
         let (f2, tag2) = encode_frame(
             &sample_batch(2, 20),
-            1,
-            off2,
-            &tag1,
+            FrameSite::after_confirmed(1, off2, &tag1),
             &boot_random,
             1,
             Some(&km),
@@ -2225,14 +2423,18 @@ mod tests {
             first_seq: CommitSeq::from_wire(1),
             seg_id: 1,
         };
-        let (f1, _) =
-            encode_frame(&sample_batch(1, 10), 1, 24, &[0u8; 16], &[0u8; 8], 0, None).unwrap();
+        let (f1, _) = encode_frame(
+            &sample_batch(1, 10),
+            FrameSite::after_confirmed(1, 24, &[0u8; 16]),
+            &[0u8; 8],
+            0,
+            None,
+        )
+        .unwrap();
         let off2 = 24 + f1.len() as u64;
         let (f3, _) = encode_frame(
             &sample_batch(3, 20),
-            1,
-            off2,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, off2, &[0u8; 16]),
             &[0u8; 8],
             1,
             None,
@@ -2280,9 +2482,7 @@ mod tests {
         let b2 = sample_batch(2, 2_000);
         let (f1, _) = encode_frame(
             &b1,
-            1,
-            MFW5_HEADER_LEN as u64,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, MFW5_HEADER_LEN as u64, &[0u8; 16]),
             &[0u8; 8],
             1,
             None,
@@ -2290,9 +2490,7 @@ mod tests {
         .unwrap();
         let (f2, _) = encode_frame(
             &b2,
-            1,
-            (MFW5_HEADER_LEN + f1.len()) as u64,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, (MFW5_HEADER_LEN + f1.len()) as u64, &[0u8; 16]),
             &[0u8; 8],
             2,
             None,
@@ -2350,9 +2548,7 @@ mod tests {
         let b1 = sample_batch(1, 1_000);
         let (f1, _) = encode_frame(
             &b1,
-            1,
-            MFW5_HEADER_LEN as u64,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, MFW5_HEADER_LEN as u64, &[0u8; 16]),
             &[0u8; 8],
             1,
             None,
@@ -2420,9 +2616,7 @@ mod tests {
         for seq in 1..=n {
             let (f, t) = encode_frame(
                 &sample_batch(seq, 1_000 + seq),
-                1,
-                raw.len() as u64,
-                &tag,
+                FrameSite::after_confirmed(1, raw.len() as u64, &tag),
                 &[0x42u8; 8],
                 seq as u32,
                 km,
@@ -2595,9 +2789,7 @@ mod tests {
         let b2 = sample_batch(2, 2_000);
         let (f1, _) = encode_frame(
             &b1,
-            1,
-            MFW5_HEADER_LEN as u64,
-            &[0u8; 16],
+            FrameSite::after_confirmed(1, MFW5_HEADER_LEN as u64, &[0u8; 16]),
             &[0u8; 8],
             1,
             None,
@@ -2605,7 +2797,14 @@ mod tests {
         .unwrap();
         let zero_hole = 64usize;
         let off2 = (MFW5_HEADER_LEN + f1.len() + zero_hole) as u64;
-        let (f2, _) = encode_frame(&b2, 1, off2, &[0u8; 16], &[0u8; 8], 2, None).unwrap();
+        let (f2, _) = encode_frame(
+            &b2,
+            FrameSite::after_confirmed(1, off2, &[0u8; 16]),
+            &[0u8; 8],
+            2,
+            None,
+        )
+        .unwrap();
 
         let mut raw = hdr.encode().to_vec();
         raw.extend_from_slice(&f1);
@@ -2645,14 +2844,18 @@ mod tests {
             let mut raw = hdr.encode().to_vec();
             let mut tag = [0u8; 16];
             for seq in 1..=3u64 {
+                let durable_to = if seq > 1 { raw.len() as u64 } else { 0 };
                 if seq > 1 {
                     raw.resize(raw.len().next_multiple_of(4096), 0);
                 }
                 let (frame, next) = encode_frame(
                     &sample_batch(seq, 1_000 + seq),
-                    1,
-                    raw.len() as u64,
-                    &tag,
+                    FrameSite {
+                        seg_id: 1,
+                        offset: raw.len() as u64,
+                        durable_to,
+                        prev_tag: &tag,
+                    },
                     &[0x42u8; 8],
                     seq as u32,
                     km.map(Arc::as_ref),
@@ -2711,9 +2914,7 @@ mod tests {
             let b = sample_batch(seq, seq);
             let (f, _) = encode_frame(
                 &b,
-                1,
-                raw.len() as u64,
-                &[0u8; 16],
+                FrameSite::after_confirmed(1, raw.len() as u64, &[0u8; 16]),
                 &[0u8; 8],
                 u32::try_from(seq).unwrap(),
                 None,

@@ -72,8 +72,16 @@ fn ops_debug_output_is_bounded() {
     assert!(format!("{ops:?}").len() <= 256);
 }
 
+/// Nutzerschlüssel außerhalb der reservierten Systempräfixe (`0x01..=0x06`, `t:`).
+fn user_key_strat(max_len: usize) -> impl Strategy<Value = Vec<u8>> + Clone {
+    prop::collection::vec(any::<u8>(), 0..max_len).prop_map(|mut k| {
+        k.insert(0, b'k');
+        k
+    })
+}
+
 fn op_strategy() -> impl Strategy<Value = Op> {
-    let key_strat = prop::collection::vec(any::<u8>(), 1..=32);
+    let key_strat = user_key_strat(32);
     let val_strat = prop::collection::vec(any::<u8>(), 1..=256);
 
     prop_oneof![
@@ -91,7 +99,7 @@ fn op_strategy() -> impl Strategy<Value = Op> {
 /// Strategy for large-payload differential testing under memory pressure.
 /// Values range from 64 KiB up to 4 MiB; keys remain small (1..=64 bytes).
 fn op_strategy_large() -> impl Strategy<Value = Op> {
-    let key_strat = prop::collection::vec(any::<u8>(), 1..=64);
+    let key_strat = user_key_strat(64);
     let val_strat = prop::collection::vec(any::<u8>(), 64 * 1024..=4 * 1024 * 1024);
 
     prop_oneof![
@@ -945,7 +953,8 @@ async fn differential_redb_concurrent_compaction_under_load() {
     }
 
     // Deterministically generate operations for 4 concurrent worker tasks.
-    // Task `t` uses key prefix `[t as u8, ...]` to guarantee disjoint key ranges.
+    // Task `t` uses key prefix `[0x10 + t as u8, ...]` to guarantee disjoint user key ranges
+    // outside the reserved system key prefixes (`0x01..=0x06`).
     const NUM_TASKS: usize = 4;
     const OPS_PER_TASK: usize = 60;
 
@@ -956,7 +965,7 @@ async fn differential_redb_concurrent_compaction_under_load() {
     for task_id in 0..NUM_TASKS {
         let mut task_ops = Vec::new();
         for i in 0..OPS_PER_TASK {
-            let key = vec![task_id as u8, (i % 20) as u8, ((i * 7) % 256) as u8];
+            let key = vec![0x10 + task_id as u8, (i % 20) as u8, ((i * 7) % 256) as u8];
             let val = vec![(task_id * 10) as u8; 1024 + i * 64]; // 1 KB+ values
 
             let op = if i % 7 == 0 {

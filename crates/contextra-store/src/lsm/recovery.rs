@@ -15,7 +15,10 @@ use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
 use crate::time_index::TimeIndex;
 use crate::txn::{SnapshotRegistry, TxBuffer};
-use crate::wal::mfw5::{list_mfw5_segments, Mfw5ReplayReport, Mfw5SegmentReader, OpenReport};
+use crate::wal::mfw5::{
+    discard_unstarted_segment, list_mfw5_segments, unsealed_segment, unstarted_segment,
+    Mfw5ReplayReport, Mfw5SegmentReader, OpenReport, SegmentFacts,
+};
 use crate::wal::KeyManager;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::{
@@ -279,6 +282,7 @@ async fn preflight(
     store_io: &crate::io_seam::StoreIo,
 ) -> Result<StoreOpenKind> {
     let open_kind = Manifest::inspect_store_format(&config.path, store_io).await?;
+    crate::wal::mfw5::reject_other_wal_versions(store_io, &config.path)?;
     let vfs = store_io.vfs();
     let pristine = match config.encryption_passphrase {
         Some(_) => {
@@ -892,9 +896,10 @@ impl LsmStorage {
         let applier_from_seq = restorable_views_seq.unwrap_or(CommitSeq::ZERO);
 
         let unstarted_last = match wal_segments.last() {
-            Some((_, path)) => crate::wal::mfw5::unstarted_segment(&store_io, path)?,
+            Some((id, path)) => unstarted_segment(&store_io, path, *id)?,
             None => None,
         };
+        let unsealed_id = unsealed_segment(&wal_segments, unstarted_last);
         // Letztes Segment mit Frames; dahinter liegt höchstens ein unbeschriebenes.
         let last_written_id = wal_segments
             .iter()
@@ -910,7 +915,8 @@ impl LsmStorage {
             // Schreiben hinterlässt ein letztes Segment ohne Header (leer oder nur Nullen),
             // einer mitten im Header dessen Anfang (`D-183`).
             // Daraus wurde nichts bestätigt: Datei dauerhaft entfernen, der Writer legt sie neu
-            // an. Nur am Ende; davor bleibt es Korruption.
+            // an. Nur am Ende; davor bleibt es Korruption. Reste ohne Header sind mehrdeutig und
+            // folgen der `WalTailPolicy` (`B-52`).
             let is_last = wal_segments.last().map(|(id, _)| id) == Some(seg_id);
             if let Some(kind) = unstarted_last.filter(|_| is_last) {
                 if kind != crate::wal::mfw5::UnstartedSegment::Blank {
@@ -919,13 +925,27 @@ impl LsmStorage {
                         open_report.wal_torn_tail_total.saturating_add(1);
                     tracing::warn!(
                         pfad = ?seg_path,
-                        "WAL-Segment ohne gültigen Header verworfen ({kind:?}, unbestätigt)"
+                        "WAL-Segment ohne gültigen Header verworfen ({kind:?})"
                     );
                 }
-                vfs.remove_file(seg_path)?;
-                vfs.sync_dir(&config.path)?;
+                if let Some(loss) = discard_unstarted_segment(
+                    &store_io,
+                    (*seg_id, seg_path),
+                    kind,
+                    effective_tail_policy,
+                    &replay_quarantine_dir,
+                )? {
+                    open_report.wal_tail_loss = Some(loss);
+                }
                 break;
             }
+            let facts = SegmentFacts {
+                sealed: unsealed_id != Some(*seg_id),
+                // Die Grenze kennt erst `MANIFEST` v3 (`B-585` Schritt 6).
+                confirmed_to: 0,
+                // Ohne Checkpoint ist nur der Anschluss an ein schon gelesenes Segment bekannt.
+                gapless: wal_checkpoint_v5.is_some() || last_seg_info.is_some(),
+            };
             let open_reader = || {
                 Mfw5SegmentReader::open(
                     &env,
@@ -936,7 +956,8 @@ impl LsmStorage {
                     config.durability_mode,
                     next_expected_seq,
                     current_tag,
-                )
+                )?
+                .with_facts(facts)
             };
             if last_written_id == Some(*seg_id) {
                 harden_last_segment(open_reader, &mut open_report).await?;

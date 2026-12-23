@@ -77,7 +77,6 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 | `DR1-10`, `B-545`, `B-554`, `B-571` | store | erledigt (`78d3f770e`), Rollback-Schutz folgt mit `DR1-12` | — |
 | `DR1-11` (`B-553`) | store | erledigt ohne Backend `shuttle` | — |
 | `DR1-15` (`B-533`, `B-556`) | store | erledigt, vorhandene Sperren noch umzustellen (`B-581`) | — |
-| `B-551` | store | braucht Formatänderung (Frame trägt die bestätigte Grenze) | Entscheidung Speicherkern |
 | `DR1-12` bis `DR1-14`, `DR1-16` bis `DR1-18` | store | offen, in dieser Reihenfolge | — (Go nach `D-223`) |
 | Löschkette nach `D-222` (`B-731` bis `B-733`, `B-736`, `B-578`) | engine | erledigt (`9128783fd`); offen `B-742`, `B-744` | — |
 | `DR2-12`, `DR2-13` | vector, text | durch Entfernen der ungenutzten Persistenz und des asynchronen Textindex erledigt (`131872eea`, `efdb1a5ce`) | — |

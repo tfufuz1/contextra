@@ -1,6 +1,6 @@
 # D-183 — Stromausfall-Gate mit Verlustprüfung
 
-**Status:** Angenommen, revidiert 2026-12-17 (`D-207`). Für den alten Kern umgesetzt, für den neuen offen (`B-528`) · **SPEC:** §4 R-11, §5.5
+**Status:** Angenommen, revidiert 2026-12-17 (`D-207`) und 2026-12-23 (Nr. 8 bis 10, `B-551`). Für den alten Kern umgesetzt, für den neuen offen (`B-528`) · **SPEC:** §4 R-11, §5.5
 
 ## Kontext
 Das frühere Orakel in `crates/contextra-store/tests/core/crash_prefix_enumeration.rs` prüfte nur die *vorhandenen* Commits. Eine Recovery, die nach jedem Schnitt alles verwirft, hätte bestanden, ebenso ein Store, der sich nicht mehr öffnen lässt.
@@ -15,6 +15,9 @@ Mit dem neuen Orakel fiel sofort ein Fehler auf: Ein mitten im 24-Byte-Header ab
 5. Die Vollmatrix umfasst jeden Byte-Offset des **beschriebenen** Bereichs, dazu Stichproben in der Vorabfüllung. Alle Offsets der 1-MiB-Datei wären rund eine Million Öffnungen je Variante ohne zusätzliche Aussage.
 6. CI fährt `p6_ci_*` (Header, Frame-Grenzen, je Frame Sync, Länge und Nutzdaten), die Release-Pipeline `p6_full_*`. Ohne grüne Vollmatrix gibt es kein Release.
 7. Rot-Probe (R-12): `p6_orakel_erkennt_verstoesse` belegt, dass verlorene, erfundene, halbe und still verworfene Commits erkannt werden.
+8. **Bestätigte Grenze im Frame (`MFW5` Version 2, `B-551`).** Jeder Frame nennt das Ende des letzten Frames, den ein `fsync` vor seinem Schreibvorgang bestätigt hat. Grund: Ein Gruppencommit ist ein `write` und ein `fsync`. Bei Stromausfall dazwischen überlebt eine beliebige Teilmenge der Sektoren, und ein gültiger Frame hinter einem abgerissenen sah bisher aus wie Schaden an bestätigten Daten. Nennt ein späterer Frame-Kopf eine Grenze hinter der Schadstelle, scheitert das Öffnen mit `WalCorruption`. Sonst liegt der Schaden in der letzten Gruppe: Steht dort nur der Anfang eines Frames, wird gekürzt und gezählt, alles Übrige folgt der `WalTailPolicy`. Version 1 wird abgelehnt, bevor sich etwas ändert.
+9. **Abgelöste Segmente sind bestätigt (`B-587`).** Der Writer beginnt ein Segment erst nach dem `fsync` des vorigen. Schaden in einem früheren Segment und eine Lücke zwischen zwei Segmenten sind deshalb immer `WalCorruption`. Ein leeres abgelöstes Segment bleibt zulässig.
+10. **Verlorener Header-Sektor (`B-52`).** Ist im letzten Segment der Header genullt und dahinter kein Frame-Kopf mehr nachweisbar, gilt die `WalTailPolicy`: Das Segment kommt vollständig in die Quarantäne und steht im `OpenReport`, oder das Öffnen scheitert. Findet sich noch ein Frame, bleibt es beim Ablehnen.
 
 ## Geltung für den neuen Kern (`D-207`, Soll)
 - Nr. 1, 3, 5, 6 und 7 gelten unverändert für `log-<id>.cseg`.
@@ -27,5 +30,7 @@ Mit dem neuen Orakel fiel sofort ein Fehler auf: Ein mitten im 24-Byte-Header ab
 - CI-Stichprobe in allen fünf Varianten grün (**Verifiziert**), vor der Korrektur in allen fünf rot.
 
 ## Grenzen
-- Geht der Sektor mit dem Header verloren, während spätere Frame-Sektoren geschrieben sind, verweigert der Store das Öffnen, obwohl kein Commit bestätigt war (`B-52`). Das ist fail-closed, aber kein selbsttätiger Wiederanlauf.
-- Im alten Kern: Umgeordnete Sektoren im Allgemeinen und Geräte, die `fsync` falsch bestätigen, bildet das Gate nicht ab. Das deckt nur ein Test mit echter Stromtrennung auf Zielhardware ab (**Ungeprüft**).
+- **Schaden an der letzten bestätigten Gruppe ist nicht von einem abgerissenen Schreibvorgang zu unterscheiden.** Ohne Folgeframe bezeugt nichts im Segment, dass der `fsync` gelang. Das trifft auch einen einzelnen bestätigten Frame. Mit `Quarantine` öffnet der Store dann ohne ihn, gemeldet in `wal_tail_loss` oder, wenn sein Ende fehlt, nur in `wal_torn_tail_total`. Steht statt der ganzen Gruppe nur noch Null, fällt der Verlust gar nicht auf. Abhilfe schafft nur ein Zeuge außerhalb des Segments: Das `MANIFEST` v3 trägt die beim letzten Flush bestätigte Grenze (`B-585` Schritt 6), Commits danach bleiben ungedeckt.
+- Geht der Sektor mit dem Header verloren und steht dahinter noch ein Frame, verweigert der Store das Öffnen, auch wenn kein Commit bestätigt war (`B-52`). Das ist fail-closed, aber kein selbsttätiger Wiederanlauf.
+- Im Modus `Buffered` ist im letzten Segment nur bestätigt, was das vorige Öffnen dauerhaft neu geschrieben hat. Schaden dahinter folgt der `WalTailPolicy`, auch mitten im Segment.
+- Geräte, die `fsync` falsch bestätigen, bildet das Gate nicht ab. Umgeordnete Sektoren sind nur im Modell geprüft (`CrashVfs`, 512-Byte-Sektoren). Das deckt nur ein Test mit echter Stromtrennung auf Zielhardware ab (**Ungeprüft**).

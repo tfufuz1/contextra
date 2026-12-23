@@ -5,6 +5,7 @@
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
+use contextra_store::wal::mfw5::WalTailPolicy;
 use contextra_types::TxId;
 
 fn cfg(path: &std::path::Path) -> LsmConfig {
@@ -1356,10 +1357,11 @@ async fn b08_prezeroed_tail_segment_after_crash_opens() {
     }
 }
 
-/// `B-08`, Grenze: Ein genullter Header mit späteren Nutzbytes bleibt Korruption; die Datei
-/// wird nicht angefasst.
+/// `B-08`, Grenze: Ein genullter Header mit späteren Nutzbytes verschwindet nie still
+/// (`D-183` Nr. 10). `Fail` lehnt ab und fasst die Datei nicht an, `Quarantine` sichert alle
+/// Bytes und meldet sie. Steht dahinter noch ein Frame, lehnen beide ab (`wal_header_lost.rs`).
 #[tokio::test]
-async fn b08_zeroed_header_with_data_stays_fail_closed() {
+async fn b08_zeroed_header_with_data_is_refused_or_reported() {
     let dir = tempfile::tempdir().unwrap();
     store_mit_einem_commit(dir.path()).await;
     let seg = dir.path().join("wal_000002.wal");
@@ -1367,6 +1369,16 @@ async fn b08_zeroed_header_with_data_stays_fail_closed() {
     bytes[5000] = 1;
     std::fs::write(&seg, &bytes).unwrap();
 
-    assert!(LsmStorage::open(cfg(dir.path())).await.is_err());
+    let fail = LsmConfig {
+        wal_tail_policy: WalTailPolicy::Fail,
+        ..cfg(dir.path())
+    };
+    assert!(LsmStorage::open(fail).await.is_err());
     assert_eq!(std::fs::read(&seg).unwrap(), bytes);
+
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    let loss = s.open_report().wal_tail_loss.clone().expect("gemeldet");
+    assert_eq!((loss.segment, loss.offset, loss.bytes), (2, 0, 5001));
+    assert_eq!(std::fs::read(&loss.quarantine_path).unwrap(), bytes[..5001]);
+    assert_eq!(s.get(b"k").await.unwrap().as_deref(), Some(b"v".as_slice()));
 }

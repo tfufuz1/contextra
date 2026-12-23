@@ -130,7 +130,7 @@ async fn sb31_limits_are_inclusive_and_survive_reopen() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sb31_legacy_wal_with_oversize_entry_is_rejected_on_open() {
     use contextra_ports::{DurableBatch, WalOp};
-    use contextra_store::wal::mfw5::{encode_frame, Mfw5Header, MFW5_FORMAT_VERSION};
+    use contextra_store::wal::mfw5::{encode_frame, FrameSite, Mfw5Header, MFW5_FORMAT_VERSION};
 
     for (key_len, value_len) in [(70_000, 1), (3, 16 * MIB)] {
         let tmp = TempDir::new().unwrap();
@@ -151,8 +151,14 @@ async fn sb31_legacy_wal_with_oversize_entry_is_rejected_on_open() {
             seg_id: 1,
         }
         .encode();
-        let (frame, _) =
-            encode_frame(&batch, 1, header.len() as u64, &[0; 16], &[0; 8], 0, None).unwrap();
+        let (frame, _) = encode_frame(
+            &batch,
+            FrameSite::after_confirmed(1, header.len() as u64, &[0; 16]),
+            &[0; 8],
+            0,
+            None,
+        )
+        .unwrap();
         let wal = tmp.path().join("wal_000001.wal");
         let bytes = [header.as_slice(), &frame].concat();
         std::fs::write(&wal, &bytes).unwrap();

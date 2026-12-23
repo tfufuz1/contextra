@@ -104,7 +104,7 @@ fn format_golden_legacy_wal_fixtures_fail_stop_with_unsupported_version() {
     }
 }
 
-// ---------------------------------------------------------------- WAL (`D-111`: store_format 6 MFW5 Golden-Fixtures)
+// ---------------------------------------------------------------- WAL (`D-111`: `MFW5` Version 2, `B-551`)
 
 fn mfw5_golden_batches() -> Vec<DurableBatch> {
     vec![
@@ -138,7 +138,10 @@ fn mfw5_golden_batches() -> Vec<DurableBatch> {
 #[test]
 fn format_golden_mfw5_plain_and_aead_replay() {
     let expected = mfw5_golden_batches();
-    for (name, encrypted) in [("wal_mfw5_plain.wal", false), ("wal_mfw5_aead.wal", true)] {
+    for (name, encrypted) in [
+        ("wal_mfw5_v2_plain.wal", false),
+        ("wal_mfw5_v2_aead.wal", true),
+    ] {
         let dir = TempDir::new().expect("tempdir");
         let path = dir.path().join(name);
         std::fs::write(&path, read_golden(name)).expect("write wal");
@@ -171,9 +174,38 @@ fn format_golden_mfw5_plain_and_aead_replay() {
     }
 }
 
+/// WAL der Version 1 kennt keine bestätigte Grenze: typisierte Ablehnung, Datei unberührt.
+#[test]
+fn format_golden_mfw5_v1_is_rejected() {
+    for name in ["wal_mfw5_plain.wal", "wal_mfw5_aead.wal"] {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join(name);
+        std::fs::write(&path, read_golden(name)).expect("write wal");
+        let res = replay_segment_streaming(
+            &contextra_store::StoreEnv::system(),
+            &path,
+            &dir.path().join("wal.quarantine"),
+            None,
+            WalTailPolicy::Quarantine,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |_| Ok(()),
+        );
+        assert!(
+            matches!(res, Err(ContextraError::UnsupportedStoreVersion { .. })),
+            "{name}: {res:?}"
+        );
+        assert_eq!(std::fs::read(&path).expect("read wal"), read_golden(name));
+    }
+}
+
 #[test]
 fn format_golden_mfw5_mid_log_corruption_fails_closed() {
-    for (name, encrypted) in [("wal_mfw5_plain.wal", false), ("wal_mfw5_aead.wal", true)] {
+    for (name, encrypted) in [
+        ("wal_mfw5_v2_plain.wal", false),
+        ("wal_mfw5_v2_aead.wal", true),
+    ] {
         let dir = TempDir::new().expect("tempdir");
         let path = dir.path().join(name);
         let mut bytes = read_golden(name);

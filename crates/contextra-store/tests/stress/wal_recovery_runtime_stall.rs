@@ -10,7 +10,8 @@ use bytes::Bytes;
 use contextra_ports::{DurableBatch, WalOp};
 use contextra_store::lsm::RecoveryPolicy;
 use contextra_store::wal::mfw5::{
-    encode_frame, replay_segment_streaming, Mfw5Header, WalTailPolicy, MFW5_FORMAT_VERSION,
+    encode_frame, replay_segment_streaming, FrameSite, Mfw5Header, WalTailPolicy,
+    MFW5_FORMAT_VERSION,
 };
 use contextra_types::{CommitSeq, DurabilityMode};
 use std::io::{BufWriter, Write};
@@ -49,8 +50,14 @@ fn test_wal_recovery_linear_throughput_no_runtime_stall() {
                 }],
                 applied_bytes: 2,
             };
-            let (frame, _) = encode_frame(&batch, 1, offset, &[0u8; 16], &[0u8; 8], 0, None)
-                .expect("encode frame");
+            let (frame, _) = encode_frame(
+                &batch,
+                FrameSite::after_confirmed(1, offset, &[0u8; 16]),
+                &[0u8; 8],
+                0,
+                None,
+            )
+            .expect("encode frame");
             writer.write_all(&frame).expect("write frame");
             offset += frame.len() as u64;
         }

@@ -740,7 +740,7 @@ async fn katalogzeilen_ueberstehen_einen_gescheiterten_flush() {
         tenant: TenantId(1),
         name: CollectionName::try_new("akten").expect("name"),
         expected_dim: Some(dim),
-        fingerprint_bytes: Some(vec![7].into()),
+        fingerprint_bytes: Some(vec![7]),
     };
     let mut retried = 0;
     for nth in 1.. {

@@ -35,9 +35,12 @@ Beim Öffnen entscheidet `src/lsm/recovery.rs` je Befund am WAL-Ende:
 | --- | --- |
 | Nur Nullen oder leer | Segment war vorbereitet und unbeschrieben, wird entfernt |
 | Abgerissener Header, dahinter nur Nullen | kein bestätigter Commit möglich, wird entfernt und in `wal_torn_tail_total` gezählt (`D-183`) |
-| Abgerissener letzter Frame | wird abgeschnitten und in `wal_torn_tail_total` gezählt |
-| Mehrdeutiger Rest | `WalTailPolicy`: `Quarantine` (Standard) oder `Fail` |
-| Schaden vor einem gültigen Frame | Öffnen schlägt mit `WalCorruption` fehl |
+| Header genullt, dahinter Reste ohne Frame-Kopf | `WalTailPolicy` für das ganze Segment (`B-52`) |
+| Nur der Anfang des letzten Frames | wird abgeschnitten und in `wal_torn_tail_total` gezählt |
+| Schaden in der letzten Schreibgruppe | `WalTailPolicy`: `Quarantine` (Standard, sichert alles ab der Stelle) oder `Fail` |
+| Schaden vor der bestätigten Grenze eines späteren Frames | Öffnen schlägt mit `WalCorruption` fehl (`B-551`) |
+
+In jedem früheren Segment ist Schaden immer `WalCorruption`, ebenso eine Lücke zwischen zwei Segmenten (`B-587`). Ein WAL anderer Version als 2 wird mit `UnsupportedStoreVersion` abgelehnt, bevor sich etwas ändert.
 
 ## Module (alter Kern)
 

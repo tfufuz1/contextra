@@ -16,7 +16,7 @@
 use bytes::Bytes;
 use contextra_ports::{CommitRequest, DurableBatch, StagedOp, WalOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
-use contextra_store::wal::mfw5::encode_frame;
+use contextra_store::wal::mfw5::{encode_frame, FrameSite};
 use contextra_store::wal::KeyManager;
 use contextra_types::{CommitSeq, TxId};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -67,8 +67,14 @@ fn bench_wal_encryption(c: &mut Criterion) {
                 let mut counter = 1u32;
                 let mut prev_tag = [0u8; 16];
                 b.iter(|| {
-                    let (_bytes, next_tag) =
-                        encode_frame(batch, 1, 16, &prev_tag, &boot, counter, Some(&km)).unwrap();
+                    let (_bytes, next_tag) = encode_frame(
+                        batch,
+                        FrameSite::after_confirmed(1, 16, &prev_tag),
+                        &boot,
+                        counter,
+                        Some(&km),
+                    )
+                    .unwrap();
                     prev_tag = next_tag;
                     counter = counter.wrapping_add(1);
                 });

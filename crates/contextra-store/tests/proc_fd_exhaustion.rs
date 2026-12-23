@@ -15,7 +15,7 @@ use contextra_ports::{DurableBatch, StorageEngine, WalOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::SstableBuilder;
-use contextra_store::wal::mfw5::{encode_frame, Mfw5Header, MFW5_FORMAT_VERSION};
+use contextra_store::wal::mfw5::{encode_frame, FrameSite, Mfw5Header, MFW5_FORMAT_VERSION};
 use contextra_types::CommitSeq;
 use tempfile::TempDir;
 
@@ -79,9 +79,7 @@ async fn test_recovery_fd_exhaustion_regression() {
         };
         let (frame, _) = encode_frame(
             &batch,
-            i as u32,
-            hdr.len() as u64,
-            &[0u8; 16],
+            FrameSite::after_confirmed(i as u32, hdr.len() as u64, &[0u8; 16]),
             &[0u8; 8],
             i as u32,
             None,
