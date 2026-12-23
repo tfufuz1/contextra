@@ -11,7 +11,7 @@ Kryptographische Primitive, AEAD, Schlüsselableitung, Integritätsketten und ge
 - **Ring:** Ring 0 (Kryptographie & Kernprimitive, I/O-frei im Kern)
 - **Klasse:** Klasse A (Baukasten-Baustein, vollständig autark)
 - **Reifegrad:** `stable`
-- **Abhängigkeiten:** Keine internen `contextra-*` Abhängigkeiten; exportierbar und autark kompilierbar.
+- **Abhängigkeiten:** `contextra-types`, `contextra-ports`, `contextra-sys` (gesperrter Speicher, `D-215`).
 - **Lints:** `#![forbid(unsafe_code)]`, Zero-Panic in Produktionscode (`zero_panic_analyzer`).
 
 ## Sicherheitsmodell & Bedrohungsmodell
@@ -19,7 +19,9 @@ Kryptographische Primitive, AEAD, Schlüsselableitung, Integritätsketten und ge
 - **Timing-Orakel-Schutz (INV-CRYPTO-CONSTANT-TIME-1):** Die AEAD-Tag-Prüfung erfolgt in konstanter Zeit innerhalb von `aes-gcm-siv`; das Crate selbst vergleicht keine Geheimnisse.
 - **Speicherhygiene (INV-CRYPTO-ZEROIZE-1):** Alle Schlüsselstrukturen (`SecretKey`, `Secret`, `VolatileEncryptionKey`, `UnitKey`, `Dek`) implementieren `ZeroizeOnDrop` und werden bei Freigabe deterministisch genullt. Sensible Daten werden in `Debug` und `Display` als `[REDACTED]` maskiert.
 - **Bekannte Lücke:** AES-256-GCM-SIV bindet ein Chiffrat nicht an genau einen Schlüssel. Der neue Store-Kern ergänzt deshalb ein BLAKE3-Key-Commitment (**Soll**, `B-303`, `D-207`).
-- **Nicht-Ziele:** Keine juristische Nachweiserstellung oder DSGVO-Löschketten (diese sind nicht Teil dieses Crates).
+- **Schlüsselregistratur:** `SubjectKeyStore` hält Subjekt-, Dokument- und Hold-DEKs getrennt von den Daten in `keys/subjects*.kdb`, `keys.hdr` v2 mit optionalem Recovery-Slot (`D-215`, `D-221`). Noch nicht an den Store angeschlossen.
+- **Löschnachweis:** `DeletionProofV4`, Ed25519 über kanonisches TLV (`D-216`).
+- **Nicht-Ziele:** Kein Nachweis physischer Vernichtung auf dem Medium (`SPEC §9.2`); die Löschkette selbst liegt nicht in diesem Crate.
 
 ## Minimalbeispiel (Autarker Einsatz)
 

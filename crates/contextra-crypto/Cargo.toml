@@ -29,6 +29,12 @@ blake3 = { workspace = true, features = ["zeroize"] }
 argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "zeroize"] }
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
+# `B-300`: gesperrter Speicher (`vault::LockedRegion`), Kante nach `D-215`.
+contextra-sys = { workspace = true }
+# `B-300`: X25519 für den Recovery-Slot. >= 5.1.0 wegen RUSTSEC-2026-0620.
+curve25519-dalek = { version = "5.1.0", default-features = false, features = ["precomputed-tables", "zeroize"] }
+# `B-301`: Löschnachweis v4 (`D-216`), ohne `std`.
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
 rand = { workspace = true }
 tracing = { workspace = true }
 zeroize = { version = "1.8.2", features = ["zeroize_derive"] }
@@ -69,3 +75,8 @@ path = "tests/zufall_gate.rs"
 [[test]]
 name = "key_provider"
 path = "tests/key_provider.rs"
+
+# Eigener Prozess: Volle Tabellen belegen einen großen Teil der Tresor-Obergrenze.
+[[test]]
+name = "subject_keys_leaves"
+path = "tests/subject_keys_leaves.rs"

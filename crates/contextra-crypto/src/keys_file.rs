@@ -34,16 +34,16 @@ const FILE_LEN: usize = BODY_LEN + 4;
 static WECHSEL: Mutex<()> = Mutex::new(());
 
 /// Gleiche Meldung für jeden Entsperrfehler: kein Hinweis, ob Passphrase oder Daten falsch sind.
-fn unlock_failed() -> CryptoError {
+pub(crate) fn unlock_failed() -> CryptoError {
     CryptoError::InvalidInput("keys.hdr: Entsperren fehlgeschlagen".to_string())
 }
 
-fn corrupt(what: &str) -> CryptoError {
+pub(crate) fn corrupt(what: &str) -> CryptoError {
     CryptoError::Crypto(format!("keys.hdr beschädigt: {what}"))
 }
 
-struct Parsed {
-    params: KdfParams,
+pub(crate) struct Parsed {
+    pub(crate) params: KdfParams,
     salt: [u8; SALT_LEN],
     nonce: [u8; NONCE_LEN],
     wrapped: [u8; WRAPPED_LEN],
@@ -140,7 +140,7 @@ fn unwrap_dek(kek: &[u8; 32], aad: &[u8], p: &Parsed) -> Result<Zeroizing<[u8; 3
     Ok(dek)
 }
 
-fn read_parsed(vfs: &dyn Vfs, path: &Path) -> Result<(Vec<u8>, Parsed)> {
+pub(crate) fn read_parsed(vfs: &dyn Vfs, path: &Path) -> Result<(Vec<u8>, Parsed)> {
     if !vfs.exists(path)? {
         return Err(CryptoError::Storage(
             ContextraError::UnsupportedStoreVersion {
@@ -153,7 +153,7 @@ fn read_parsed(vfs: &dyn Vfs, path: &Path) -> Result<(Vec<u8>, Parsed)> {
     Ok((bytes, parsed))
 }
 
-fn unwrap_with_passphrase(
+pub(crate) fn unwrap_with_passphrase(
     bytes: &[u8],
     parsed: &Parsed,
     passphrase: &SecretString,

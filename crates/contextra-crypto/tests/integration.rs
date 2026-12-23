@@ -11,6 +11,8 @@
     clippy::disallowed_types
 )]
 
+#[path = "deletion_proof.rs"]
+mod deletion_proof;
 #[path = "fehlertypen.rs"]
 mod fehlertypen;
 #[path = "install_key.rs"]
@@ -29,3 +31,5 @@ mod nonce_stress;
 mod rfc_vectors;
 #[path = "secret_passphrase.rs"]
 mod secret_passphrase;
+#[path = "subject_keys.rs"]
+mod subject_keys;

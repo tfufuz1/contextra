@@ -47,7 +47,7 @@ Ohne Recovery-Slot sind Byte `128..252` null und Bit 0 gelöscht; jede andere Ko
 
 - **Epoch-KEK:** 32 Byte aus `OsRng`, je Epoche neu, aus nichts abgeleitet.
 - **Passphrase-Slot:** `KEK_pass = Argon2id(passphrase, salt, m_kib, t_cost, p_cost)`. `AAD = Datei[0..68] ‖ Datei[128..160]`. Damit ist `R` gebunden: Wer `R` austauscht, um künftige KEKs mitzulesen, macht den Passphrase-Slot ungültig.
-- **Recovery-Geheimnis** `r`: 32 Byte aus `OsRng`, dem Betreiber einmal als 64 Hex-Zeichen (`SecretString`) übergeben, nie gespeichert. `R = X25519_base(r)` (`curve25519-dalek >= 5.1.0`, `MontgomeryPoint::mul_base_clamped`).
+- **Recovery-Geheimnis** `r`: 32 Byte aus `OsRng`, dem Betreiber einmal als 64 Hex-Zeichen (`RecoverySecret::as_hex()`) übergeben, nie gespeichert. `R = X25519_base(r)` (`curve25519-dalek >= 5.1.0`, `MontgomeryPoint::mul_base_clamped`).
 - **Recovery-Slot**, bei jedem Schreiben der Datei neu: `e` aus `OsRng`, `E = X25519_base(e)`, `ss = X25519(e, R)`; ein `ss` aus lauter Nullen ist ein Fehler. `KEK_rec = HKDF-SHA256(salt = leer, ikm = ss, info = "CTX-KH2-RECOVERY-V1" ‖ E ‖ R)`, `AAD = Datei[0..40] ‖ R ‖ E`.
 
 ### Abläufe

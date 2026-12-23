@@ -11,7 +11,7 @@
 
 | Crate | Ring | Reife | Default-Member | Pfad | Interne `[dependencies]` | Cargo-Features |
 | --- | --- | --- | --- | --- | --- | --- |
-| `contextra-crypto` | Ring 0 | beta | ja | `crates/contextra-crypto` | `contextra-ports`, `contextra-types` | `test-utils` |
+| `contextra-crypto` | Ring 0 | beta | ja | `crates/contextra-crypto` | `contextra-ports`, `contextra-sys`, `contextra-types` | `test-utils` |
 | `contextra-ports` | Ring 0 | stable | ja | `crates/contextra-ports` | `contextra-types` | – |
 | `contextra-simd` | Ring 0 | beta | ja | `crates/contextra-simd` | – | `simd-avx512`, `std` (Default: `std`) |
 | `contextra-sys` | Ring 0 | beta | ja | `crates/contextra-sys` | – | – |

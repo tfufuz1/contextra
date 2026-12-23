@@ -43,6 +43,9 @@ blake3 = { workspace = true }
 loom = "0.7"
 
 [dev-dependencies]
+# Selbstreferenz: aktiviert `test-utils` für alle Tests dieser Crate. Ohne sie überspringt
+# `cargo test` jedes Ziel mit `required-features` ohne Meldung.
+contextra-engine = { path = ".", features = ["test-utils"] }
 contextra-testkit = { workspace = true }
 tokio = { workspace = true, features = ["full", "test-util"] }
 tempfile = { workspace = true }
