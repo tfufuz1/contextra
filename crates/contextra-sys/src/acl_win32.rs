@@ -148,17 +148,16 @@ fn get_process_owner_sid_buffer() -> std::io::Result<(TokenGuard, Vec<u64>)> {
     // SAFETY: `GetCurrentProcess` liefert ein Pseudohandle. `token_handle` ist ein gültiger Zeiger auf ein HANDLE. `GetTokenInformation` wird zunächst zur Größenermittlung mit Null-Puffer und danach mit einem ausreichend großen Puffer aufgerufen.
     unsafe {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token_handle) == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("OpenProcessToken failed: Win32 error {}", GetLastError()),
-            ));
+            return Err(std::io::Error::other(format!(
+                "OpenProcessToken failed: Win32 error {}",
+                GetLastError()
+            )));
         }
         let guard = TokenGuard(token_handle);
         let mut len = 0u32;
         GetTokenInformation(token_handle, TokenUser, null_mut(), 0, &mut len);
         if len == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(std::io::Error::other(
                 "GetTokenInformation returned 0 length for TokenUser",
             ));
         }
@@ -171,10 +170,10 @@ fn get_process_owner_sid_buffer() -> std::io::Result<(TokenGuard, Vec<u64>)> {
             &mut len,
         ) == 0
         {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("GetTokenInformation failed: Win32 error {}", GetLastError()),
-            ));
+            return Err(std::io::Error::other(format!(
+                "GetTokenInformation failed: Win32 error {}",
+                GetLastError()
+            )));
         }
         Ok((guard, buffer))
     }
@@ -211,10 +210,7 @@ pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> {
     unsafe {
         let owner_sid = (*token_user).User.Sid;
         if owner_sid.is_null() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "Null owner SID in process token",
-            ));
+            return Err(std::io::Error::other("Null owner SID in process token"));
         }
 
         let sid_len = GetLengthSid(owner_sid);
@@ -225,13 +221,18 @@ pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> {
         let mut acl_buf = vec![0u64; acl_size.div_ceil(8)];
         let p_acl = acl_buf.as_mut_ptr() as *mut ACL;
 
-        if InitializeAcl(p_acl, acl_size as u32, ACL_REVISION) == 0
+        // Win32 nimmt die ACL-Größe als `u32`; eine gekürzte Länge beschriebe einen kleineren
+        // Puffer als den angelegten.
+        let acl_len = u32::try_from(acl_size)
+            .map_err(|_| std::io::Error::other(format!("Win32 ACL size {acl_size} exceeds u32")))?;
+
+        if InitializeAcl(p_acl, acl_len, ACL_REVISION) == 0
             || AddAccessAllowedAce(p_acl, ACL_REVISION, GENERIC_ALL, owner_sid) == 0
         {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("Failed to build Win32 ACL: Win32 error {}", GetLastError()),
-            ));
+            return Err(std::io::Error::other(format!(
+                "Failed to build Win32 ACL: Win32 error {}",
+                GetLastError()
+            )));
         }
 
         let path_wide: Vec<u16> = path
@@ -251,14 +252,11 @@ pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> {
         );
 
         if status != ERROR_SUCCESS {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!(
-                    "SetNamedSecurityInfoW failed for {} with error {}",
-                    path.display(),
-                    status
-                ),
-            ));
+            return Err(std::io::Error::other(format!(
+                "SetNamedSecurityInfoW failed for {} with error {}",
+                path.display(),
+                status
+            )));
         }
     }
 
@@ -313,10 +311,10 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
             &mut p_sec_desc,
         );
         if status != ERROR_SUCCESS {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("GetNamedSecurityInfoW failed with error {}", status),
-            ));
+            return Err(std::io::Error::other(format!(
+                "GetNamedSecurityInfoW failed with error {}",
+                status
+            )));
         }
     }
 
@@ -336,10 +334,7 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
     let _guard = SecDescGuard(p_sec_desc);
 
     if p_dacl.is_null() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            "DACL is null",
-        ));
+        return Err(std::io::Error::other("DACL is null"));
     }
 
     let (_token_guard, buffer) = get_process_owner_sid_buffer()?;
@@ -350,40 +345,33 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
         let mut control: SECURITY_DESCRIPTOR_CONTROL = 0;
         let mut revision = 0u32;
         if GetSecurityDescriptorControl(p_sec_desc, &mut control, &mut revision) == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("GetSecurityDescriptorControl failed: {}", GetLastError()),
-            ));
+            return Err(std::io::Error::other(format!(
+                "GetSecurityDescriptorControl failed: {}",
+                GetLastError()
+            )));
         }
 
         if (control & SE_DACL_PROTECTED) == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(std::io::Error::other(
                 "DACL inheritance is not protected (SE_DACL_PROTECTED bit not set)",
             ));
         }
 
         let owner_sid = (*token_user).User.Sid;
         if owner_sid.is_null() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "Null owner SID in process token",
-            ));
+            return Err(std::io::Error::other("Null owner SID in process token"));
         }
 
         if (*p_dacl).AceCount != 1 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("DACL ACE count is {}, expected 1", (*p_dacl).AceCount),
-            ));
+            return Err(std::io::Error::other(format!(
+                "DACL ACE count is {}, expected 1",
+                (*p_dacl).AceCount
+            )));
         }
 
         let mut p_ace: *mut std::ffi::c_void = null_mut();
         if GetAce(p_dacl, 0, &mut p_ace) == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "GetAce failed",
-            ));
+            return Err(std::io::Error::other("GetAce failed"));
         }
 
         let ace = p_ace as *const ACCESS_ALLOWED_ACE;
@@ -397,8 +385,7 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
         let ace_sid = &(*ace).SidStart as *const u32 as *mut std::ffi::c_void;
 
         if EqualSid(owner_sid, ace_sid) == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            return Err(std::io::Error::other(
                 "ACE SID does not match process owner SID",
             ));
         }

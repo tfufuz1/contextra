@@ -16,9 +16,10 @@ use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use std::fs::{File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 
+use contextra_sys::write_all_durable;
+#[cfg(unix)]
 use contextra_sys::{
-    fadvise_dontneed, open_direct_readonly, pread_aligned, write_all_durable, AlignedBuffer,
-    IO_ALIGN,
+    fadvise_dontneed, open_direct_readonly, pread_aligned, AlignedBuffer, IO_ALIGN,
 };
 
 fn validated_data_dir() -> std::path::PathBuf {
@@ -84,6 +85,9 @@ fn bench_durability_primitives(c: &mut Criterion) {
 /// M5 (`D-196`, `B-1064`, `SPEC §5.7`): `O_DIRECT` (4-KiB-ausgerichtetes `pread_aligned`)
 /// gegen gepuffertes `read_at` (Datei zuvor mit `POSIX_FADV_DONTNEED` verdrängt).
 fn bench_direct_io_vs_buffered(c: &mut Criterion) {
+    // Der Vergleich braucht `read_at` und `O_DIRECT`; anderswo gibt es nichts zu messen.
+    #[cfg(not(unix))]
+    let _ = c;
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileExt;

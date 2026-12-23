@@ -1,16 +1,20 @@
 //! Austauschbare Schlüsselquellen für den unbeaufsichtigten Start (`D-191`, `B-49a`).
 
+#[cfg(unix)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use contextra_types::ContextraError;
+#[cfg(unix)]
 use zeroize::Zeroizing;
 
 use crate::crypto::SecretString;
 
 /// Maximale Größe einer Credential-Datei (4 KiB).
+#[cfg(unix)]
 const MAX_CREDENTIAL_BYTES: usize = 4096;
 /// Mindestlänge des Geheimnisses in Bytes (32 Zufallsbytes).
+#[cfg(unix)]
 const MIN_SECRET_BYTES: usize = 32;
 
 /// Richtlinie, wenn die Credential-Datei auf demselben Dateisystem wie `data_dir` liegt.

@@ -379,12 +379,7 @@ fn check_capabilities_tables(
 
     let mut violations = Vec::new();
     for krate in crates {
-        let rel_dir = krate
-            .dir
-            .strip_prefix(root)
-            .unwrap_or(&krate.dir)
-            .to_string_lossy()
-            .replace('\\', "/");
+        let rel_dir = rel_pfad(root, &krate.dir);
         let is_workspace_member = members.contains(&rel_dir);
 
         let Some(entry) = crate_entries.get(&krate.name).and_then(|v| v.as_table()) else {
@@ -630,7 +625,7 @@ fn check_unsafe_zusatzverzeichnisse(root: &Path, krate: &Krate) -> Vec<String> {
         collect_rs_files(&krate.dir.join(dir), &mut files);
     }
     for file in files {
-        let rel = file.strip_prefix(root).unwrap_or(&file).display();
+        let rel = rel_pfad(root, &file);
         let text = match fs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) => {
@@ -691,7 +686,7 @@ pub fn check_unsafe(root: &Path, crates: &[Krate]) -> Vec<String> {
                 if !is_block && !is_fn {
                     continue;
                 }
-                let rel = file.strip_prefix(root).unwrap_or(&file).display();
+                let rel = rel_pfad(root, &file);
                 if !island {
                     violations.push(format!(
                         "{}:{}: unsafe in Nicht-Insel {}",
@@ -899,11 +894,7 @@ pub fn check_d94_seq_rules(root: &Path, crates: &[Krate]) -> (Vec<String>, Vec<S
         let mut files = Vec::new();
         collect_rs_files(&krate.dir.join("src"), &mut files);
         for file in files {
-            let rel = file
-                .strip_prefix(root)
-                .unwrap_or(&file)
-                .display()
-                .to_string();
+            let rel = rel_pfad(root, &file);
             if rel.contains("/tests/") || rel.ends_with("_tests.rs") || rel.ends_with("/tests.rs") {
                 continue;
             }
@@ -999,11 +990,7 @@ pub fn check_store_env_injection(root: &Path, crates: &[Krate]) -> Vec<String> {
     let mut files = Vec::new();
     collect_rs_files(&store.dir.join("src"), &mut files);
     for file in files {
-        let rel = file
-            .strip_prefix(root)
-            .unwrap_or(&file)
-            .display()
-            .to_string();
+        let rel = rel_pfad(root, &file);
         if rel.contains("/tests/") || rel.ends_with("tests.rs") || rel.ends_with("/io_seam/env.rs")
         {
             continue;
@@ -1058,11 +1045,7 @@ pub fn check_d93_expect_reasons(root: &Path, crates: &[Krate]) -> Vec<String> {
             let Ok(raw_text) = fs::read_to_string(&file) else {
                 continue;
             };
-            let rel = file
-                .strip_prefix(root)
-                .unwrap_or(&file)
-                .display()
-                .to_string();
+            let rel = rel_pfad(root, &file);
             for (idx, line) in raw_text.lines().enumerate() {
                 let trimmed = line.trim();
                 if !trimmed.contains("expect(") {
@@ -1091,6 +1074,15 @@ pub fn check_d93_expect_reasons(root: &Path, crates: &[Krate]) -> Vec<String> {
         }
     }
     violations
+}
+
+/// Pfad relativ zu `root` mit `/` als Trenner: Ausnahmelisten und Teilstring-Prüfungen sind so
+/// geschrieben und müssten unter Windows sonst ins Leere laufen.
+fn rel_pfad(root: &Path, file: &Path) -> String {
+    file.strip_prefix(root)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -1203,11 +1195,7 @@ pub fn check_sync_ausserhalb_sys(
         let mut files = Vec::new();
         collect_rs_files(&krate.dir.join("src"), &mut files);
         for file in files {
-            let rel = file
-                .strip_prefix(root)
-                .unwrap_or(&file)
-                .display()
-                .to_string();
+            let rel = rel_pfad(root, &file);
             if rel.contains("/tests/") || rel.ends_with("tests.rs") {
                 continue;
             }
@@ -1262,11 +1250,7 @@ pub fn check_osrng_allowlist(root: &Path, crates: &[Krate], allowlist: &[&str]) 
         let mut files = Vec::new();
         collect_rs_files(&krate.dir.join("src"), &mut files);
         for file in files {
-            let rel = file
-                .strip_prefix(root)
-                .unwrap_or(&file)
-                .display()
-                .to_string();
+            let rel = rel_pfad(root, &file);
             if rel.contains("/tests/") || rel.ends_with("tests.rs") {
                 continue;
             }

@@ -22,7 +22,7 @@ fn fremde_konfigs(root: &Path) -> Vec<PathBuf> {
             let name = eintrag.file_name().to_string_lossy().into_owned();
             if pfad.is_dir() {
                 let rel = pfad.strip_prefix(root).unwrap_or(&pfad);
-                let rel = rel.to_string_lossy();
+                let rel = rel.to_string_lossy().replace('\\', "/");
                 if !UEBERSPRINGEN
                     .iter()
                     .any(|s| rel == *s || rel.ends_with(&format!("/{s}")))

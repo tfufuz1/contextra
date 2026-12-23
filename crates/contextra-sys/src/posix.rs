@@ -136,6 +136,47 @@ pub fn available_space(path: &Path) -> std::io::Result<u64> {
     }
 }
 
+/// Anzahl der Namen (Hardlinks) der Datei unter `path`; Symlinks werden verfolgt.
+///
+/// Unter Windows nennt `std` die Zahl nicht (`number_of_links` ist instabil), deshalb liegt die
+/// Abfrage hier: Ohne sie bliebe ein zweiter Name gelöschter Daten unbemerkt.
+///
+/// # Errors
+/// Fehler des Betriebssystems, auch `NotFound`; auf anderen Plattformen
+/// [`std::io::ErrorKind::Unsupported`].
+pub fn hard_link_count(path: &Path) -> std::io::Result<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).map(|m| m.nlink())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        };
+
+        // Ohne Zugriffsrechte: Die Abfrage braucht keine und kollidiert so mit keiner Freigabe.
+        let file = std::fs::OpenOptions::new().access_mode(0).open(path)?;
+        // SAFETY: `BY_HANDLE_FILE_INFORMATION` besteht nur aus Ganzzahlen; Nullen sind gültig.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: Das Handle gehört `file` und ist für die Dauer des Aufrufs offen; `info` ist
+        // exklusiver Speicher genau dieser Struktur.
+        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(u64::from(info.nNumberOfLinks))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
 /// Läuft ein Prozess mit dieser PID? `EPERM` heißt: ja, er gehört einem anderen Benutzer.
 #[cfg(target_os = "linux")]
 pub(crate) fn process_is_alive(pid: u32) -> bool {
@@ -172,5 +213,18 @@ mod tests {
     fn test_set_fd_limit() {
         let ok = ensure_fd_limit(1024);
         assert!(ok);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "requires OS link")]
+    fn hard_link_count_zaehlt_jeden_namen() {
+        let dir = tempfile::tempdir().unwrap();
+        let erste = dir.path().join("a");
+        std::fs::write(&erste, b"x").unwrap();
+        assert_eq!(hard_link_count(&erste).unwrap(), 1);
+        std::fs::hard_link(&erste, dir.path().join("b")).unwrap();
+        assert_eq!(hard_link_count(&erste).unwrap(), 2);
+        let fehlt = hard_link_count(&dir.path().join("fehlt")).unwrap_err();
+        assert_eq!(fehlt.kind(), std::io::ErrorKind::NotFound);
     }
 }

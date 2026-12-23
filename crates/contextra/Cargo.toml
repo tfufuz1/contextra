@@ -16,6 +16,8 @@ contextra-ports = { workspace = true }
 contextra-engine = { workspace = true }
 contextra-store = { workspace = true }
 contextra-ingest = { path = "../contextra-ingest", default-features = false }
+# Namenszahl einer Datei auf jeder Plattform (Löschbeleg, `B-200`).
+contextra-sys = { workspace = true }
 blake3 = { workspace = true }
 tokio = { workspace = true }
 contextra-infer-http = { workspace = true, optional = true }

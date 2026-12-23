@@ -78,9 +78,10 @@ fn test_posix_resource_limits() {
 
 #[test]
 fn test_typed_error_conversions() {
-    let sync_err = Error::SyncFailed(libc::EIO);
+    // `EIO`; als Zahl, weil `libc` nur unter Unix eine Abhängigkeit ist.
+    let sync_err = Error::SyncFailed(5);
     let io_err: std::io::Error = sync_err.into();
-    assert_eq!(io_err.raw_os_error(), Some(libc::EIO));
+    assert_eq!(io_err.raw_os_error(), Some(5));
 }
 
 /// F1.3: tmpfs wird über `statfs` erkannt, nicht über Pfadmuster (rot vor der Umsetzung).

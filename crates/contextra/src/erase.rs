@@ -236,7 +236,7 @@ pub fn scan_bytes(data_dir: &Path, marker: &str) -> Result<ByteScanReport, Conte
     })
 }
 
-/// Dateien unter `data_dir` mit mehr als einem Hardlink, sortiert (außerhalb Unix leer).
+/// Dateien unter `data_dir` mit mehr als einem Hardlink, sortiert.
 ///
 /// # Fehler
 /// I/O-Fehler beim Durchlaufen des Verzeichnisses.
@@ -810,18 +810,9 @@ fn scan_needles(
 }
 
 fn has_multiple_hardlinks(path: &Path) -> Result<bool, ContextraError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        match std::fs::metadata(path) {
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-            meta => Ok(meta?.nlink() > 1),
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        Ok(false)
+    match contextra_sys::hard_link_count(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        links => Ok(links? > 1),
     }
 }
 
