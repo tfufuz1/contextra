@@ -640,27 +640,23 @@ impl CompactionEngine {
         ssts.get(start..end).map(<[_]>::to_vec)
     }
 
-    /// Estimates the peak memory consumption (in bytes) during a multi-way merge of candidates.
-    ///
-    /// Computes a conservative estimate taking into account candidate file sizes, block stream
-    /// buffers, heap node structures, and in-memory deserialization overhead.
+    /// Schätzt den Spitzenbedarf eines Merges. Er liest blockweise und schreibt blockweise;
+    /// mit der Datenmenge wachsen nur Index und Bloom-Paare der Ausgabe (`B-586`).
     pub(super) fn estimate_compaction_peak_bytes(&self, candidates: &[Arc<SstableReader>]) -> u64 {
-        let mut total_file_size: u64 = 0;
+        /// Block, entschlüsselte Kopie und Heap-Eintrag je Strom, auch für die Ausgabe.
+        const STREAM_BYTES: u64 = 64 * 1024;
+        let (mut file_bytes, mut keys) = (0u64, 0u64);
         for candidate in candidates {
-            total_file_size += candidate.metadata().file_size;
+            file_bytes = file_bytes.saturating_add(candidate.metadata().file_size);
+            keys = keys.saturating_add(candidate.key_count_bound());
         }
-
-        // Base memory estimate for stream buffers and multi-way merge priority queue:
-        // Each stream buffers at least 1 block (BLOCK_SIZE = 4KB), plus heap structures and
-        // deserialized entry overhead (estimated as ~1.5x raw candidate file size).
-        let raw_overhead = crate::util::saturating_f64_to_u64(total_file_size as f64 * 1.5);
-        let min_stream_buffer = (candidates.len() as u64) * 4096 * 4;
-
-        // Bloom-Hash-Paare des Ausgabe-Builders: 16 B je Schlüssel, ein Eintrag belegt
-        // in der Datei mindestens 23 B.
-        let bloom_pairs = total_file_size / 23 * 16;
-
-        raw_overhead + min_stream_buffer + bloom_pairs
+        let streams = (candidates.len() as u64 + 1) * STREAM_BYTES;
+        // Index: ein Eintrag von höchstens 128 Byte je Block ab 4 KiB.
+        let index = file_bytes / 32;
+        // 16 Byte Hash-Paar und knapp 2 Byte Filter je Schlüssel.
+        streams
+            .saturating_add(index)
+            .saturating_add(keys.saturating_mul(18))
     }
 
     /// Performs a multi-way merge of input SSTables into a single output SSTable.

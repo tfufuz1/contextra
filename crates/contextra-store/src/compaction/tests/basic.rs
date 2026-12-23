@@ -1294,3 +1294,53 @@ async fn test_compact_all_and_compact_range_neutral_maintenance() {
         "Expected 1 SSTable after compact_all"
     );
 }
+
+/// `B-586`: Der Merge hält die Eingaben nicht im Speicher; die Grenze darf deshalb nicht mit
+/// der Dateigröße wachsen, sonst werden große Tabellen nie zusammengefasst.
+#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
+#[tokio::test]
+async fn test_compaction_peak_limit_allows_inputs_larger_than_the_limit() {
+    let tmp = TempDir::new().expect("temp dir");
+    let bc = create_block_cache(1);
+    let engine = CompactionEngine::new(
+        CompactionConfig {
+            min_sstables_per_tier: 2,
+            max_peak_memory_bytes: Some(1024 * 1024),
+            ..CompactionConfig::default()
+        },
+        Arc::new(SnapshotRegistry::new()),
+        Arc::clone(&bc),
+        None,
+        Arc::new(contextra_ports::ResourceTracker::new(
+            contextra_ports::ResourceBudget {
+                memory_limit: 64 * 1024 * 1024,
+            },
+        )),
+        None,
+    );
+    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
+        Vec::new(),
+    ));
+    let value = vec![7u8; 64 * 1024];
+    for i in 0..2u64 {
+        let keys: Vec<String> = (0..16).map(|k| format!("key-{i}-{k:02}")).collect();
+        let entries: Vec<(&[u8], &[u8], u64)> = keys
+            .iter()
+            .map(|k| (k.as_bytes(), value.as_slice(), i + 1))
+            .collect();
+        let sst = create_test_sstable(
+            tmp.path(),
+            &format!("sst-big-{i}.sst"),
+            &entries,
+            Arc::clone(&bc),
+        )
+        .await;
+        sstables.write().await.push(sst);
+    }
+
+    assert!(engine
+        .maybe_compact(&sstables, tmp.path())
+        .await
+        .expect("2 MiB Eingabe unter 1 MiB Grenze"));
+}

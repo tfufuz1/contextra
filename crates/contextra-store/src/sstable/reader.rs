@@ -1284,6 +1284,15 @@ impl SstableReader {
         &self.metadata
     }
 
+    /// Obere Schranke der verschiedenen Schlüssel: Der Whole-SSTable-Bloom hat je Schlüssel
+    /// rund 9,6 Bit. Ohne ihn zählt die kleinste Eintragsgröße (23 Byte).
+    pub(crate) fn key_count_bound(&self) -> u64 {
+        match &self.bloom_filter {
+            Some(bloom) => bloom.num_bits as u64 / 9,
+            None => self.metadata.file_size / 23,
+        }
+    }
+
     /// Verwerf-Horizont dieser Tabelle (ST-00b); siehe Feld `history_floor`.
     pub(crate) fn history_floor(&self) -> u64 {
         self.history_floor.load(Ordering::Acquire)
