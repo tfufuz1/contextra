@@ -11,9 +11,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-250` | P1 | **Rest aus `WS-2` (DR2-03/04 umgesetzt):** (1) AVX-512-Kerne und Norm auf AVX-512-Hardware ausführen (`--features simd-avx512`, `--ignored`); (2) NEON und `udot` auf aarch64-Hardware oder QEMU ausführen. | Hardware bzw. `qemu-aarch64` | `D-201`, `D-208`, `D-211` | Statisch geprüft |
-| `B-253` | P4 | **Skalarer Byte- und Slice-Pfad summieren verschieden:** `kernels/scalar.rs:{cosine,euclidean_distance,dot_product}_scalar` rechnen vier Bahnen plus Rest, die `*_f32_bytes_scalar`-Gegenstücke streng sequenziell. Mit `CONTEXTRA_SIMD_SCALAR=1` sind deshalb `contextra-vector` `distance::tests::test_compute_distance_f32_bytes_equivalence` (1,6e-5 bei 768d) und `golden_distance_oracle::test_bytes_kernel_equivalence_golden_table` rot (`B-362`). Lösung: die Byte-Pfade auf dieselben vier Bahnen mit demselben Endbaum bringen. | — | `B-362` (vector), `DR2-05` | Statisch geprüft |
 
 ## Wissen für Änderungen
+
+- **Eine Summationsreihenfolge im Skalarkern (`B-253`):** Slice- und Byte-Pfad der `f32`-Distanzen laufen über `kernels/scalar.rs:fold4` (vier Bahnen, Baum `(0+1)+(2+3)`, Rest der Reihe nach). Eine abweichende Schleife bricht die Bit-Gleichheit; Gegenprobe: `CONTEXTRA_SIMD_SCALAR=1` mit `contextra-vector` `bytes`-Tests.
 
 - Eine der Unsafe-Inseln (`INV-UNSAFE-1`): jeder `unsafe`-Block trägt einen `// SAFETY:`-Kommentar.
 - Kernels prüfen bewusst nicht auf `NaN`/`Inf`, das sichert `tests/no_finite_check_in_kernels.rs`.

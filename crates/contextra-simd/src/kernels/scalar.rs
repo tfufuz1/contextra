@@ -45,6 +45,65 @@ pub struct CosineSimilarityPartsF32U8 {
     pub norm_b_sq: f32,
 }
 
+/// Gemeinsame Summationsreihenfolge aller skalaren `f32`-Kerne: vier Bahnen mit Endbaum
+/// `(0 + 1) + (2 + 3)`, der Rest danach der Reihe nach. Slice- und Byte-Pfad laufen beide
+/// hierüber, weil eine andere Reihenfolge andere letzte Bits liefert.
+#[inline]
+fn fold4<const N: usize>(
+    a: &[f32],
+    mut b: impl Iterator<Item = f32>,
+    term: impl Fn(f32, f32) -> [f32; N],
+) -> [f32; N] {
+    let add = |acc: &mut [f32; N], t: [f32; N]| {
+        for (s, v) in acc.iter_mut().zip(t) {
+            *s += v;
+        }
+    };
+    let mut lanes = [[0.0f32; N]; 4];
+    let chunks = a.chunks_exact(4);
+    let rem = chunks.remainder();
+    for chunk in chunks {
+        for ((lane, &x), y) in lanes.iter_mut().zip(chunk).zip(b.by_ref()) {
+            add(lane, term(x, y));
+        }
+    }
+    let [mut total, second, mut upper, fourth] = lanes;
+    add(&mut total, second);
+    add(&mut upper, fourth);
+    add(&mut total, upper);
+    for (&x, y) in rem.iter().zip(b) {
+        add(&mut total, term(x, y));
+    }
+    total
+}
+
+/// Dekodiert Little-Endian-`f32`; ein unvollständiges Restwort zählt nicht.
+#[inline]
+fn le_f32s(bytes: &[u8]) -> impl Iterator<Item = f32> + '_ {
+    let (words, _) = bytes.as_chunks::<4>();
+    words.iter().map(|&w| f32::from_le_bytes(w))
+}
+
+#[inline]
+fn cosine_from_parts([dot, norm_a, norm_b]: [f32; 3]) -> f32 {
+    if norm_a == 0.0 || norm_b == 0.0 {
+        return 1.0;
+    }
+    let denom = norm_a.sqrt() * norm_b.sqrt();
+    1.0 - (dot / denom).clamp(-1.0, 1.0)
+}
+
+#[inline]
+fn cosine_terms(x: f32, y: f32) -> [f32; 3] {
+    [x * y, x * x, y * y]
+}
+
+#[inline]
+fn squared_diff(x: f32, y: f32) -> [f32; 1] {
+    let d = x - y;
+    [d * d]
+}
+
 // ANCHOR[contextra-simd:SCAL-COSINE-F32]
 /// Scalar reference implementation for cosine distance on `f32` slices.
 ///
@@ -58,51 +117,7 @@ pub struct CosineSimilarityPartsF32U8 {
 /// $O(N)$ time, $O(1)$ space where $N = \min(a.len(), b.len())$.
 #[inline]
 pub fn cosine_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
-    let mut dot = [0.0f32; 4];
-    let mut norm_a = [0.0f32; 4];
-    let mut norm_b = [0.0f32; 4];
-
-    let a_chunks = a.chunks_exact(4);
-    let b_chunks = b.chunks_exact(4);
-    let a_rem = a_chunks.remainder();
-    let b_rem = b_chunks.remainder();
-
-    for (ac, bc) in a_chunks.zip(b_chunks) {
-        if let (&[a0, a1, a2, a3], &[b0, b1, b2, b3]) = (ac, bc) {
-            dot[0] += a0 * b0;
-            dot[1] += a1 * b1;
-            dot[2] += a2 * b2;
-            dot[3] += a3 * b3;
-
-            norm_a[0] += a0 * a0;
-            norm_a[1] += a1 * a1;
-            norm_a[2] += a2 * a2;
-            norm_a[3] += a3 * a3;
-
-            norm_b[0] += b0 * b0;
-            norm_b[1] += b1 * b1;
-            norm_b[2] += b2 * b2;
-            norm_b[3] += b3 * b3;
-        }
-    }
-
-    let mut total_dot = (dot[0] + dot[1]) + (dot[2] + dot[3]);
-    let mut total_norm_a = (norm_a[0] + norm_a[1]) + (norm_a[2] + norm_a[3]);
-    let mut total_norm_b = (norm_b[0] + norm_b[1]) + (norm_b[2] + norm_b[3]);
-
-    for (&x, &y) in a_rem.iter().zip(b_rem.iter()) {
-        total_dot += x * y;
-        total_norm_a += x * x;
-        total_norm_b += y * y;
-    }
-
-    if total_norm_a == 0.0 || total_norm_b == 0.0 {
-        return 1.0;
-    }
-
-    let denom = total_norm_a.sqrt() * total_norm_b.sqrt();
-    let sim = (total_dot / denom).clamp(-1.0, 1.0);
-    1.0 - sim
+    cosine_from_parts(fold4(a, b.iter().copied(), cosine_terms))
 }
 
 // ANCHOR[contextra-simd:SCAL-EUCLIDEAN-F32]
@@ -117,30 +132,7 @@ pub fn cosine_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
 /// $O(N)$ time, $O(1)$ space where $N = \min(a.len(), b.len())$.
 #[inline]
 pub fn euclidean_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
-    let mut acc = [0.0f32; 4];
-    let a_chunks = a.chunks_exact(4);
-    let b_chunks = b.chunks_exact(4);
-    let a_rem = a_chunks.remainder();
-    let b_rem = b_chunks.remainder();
-
-    for (ac, bc) in a_chunks.zip(b_chunks) {
-        if let (&[a0, a1, a2, a3], &[b0, b1, b2, b3]) = (ac, bc) {
-            let d0 = a0 - b0;
-            let d1 = a1 - b1;
-            let d2 = a2 - b2;
-            let d3 = a3 - b3;
-            acc[0] += d0 * d0;
-            acc[1] += d1 * d1;
-            acc[2] += d2 * d2;
-            acc[3] += d3 * d3;
-        }
-    }
-
-    let mut sum = (acc[0] + acc[1]) + (acc[2] + acc[3]);
-    for (&x, &y) in a_rem.iter().zip(b_rem.iter()) {
-        let diff = x - y;
-        sum += diff * diff;
-    }
+    let [sum] = fold4(a, b.iter().copied(), squared_diff);
     sum.sqrt()
 }
 
@@ -156,25 +148,7 @@ pub fn euclidean_distance_scalar(a: &[f32], b: &[f32]) -> f32 {
 /// $O(N)$ time, $O(1)$ space where $N = \min(a.len(), b.len())$.
 #[inline]
 pub fn dot_product_scalar(a: &[f32], b: &[f32]) -> f32 {
-    let mut acc = [0.0f32; 4];
-    let a_chunks = a.chunks_exact(4);
-    let b_chunks = b.chunks_exact(4);
-    let a_rem = a_chunks.remainder();
-    let b_rem = b_chunks.remainder();
-
-    for (ac, bc) in a_chunks.zip(b_chunks) {
-        if let (&[a0, a1, a2, a3], &[b0, b1, b2, b3]) = (ac, bc) {
-            acc[0] += a0 * b0;
-            acc[1] += a1 * b1;
-            acc[2] += a2 * b2;
-            acc[3] += a3 * b3;
-        }
-    }
-
-    let mut dot = (acc[0] + acc[1]) + (acc[2] + acc[3]);
-    for (&x, &y) in a_rem.iter().zip(b_rem.iter()) {
-        dot += x * y;
-    }
+    let [dot] = fold4(a, b.iter().copied(), |x, y| [x * y]);
     -dot
 }
 
@@ -190,28 +164,7 @@ pub fn dot_product_scalar(a: &[f32], b: &[f32]) -> f32 {
 /// $O(N)$ time, $O(1)$ space where $N = a.len()$.
 #[inline]
 pub fn cosine_distance_f32_bytes_scalar(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let mut dot = 0.0f32;
-    let mut norm_a = 0.0f32;
-    let mut norm_b = 0.0f32;
-
-    for (i, &x) in a.iter().enumerate() {
-        if let Some(chunk) = b_bytes.get(i * 4..i * 4 + 4) {
-            if let Ok(bytes) = chunk.try_into() {
-                let b_val = f32::from_le_bytes(bytes);
-                dot += x * b_val;
-                norm_a += x * x;
-                norm_b += b_val * b_val;
-            }
-        }
-    }
-
-    if norm_a == 0.0 || norm_b == 0.0 {
-        return 1.0;
-    }
-
-    let denom = norm_a.sqrt() * norm_b.sqrt();
-    let sim = (dot / denom).clamp(-1.0, 1.0);
-    1.0 - sim
+    cosine_from_parts(fold4(a, le_f32s(b_bytes), cosine_terms))
 }
 
 // ANCHOR[contextra-simd:SCAL-EUCLIDEAN-F32-BYTES]
@@ -226,16 +179,7 @@ pub fn cosine_distance_f32_bytes_scalar(a: &[f32], b_bytes: &[u8]) -> f32 {
 /// $O(N)$ time, $O(1)$ space where $N = a.len()$.
 #[inline]
 pub fn euclidean_distance_f32_bytes_scalar(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let mut sum = 0.0f32;
-    for (i, &x) in a.iter().enumerate() {
-        if let Some(chunk) = b_bytes.get(i * 4..i * 4 + 4) {
-            if let Ok(bytes) = chunk.try_into() {
-                let b_val = f32::from_le_bytes(bytes);
-                let diff = x - b_val;
-                sum += diff * diff;
-            }
-        }
-    }
+    let [sum] = fold4(a, le_f32s(b_bytes), squared_diff);
     sum.sqrt()
 }
 
@@ -251,15 +195,7 @@ pub fn euclidean_distance_f32_bytes_scalar(a: &[f32], b_bytes: &[u8]) -> f32 {
 /// $O(N)$ time, $O(1)$ space where $N = a.len()$.
 #[inline]
 pub fn dot_product_f32_bytes_scalar(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let mut dot = 0.0f32;
-    for (i, &x) in a.iter().enumerate() {
-        if let Some(chunk) = b_bytes.get(i * 4..i * 4 + 4) {
-            if let Ok(bytes) = chunk.try_into() {
-                let b_val = f32::from_le_bytes(bytes);
-                dot += x * b_val;
-            }
-        }
-    }
+    let [dot] = fold4(a, le_f32s(b_bytes), |x, y| [x * y]);
     -dot
 }
 
