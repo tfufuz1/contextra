@@ -41,3 +41,17 @@ async fn schreibfehler_beim_install_key_laesst_das_oeffnen_scheitern() {
         "{error:?}"
     );
 }
+
+/// `B-746`: Der Schlüssel landet im `Vfs` des Stores, nicht daneben im echten Dateisystem.
+#[tokio::test]
+async fn install_key_liegt_im_vfs_des_stores() {
+    use contextra_ports::Vfs;
+
+    let (vfs, dir) = support::fresh_vfs(0x747);
+    let engine = Engine::open(support::crash_cfg(&vfs, dir.path()))
+        .await
+        .unwrap();
+    assert!(vfs.exists(&dir.path().join("install.key")).unwrap());
+    assert!(!dir.path().join("install.key").exists());
+    engine.close().await.unwrap();
+}
