@@ -37,8 +37,7 @@ async fn b55d_pending_delete_notify_und_close_ohne_leak() {
     });
     let engine = Engine::open(cfg).await.unwrap();
     // Signalisiert dem laufenden Hintergrundarbeiter; nach close() darf kein Task hängen bleiben.
-    let notify = engine.storage().erasure_pending_delete_notify();
-    notify.notify_one();
+    engine.storage().pending_delete_signal().wake().unwrap();
     tokio::time::sleep(Duration::from_millis(10)).await;
 
     let health = engine.health();

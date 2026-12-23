@@ -551,7 +551,10 @@ impl CompactionEngine {
         // Perform the merge
         let min_snapshot_seq = self.snapshot_registry.min_active_seqno();
         let excluded = match self.pending_delete {
-            Some(ref pending) => pending.snapshot_entries().await,
+            Some(ref pending) => pending
+                .snapshot_entries()
+                .await
+                .map_err(|e| contextra_types::ContextraError::Storage(e.to_string().into()))?,
             None => std::collections::BTreeSet::new(),
         };
         let output_path = self.generate_sst_path_excluding(data_path, &excluded)?;

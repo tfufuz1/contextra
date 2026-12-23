@@ -276,7 +276,7 @@ async fn stage_rewrites(
     };
     let km = deps.key_manager.as_deref();
     let mut manifest_names = crate::lsm::ops::compaction::derived_artifact_names(artifacts);
-    let pending_names = pending.snapshot_entries().await;
+    let pending_names = pending.snapshot_entries().await?;
     for slot in artifacts.segments.iter_mut() {
         if !erase.may_touch(slot) {
             continue;
@@ -405,7 +405,7 @@ async fn erase_segments_inner(
         pending.remove_after_commit(&obsolete).await?;
         // Die alten Dateien tragen noch die Nutzdaten: Phase erst fertig, wenn sie samt
         // `sync_dir` entfernt sind; sonst `PendingUnlink` (unterscheidbar von echtem I/O-Fehler, E-02).
-        let outstanding_files = pending.count_outstanding(&obsolete).await;
+        let outstanding_files = pending.count_outstanding(&obsolete).await?;
         if outstanding_files > 0 {
             return Err(ErasureError::PendingUnlink { outstanding_files });
         }

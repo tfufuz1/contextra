@@ -20,7 +20,6 @@ pub use core::Manifest;
 pub(crate) use core::StoreOpenKind;
 pub use entry::{FusedFlushArtifacts, ManifestEntry, SegmentRef};
 pub(crate) use state::wire_seq_to_commit;
-#[cfg(any(test, feature = "test-hooks"))]
 pub(crate) use state::ManifestState;
 
 /// Maximum allowed payload size for a single manifest entry (1 MB).

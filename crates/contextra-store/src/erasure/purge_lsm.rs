@@ -278,7 +278,7 @@ pub(crate) async fn erase_compact_tick(
             // Der Ersatzname trägt die Purge-Folge nicht weiter (sonst wächst er je Durchlauf
             // um ~18 Bytes bis `ENAMETOOLONG`, scale-100k Erase). Kollisionen nach einem
             // Neustart (Zähler beginnt bei 0) werden durch Weiterzählen vermieden.
-            let pending_names = pending.snapshot_entries().await;
+            let pending_names = pending.snapshot_entries().await?;
             let final_path = loop {
                 let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
                 let name = erase_replacement_name(&old_name, count);
@@ -521,7 +521,7 @@ async fn erase_wal_cut_inner(
             }
 
             if !key_map.is_empty() {
-                let pending_names = pending.snapshot_entries().await;
+                let pending_names = pending.snapshot_entries().await?;
                 let sst_path = loop {
                     let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
                     let name = format!(

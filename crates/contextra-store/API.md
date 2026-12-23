@@ -35,7 +35,7 @@ Thread-Safety: `Send + Sync + 'static` (`Arc<LsmStorage>`). `Drop` ruft aktuell 
 | `fn last_applied_seq(&self) -> u64` · `fn health(&self) -> StorageHealth` · `fn request_flush(&self)` | `StorageHealth::{Healthy, FlushFailing, JournalPoisoned, DiskFull}`; bei mehreren Ursachen gewinnt `JournalPoisoned` vor `DiskFull` vor `FlushFailing` (`SB-34`) | B |
 | `pub snapshot_registry: Arc<SnapshotRegistry>` | **IST** `pub`-Feld; **SOLL (`DEC-20`):** Accessor `snapshot_registry(&self) -> &Arc<SnapshotRegistry>`, danach Feld `pub(crate)` | A |
 | `pub ssi_validator: Arc<dyn SsiValidator + Send + Sync>` | **IST** `pub`-Feld; **SOLL:** `pub(crate)` (Setter `set_ssi_validator`/`with_ssi_validator` nutzen) | C |
-| `fn erasure_kernel(&self)` · `erasure_pending_delete_notify()` · `erasure_boot_report()` | **SOLL (`D-34` Rev. 6 / `E-34`):** Bleibt für `contextra-engine` erhalten (26/26 Store-Tests grün) | A |
+| `fn erasure_kernel(&self)` · `pending_delete_signal()` · `erasure_boot_report()` | **SOLL (`D-34` Rev. 6 / `E-34`):** Bleibt für `contextra-engine` erhalten (26/26 Store-Tests grün) | A |
 | `async fn force_flush(&self)` · `maybe_compact(&self)` · `rollback_to_tx(&self, TxId)` · `data_path()` · `vfs()` · `faults()` | Diagnose / Wartung / Test | B |
 | `fn next_seq_no_for_test` · `sstables_for_test` · `block_cache_for_test` · `budget_for_test` · `manifest_for_test` · `maybe_compact_for_test` | Test-Hooks (`#[cfg(any(test, feature = "test-hooks"))]`) | B |
 | `point_lookup_metrics` · `cleanup_intent_locks_where` · `clear_intent_locks_*` | **IST** ungated `pub`; **SOLL:** `pub(crate)` (`DEC-03`) | C |

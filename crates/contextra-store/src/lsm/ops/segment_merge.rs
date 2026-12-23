@@ -187,7 +187,12 @@ pub(crate) async fn commit_window(
         let _flush_lock = deps.flush_mutex.lock().await;
         // Erst unter dem Lock lesen: Ein Name, der während des Wartens vorgemerkt
         // wurde, darf nicht neu vergeben werden (B-511).
-        let pending_names = ctx.erasure.pending_ref().snapshot_entries().await;
+        let pending_names = ctx
+            .erasure
+            .pending_ref()
+            .snapshot_entries()
+            .await
+            .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
         let state = deps.manifest.state_snapshot().await;
         let current = &state.latest_artifacts().segments;
         let positions: Option<Vec<usize>> = inputs

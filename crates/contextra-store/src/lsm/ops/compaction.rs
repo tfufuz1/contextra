@@ -117,7 +117,12 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
             return Ok(());
         }
 
-        let pending_names = ctx.erasure.pending_ref().snapshot_entries().await;
+        let pending_names = ctx
+            .erasure
+            .pending_ref()
+            .snapshot_entries()
+            .await
+            .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
         let sst_path = {
             const MAX_NAME_PROBES: usize = 10_000;
             let mut chosen = None;
@@ -223,7 +228,10 @@ pub(crate) async fn write_fused_artifacts(
         ..Default::default()
     };
     let mut manifest_names = derived_artifact_names(&artifacts);
-    let pending_names = pending_delete.snapshot_entries().await;
+    let pending_names = pending_delete
+        .snapshot_entries()
+        .await
+        .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
 
     if !time_index_bytes.is_empty() {
         let name = format!("time_index-{seq_val:020}.bin");

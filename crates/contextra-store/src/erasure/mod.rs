@@ -15,6 +15,7 @@ pub(crate) mod gate;
 pub(crate) mod inventory;
 pub(crate) mod journal;
 pub(crate) mod pending;
+pub mod pending_signal;
 pub(crate) mod purge_lsm;
 pub(crate) mod purge_segments;
 pub(crate) mod quarantine;
@@ -892,46 +893,6 @@ impl StoreErasureKernel {
         Arc::clone(&self.global_collapse)
     }
 
-    /// Liefert ein `Notify`-Handle, das benachrichtigt wird, wenn Pending-Delete-Einträge verbleiben (§8).
-    ///
-    /// # Fehler
-    /// Keine; reiner Handle-Zugriff.
-    /// # Crash
-    /// Keine Seiteneffekte.
-    pub fn pending_delete_notify(&self) -> Arc<tokio::sync::Notify> {
-        self.pending.notify_handle()
-    }
-
-    /// Wartezeit bis zum nächsten `drain_pending`-Versuch nach Fehlschlägen (`B-55c`).
-    pub async fn pending_retry_backoff(&self) -> std::time::Duration {
-        self.pending.retry_backoff().await
-    }
-
-    /// Arbeitet fehlgeschlagene Pending-Deletes mit exponentiellem Backoff ab (`B-55c`).
-    ///
-    /// # Fehler
-    /// Fehler beim Schreiben der Pending-Liste.
-    pub async fn pending_retry_until_drained(
-        &self,
-        stop: &tokio::sync::Notify,
-    ) -> Result<bool, ErasureError> {
-        self.pending.retry_until_drained(stop).await
-    }
-
-    /// Wie [`Self::pending_retry_until_drained`], mit persistentem `stop_flag` (`B-55c`).
-    ///
-    /// # Fehler
-    /// Fehler beim Schreiben der Pending-Liste.
-    pub async fn pending_retry_until_drained_with_flag(
-        &self,
-        stop_flag: &AtomicBool,
-        stop: &tokio::sync::Notify,
-    ) -> Result<bool, ErasureError> {
-        self.pending
-            .retry_until_drained_with_flag(stop_flag, stop)
-            .await
-    }
-
     /// Registriert Version-Collapse-Einträge (A-1) durabel im Journal und RAM (§7.2).
     ///
     /// # Fehler
@@ -1411,9 +1372,9 @@ impl ErasureKernel for StoreErasureKernel {
             // Ausstehende Dateilöschungen können Nutzdaten außerhalb jeder Scanner-Sicht
             // tragen (alte Segmente/SSTables nach dem Manifest-Wechsel): nie `Sealed`, solange
             // die Liste nicht leer ist (WPS-06). Ein Versuch, sie abzuarbeiten, geht voraus.
-            if self.pending.has_outstanding().await {
+            if self.pending.has_outstanding().await? {
                 self.pending.drain_pending().await?;
-                let outstanding_files = self.pending.snapshot_entries().await.len();
+                let outstanding_files = self.pending.snapshot_entries().await?.len();
                 if outstanding_files > 0 {
                     return Err(ErasureError::PendingUnlink { outstanding_files });
                 }
@@ -2428,17 +2389,15 @@ mod unfinished_tests {
         })
         .await
         .unwrap();
-        for _ in 0..50 {
-            let stop = Arc::new(tokio::sync::Notify::new());
-            stop.notify_one();
-            tokio::time::timeout(
-                Duration::from_secs(5),
-                storage.run_pending_delete_worker(Arc::clone(&stop)),
-            )
+        let storage = Arc::new(storage);
+        storage.pending_delete_signal().stop().unwrap();
+        let worker = Arc::clone(&storage);
+        let run = tokio::task::spawn_blocking(move || worker.run_pending_delete_worker());
+        tokio::time::timeout(Duration::from_secs(5), run)
             .await
             .expect("Stoppsignal verloren")
+            .unwrap()
             .unwrap();
-        }
-        storage.close().await.unwrap();
+        Arc::into_inner(storage).unwrap().close().await.unwrap();
     }
 }

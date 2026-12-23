@@ -8,32 +8,61 @@ use crate::io_seam::StoreIo;
 use contextra_types::{ContextraError, ErasureError, ErasureIoStage, PendingListDefect};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
-use tokio::sync::{Mutex, Notify};
 
 const PDL_MAGIC: &[u8; 8] = b"CTXPDL01";
+use crate::erasure::pending_signal::PendingSignal;
 use crate::file_lease::{FileLeaseRegistry, LeaseCheck};
+use crate::lsm::ranked_mutex::{LockScope, RankedMutex, RANK_PENDING_DEL, RANK_PENDING_IO};
 
 const PDL_FILE_NAME: &str = "pending-delete.list";
 
 /// Verwaltet die durabel persistierte Liste ausstehender Dateilöschungen.
+///
+/// Klone teilen sich den Zustand. Datei-I/O läuft nur auf Blocking-Threads und nie unter
+/// `state`; `io_lock` ordnet die Schreiber der Liste.
+#[derive(Clone)]
 pub(crate) struct PendingDelete {
     io: StoreIo,
     data_dir: PathBuf,
     list_path: PathBuf,
-    state: Mutex<PendingState>,
-    notify: Arc<Notify>,
+    state: Arc<RankedMutex<PendingState, RANK_PENDING_DEL>>,
+    io_lock: Arc<RankedMutex<(), RANK_PENDING_IO>>,
+    signal: Arc<PendingSignal>,
     retry_limit: u32,
     /// Sicherungs-Leases (`W-90`): geleaste Pfade bleiben ausstehend.
     leases: Arc<FileLeaseRegistry>,
     /// P1 Stufe 2: Manifest-Referenz, um noch referenzierte Dateien vor `remove_file` zu schützen.
-    manifest: OnceLock<Arc<crate::manifest::Manifest>>,
+    manifest: Arc<OnceLock<Arc<crate::manifest::Manifest>>>,
     /// Seit dem Öffnen entfernte Dateien, die weitere Namen (Hardlinks) hatten. Nur im
     /// Speicher: Nach einem Absturz ist die Zahl nicht mehr feststellbar.
-    hardlinked: AtomicU32,
+    hardlinked: Arc<AtomicU32>,
     /// Seit dem Öffnen gescheiterte `sync_dir` nach Entfernungen (`OpenReport`).
-    sync_failures: AtomicU32,
+    sync_failures: Arc<AtomicU32>,
+}
+
+fn lock_error(e: ContextraError) -> ErasureError {
+    ErasureError::Io(e.to_string())
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ErasureError> + Send + 'static,
+) -> Result<T, ErasureError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| ErasureError::Io(format!("pending-delete task: {e}")))?
+}
+
+fn referenced_names(state: &crate::manifest::ManifestState) -> BTreeSet<String> {
+    let mut refs = crate::lsm::ops::compaction::derived_artifact_names(state.latest_artifacts());
+    for name in state.live().keys() {
+        let path = name.to_path_buf();
+        if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
+            refs.insert(file_name.to_owned());
+        }
+    }
+    refs
 }
 
 struct PendingState {
@@ -98,16 +127,17 @@ impl PendingDelete {
             io,
             data_dir,
             list_path,
-            state: Mutex::new(PendingState {
+            state: Arc::new(RankedMutex::new(PendingState {
                 entries,
                 retries: 0,
-            }),
-            notify: Arc::new(Notify::new()),
+            })),
+            io_lock: Arc::new(RankedMutex::new(())),
+            signal: Arc::new(PendingSignal::new()),
             retry_limit,
             leases: Arc::new(FileLeaseRegistry::new()),
-            manifest: OnceLock::new(),
-            hardlinked: AtomicU32::new(0),
-            sync_failures: AtomicU32::new(0),
+            manifest: Arc::new(OnceLock::new()),
+            hardlinked: Arc::new(AtomicU32::new(0)),
+            sync_failures: Arc::new(AtomicU32::new(0)),
         })
     }
 
@@ -128,13 +158,18 @@ impl PendingDelete {
         &self.leases
     }
 
-    pub fn notify_handle(&self) -> Arc<Notify> {
-        Arc::clone(&self.notify)
+    /// Weck- und Stoppsignal des Aufräum-Arbeiters.
+    pub(crate) fn signal(&self) -> &Arc<PendingSignal> {
+        &self.signal
     }
 
-    /// Schnappschuss der aktuell ausstehenden relativen Pfade (ohne Lock über I/O zu halten).
-    pub(crate) async fn snapshot_entries(&self) -> BTreeSet<String> {
-        self.state.lock().await.entries.clone()
+    fn with_state<R>(&self, f: impl FnOnce(&mut PendingState) -> R) -> Result<R, ErasureError> {
+        LockScope::with_root(|root| f(&mut self.state.lock(root))).map_err(lock_error)
+    }
+
+    /// Schnappschuss der aktuell ausstehenden relativen Pfade.
+    pub(crate) async fn snapshot_entries(&self) -> Result<BTreeSet<String>, ErasureError> {
+        self.with_state(|st| st.entries.clone())
     }
 
     fn to_absolute(&self, relative: &str) -> PathBuf {
@@ -238,83 +273,45 @@ impl PendingDelete {
             }
             relative_paths.push(relative.to_string_lossy().into_owned());
         }
-        {
-            let mut st = self.state.lock().await;
-            for relative in relative_paths {
-                st.entries.insert(relative);
-            }
-            let encoded = Self::encode(&st.entries)?;
-            self.io
-                .write_atomic(&self.list_path, encoded)
-                .await
-                .map_err(|e| ErasureError::from((ErasureIoStage::Rewrite, &e)))?;
-        }
+        let this = self.clone();
+        blocking(move || this.persist_new(relative_paths)).await?;
 
         self.drain_pending().await
     }
 
-    /// Wartezeit bis zum nächsten Versuch nach Fehlschlägen (exponentiell, gedeckelt).
-    pub async fn retry_backoff(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(backoff_ms(self.state.lock().await.retries))
+    fn persist_new(&self, relative_paths: Vec<String>) -> Result<(), ErasureError> {
+        LockScope::with_root(|root| {
+            let mut io = self.io_lock.lock(root);
+            let encoded = {
+                let mut st = self.state.lock(io.scope_mut());
+                st.entries.extend(relative_paths);
+                Self::encode(&st.entries)?
+            };
+            self.write_list(&encoded)
+        })
+        .map_err(lock_error)?
     }
 
-    /// Wiederholt `drain_pending`, solange Fehlversuche (`retries > 0`) Einträge übrig lassen
-    /// (`B-55c`, Punkt 4). Zwischen den Versuchen wartet es `retry_backoff()` über die
-    /// Tokio-Uhr ab; `stop` bricht die Wartezeit ab. Endet mit `Ok(true)`, wenn die Liste leer
-    /// ist, mit `Ok(false)` bei Abbruch oder wenn das Versuchslimit erreicht ist.
+    fn write_list(&self, encoded: &[u8]) -> Result<(), ErasureError> {
+        self.io
+            .write_atomic_blocking(&self.list_path, encoded)
+            .map_err(|e| ErasureError::from((ErasureIoStage::Rewrite, &e)))
+    }
+
+    /// Wiederholt den Abbau, solange Fehlversuche (`retries > 0`) oder Leases Einträge übrig
+    /// lassen (`B-55c`, Punkt 4), mit exponentiellem Abstand. `Ok(true)`, wenn die Liste leer
+    /// ist, `Ok(false)` bei Stopp oder am Versuchslimit. Blockiert: nur auf eigenem Thread.
     ///
     /// # Fehler
     /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
-    // TODO(DR1-10, B-55c, F-04): `tokio::sync::{Mutex, Notify}` durch pegelbasiertes
-    // `Arc<(RankedMutex<PendingState, RANK_PENDING_DEL>, Condvar)>` mit `stop: bool`
-    // ersetzen, sobald `RankedMutex` (DR1-15) vorliegt; nach Drain-Timeout
-    // `EraseOutcome::PendingUnlink` liefern.
-    pub async fn retry_until_drained(&self, stop: &Notify) -> Result<bool, ErasureError> {
-        let stop_flag = AtomicBool::new(false);
-        self.retry_until_drained_with_flag(&stop_flag, stop).await
-    }
-
-    /// Wie [`Self::retry_until_drained`], merkt sich aber ein empfangenes Stoppsignal dauerhaft
-    /// in `stop_flag`, sodass ein äußeres `select!` kein Permit verlieren kann (`B-55c`).
-    ///
-    /// # Fehler
-    /// Fehler der Liste selbst (Schreiben der Liste) werden durchgereicht.
-    pub async fn retry_until_drained_with_flag(
-        &self,
-        stop_flag: &AtomicBool,
-        stop: &Notify,
-    ) -> Result<bool, ErasureError> {
-        // Vor jeder Arbeit anmelden: Auch ein `notify_waiters` während eines laufenden
-        // `drain_pending` geht so nicht verloren (`B-55c`).
-        let mut stopped = std::pin::pin!(stop.notified());
-        if stopped.as_mut().enable() {
-            stop_flag.store(true, Ordering::Release);
-            return Ok(false);
-        }
-        let result = self.drain_until(stop_flag, stopped.as_mut()).await;
-        // Ein hier eingetroffenes Signal verbraucht `stopped`: dauerhaft vermerken.
-        tokio::select! {
-            biased;
-            () = stopped => stop_flag.store(true, Ordering::Release),
-            () = std::future::ready(()) => {}
-        }
-        result
-    }
-
-    async fn drain_until(
-        &self,
-        stop_flag: &AtomicBool,
-        mut stopped: std::pin::Pin<&mut tokio::sync::futures::Notified<'_>>,
-    ) -> Result<bool, ErasureError> {
+    fn retry_until_drained(&self) -> Result<bool, ErasureError> {
         let mut lease_waits = 0u32;
         loop {
-            if stop_flag.load(Ordering::Acquire) {
+            if self.signal.is_stopped().map_err(lock_error)? {
                 return Ok(false);
             }
-            let (outstanding, retries) = {
-                let st = self.state.lock().await;
-                (!st.entries.is_empty(), st.retries)
-            };
+            let (outstanding, retries) =
+                self.with_state(|st| (!st.entries.is_empty(), st.retries))?;
             if !outstanding {
                 return Ok(true);
             }
@@ -322,48 +319,38 @@ impl PendingDelete {
                 return Ok(false);
             }
             if retries > 0 {
-                let wait = self.retry_backoff().await;
-                tokio::select! {
-                    () = tokio::time::sleep(wait) => {}
-                    () = stopped.as_mut() => {
-                        stop_flag.store(true, Ordering::Release);
-                        return Ok(false);
-                    }
-                }
-                if stop_flag.load(Ordering::Acquire) {
+                let wait = std::time::Duration::from_millis(backoff_ms(retries));
+                if !self.signal.sleep(wait).map_err(lock_error)? {
                     return Ok(false);
                 }
             }
-            self.drain_pending().await?;
-            if stop_flag.load(Ordering::Acquire) {
-                return Ok(false);
-            }
-            let (outstanding, retries) = {
-                let st = self.state.lock().await;
-                (!st.entries.is_empty(), st.retries)
-            };
-            if !outstanding {
-                return Ok(true);
-            }
-            if retries == 0 {
+            self.drain_blocking()?;
+            let (outstanding, retries) =
+                self.with_state(|st| (!st.entries.is_empty(), st.retries))?;
+            if outstanding && retries == 0 {
                 // Nur noch Leases: Das Register meldet keine Freigabe, also mit wachsendem
-                // Abstand nachsehen. Früher endete der Lauf hier und das eigene `notify_one`
-                // weckte ihn sofort wieder (Dauerschleife, solange eine Sicherung lief).
+                // Abstand nachsehen statt sich über das eigene Wecksignal im Kreis zu drehen.
                 lease_waits = lease_waits.saturating_add(1);
                 let wait = std::time::Duration::from_millis(
                     backoff_ms(lease_waits).min(LEASE_POLL_MAX_MS),
                 );
-                tokio::select! {
-                    () = tokio::time::sleep(wait) => {}
-                    () = stopped.as_mut() => {
-                        stop_flag.store(true, Ordering::Release);
-                        return Ok(false);
-                    }
+                if !self.signal.sleep(wait).map_err(lock_error)? {
+                    return Ok(false);
                 }
-                continue;
             }
-            if retries >= self.retry_limit {
-                return Ok(false);
+        }
+    }
+
+    /// Arbeiter: baut ab und wartet auf das nächste Wecken, bis [`PendingSignal::stop`] kommt.
+    /// Blockiert: nur auf eigenem Thread.
+    ///
+    /// # Fehler
+    /// Fehler beim Schreiben der Liste beenden den Arbeiter.
+    pub(crate) fn run_worker(&self) -> Result<(), ErasureError> {
+        loop {
+            self.retry_until_drained()?;
+            if !self.signal.wait_for_work().map_err(lock_error)? {
+                return Ok(());
             }
         }
     }
@@ -379,56 +366,85 @@ impl PendingDelete {
     }
 
     /// Ob noch Einträge auf ihre Löschung warten (`seal` verweigert dann, WPS-06).
-    pub async fn has_outstanding(&self) -> bool {
-        !self.state.lock().await.entries.is_empty()
+    pub async fn has_outstanding(&self) -> Result<bool, ErasureError> {
+        self.with_state(|st| !st.entries.is_empty())
     }
 
     /// Anzahl der Pfade, die noch in der Liste stehen, also physisch oder per `sync_dir` nicht
     /// bestätigt entfernt sind (`E-02`).
-    pub async fn count_outstanding(&self, paths: &[PathBuf]) -> usize {
-        let st = self.state.lock().await;
-        paths
-            .iter()
-            .filter(|p| {
-                p.strip_prefix(&self.data_dir)
-                    .is_ok_and(|r| st.entries.contains(r.to_string_lossy().as_ref()))
-            })
-            .count()
+    pub async fn count_outstanding(&self, paths: &[PathBuf]) -> Result<usize, ErasureError> {
+        self.with_state(|st| {
+            paths
+                .iter()
+                .filter(|p| {
+                    p.strip_prefix(&self.data_dir)
+                        .is_ok_and(|r| st.entries.contains(r.to_string_lossy().as_ref()))
+                })
+                .count()
+        })
     }
 
     /// Ob einer der Pfade noch in der Liste steht, also physisch oder per `sync_dir` nicht
     /// bestätigt entfernt ist.
     #[cfg(test)]
-    pub async fn any_outstanding(&self, paths: &[PathBuf]) -> bool {
-        self.count_outstanding(paths).await > 0
+    pub async fn any_outstanding(&self, paths: &[PathBuf]) -> Result<bool, ErasureError> {
+        Ok(self.count_outstanding(paths).await? > 0)
     }
 
     /// Versucht, alle aktuell in der Liste stehenden Dateien physisch zu entfernen.
     pub async fn drain_pending(&self) -> Result<u32, ErasureError> {
-        // P1 Stufe 2: Snapshot vor dem `PendingDelete::state`-Lock holen, um den Manifest-Lock
-        // nie unter `PendingDelete::state` zu nehmen (`R-5`).
-        let referenced: Option<BTreeSet<String>> = match self.manifest.get() {
-            Some(manifest) => {
-                let snap = manifest.state_snapshot().await;
-                let mut refs =
-                    crate::lsm::ops::compaction::derived_artifact_names(snap.latest_artifacts());
-                for name in snap.live().keys() {
-                    let path = name.to_path_buf();
-                    if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-                        refs.insert(file_name.to_owned());
-                    }
-                }
-                Some(refs)
-            }
+        // Erst die Kandidaten, dann das Manifest: So ist jeder Kandidat älter als der Stand,
+        // gegen den er geprüft wird, und kein später Eintrag gilt fälschlich als referenziert.
+        let candidates = self.snapshot_entries().await?;
+        if candidates.is_empty() {
+            return Ok(0);
+        }
+        let referenced = match self.manifest.get() {
+            Some(manifest) => Some(referenced_names(&manifest.state_snapshot().await)),
             None => None,
         };
+        let this = self.clone();
+        blocking(move || this.drain_candidates(&candidates, referenced.as_ref())).await
+    }
 
-        let mut st = self.state.lock().await;
-        if st.entries.is_empty() {
+    fn drain_blocking(&self) -> Result<u32, ErasureError> {
+        let candidates = self.with_state(|st| st.entries.clone())?;
+        if candidates.is_empty() {
+            return Ok(0);
+        }
+        let referenced = self
+            .manifest
+            .get()
+            .map(|manifest| referenced_names(&manifest.state_snapshot_blocking()));
+        self.drain_candidates(&candidates, referenced.as_ref())
+    }
+
+    fn drain_candidates(
+        &self,
+        candidates: &BTreeSet<String>,
+        referenced: Option<&BTreeSet<String>>,
+    ) -> Result<u32, ErasureError> {
+        LockScope::with_root(|root| {
+            let mut io = self.io_lock.lock(root);
+            self.drain_locked(candidates, referenced, io.scope_mut())
+        })
+        .map_err(lock_error)?
+    }
+
+    fn drain_locked(
+        &self,
+        candidates: &BTreeSet<String>,
+        referenced: Option<&BTreeSet<String>>,
+        scope: &mut LockScope<RANK_PENDING_IO>,
+    ) -> Result<u32, ErasureError> {
+        // Ein anderer Abbau kann Kandidaten inzwischen erledigt haben.
+        let st = self.state.lock(scope);
+        let snapshot: Vec<String> = candidates.intersection(&st.entries).cloned().collect();
+        drop(st);
+        if snapshot.is_empty() {
             return Ok(0);
         }
 
-        let snapshot: Vec<String> = st.entries.iter().cloned().collect();
         let mut removed_rel = Vec::new();
         let mut skipped_referenced = Vec::new();
         let mut parents_to_sync = BTreeSet::new();
@@ -460,14 +476,14 @@ impl PendingDelete {
             }
             // `D-222` Nr. 6: Namenszahl vor dem Entfernen lesen. `None` heißt nicht
             // feststellbar; ein Lesefehler (auch „fehlt“) entscheidet erst `remove_file`.
-            let links = match self.io.link_count(&full).await {
+            let links = match self.io.vfs().link_count(&full) {
                 Ok(links) => links,
                 Err(e) => {
                     tracing::debug!(path = ?full, error = %e, "Namenszahl nicht lesbar");
                     None
                 }
             };
-            match self.io.remove_file(&full).await {
+            match self.io.remove_file_blocking(&full) {
                 Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {
                     if links.is_some_and(|n| n > 1) {
                         self.hardlinked.fetch_add(1, Ordering::AcqRel);
@@ -491,7 +507,7 @@ impl PendingDelete {
         // während die Liste sie schon als gelöscht führt.
         let mut failed_parents = BTreeSet::new();
         for parent in parents_to_sync {
-            if let Err(e) = self.io.sync_dir(&parent).await {
+            if let Err(e) = self.io.sync_dir_blocking(&parent) {
                 tracing::warn!(dir = ?parent, error = %e, "pending-delete sync_dir failed");
                 had_error = true;
                 failed_parents.insert(parent);
@@ -504,37 +520,37 @@ impl PendingDelete {
         });
 
         let removed_count = u32::try_from(removed_rel.len()).unwrap_or(u32::MAX);
-        for rel in &removed_rel {
-            st.entries.remove(rel);
-        }
-        for rel in &skipped_referenced {
-            st.entries.remove(rel);
-        }
-        if !had_error {
-            if st.entries.is_empty() {
-                st.retries = 0;
-            } else if had_lease_pending {
-                self.notify.notify_one();
+        let mut wake = false;
+        let encoded = {
+            let mut st = self.state.lock(scope);
+            for rel in removed_rel.iter().chain(&skipped_referenced) {
+                st.entries.remove(rel);
             }
-        } else {
-            st.retries = st.retries.saturating_add(1);
-            if st.retries >= self.retry_limit {
-                tracing::error!(
-                    retries = st.retries,
-                    remaining = st.entries.len(),
-                    "erasure_pending_delete_remaining exceeded retry limit"
-                );
+            if !had_error {
+                if st.entries.is_empty() {
+                    st.retries = 0;
+                } else if had_lease_pending {
+                    wake = true;
+                }
             } else {
-                // B-55c: Schlafenden Worker wecken; `retry_until_drained` wartet `retry_backoff()` ab.
-                self.notify.notify_one();
+                st.retries = st.retries.saturating_add(1);
+                if st.retries >= self.retry_limit {
+                    tracing::error!(
+                        retries = st.retries,
+                        remaining = st.entries.len(),
+                        "erasure_pending_delete_remaining exceeded retry limit"
+                    );
+                } else {
+                    // B-55c: Schlafenden Arbeiter wecken; er wartet den Backoff selbst ab.
+                    wake = true;
+                }
             }
+            Self::encode(&st.entries)?
+        };
+        if wake {
+            self.signal.wake_with(scope);
         }
-
-        let encoded = Self::encode(&st.entries)?;
-        self.io
-            .write_atomic(&self.list_path, encoded)
-            .await
-            .map_err(|e| ErasureError::from((ErasureIoStage::Rewrite, &e)))?;
+        self.write_list(&encoded)?;
 
         Ok(removed_count)
     }
@@ -554,35 +570,89 @@ mod tests {
         assert_eq!(backoff_ms(u32::MAX), 60_000);
     }
 
-    /// `B-55c`: Mehrere Fehlversuche in Folge laufen mit wachsendem Abstand und enden am Limit.
-    #[tokio::test(start_paused = true)]
-    async fn retry_until_drained_wartet_backoff_ab_und_stoppt_am_limit() {
+    fn crash_vfs(seed: u64) -> contextra_testkit::crash_vfs::CrashVfs {
         use contextra_ports::Vfs;
-        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs};
 
-        let vfs = CrashVfs::new(CrashSeed(55));
+        let vfs = CrashVfs::new(CrashSeed(seed));
         for d in ["/d", "/d/data", "/e"] {
             vfs.create_dir_all(Path::new(d)).unwrap();
         }
         vfs.sync_dir(Path::new("/")).unwrap();
         vfs.write_atomic(Path::new("/d/data/a.sst"), b"x").unwrap();
+        vfs
+    }
+
+    async fn open_on(
+        vfs: &contextra_testkit::crash_vfs::CrashVfs,
+        retry_limit: u32,
+    ) -> PendingDelete {
         let io = StoreIo::new(Arc::new(vfs.clone()));
-        let pdl = PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 4)
+        PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), retry_limit)
             .await
-            .unwrap();
-        // Jedes `sync_dir` unter dem Datenverzeichnis scheitert dauerhaft.
-        vfs.fail_sync(Path::new("/d/data"), 0, ErrKind::Io);
+            .unwrap()
+    }
+
+    /// Jedes `sync_dir` unter dem Datenverzeichnis scheitert, ein Eintrag bleibt offen.
+    async fn fail_removal(vfs: &contextra_testkit::crash_vfs::CrashVfs, pdl: &PendingDelete) {
+        vfs.fail_sync(
+            Path::new("/d/data"),
+            0,
+            contextra_testkit::crash_vfs::ErrKind::Io,
+        );
         let _ = pdl
             .remove_after_commit(&[PathBuf::from("/d/data/a.sst")])
             .await;
-        assert!(pdl.has_outstanding().await, "Eintrag muss offen bleiben");
+        assert!(
+            pdl.has_outstanding().await.unwrap(),
+            "Eintrag muss offen bleiben"
+        );
+    }
+
+    fn spawn_worker(pdl: &PendingDelete) -> std::thread::JoinHandle<Result<(), ErasureError>> {
+        let worker = pdl.clone();
+        std::thread::spawn(move || worker.run_worker())
+    }
+
+    async fn join_worker(worker: std::thread::JoinHandle<Result<(), ErasureError>>) {
+        let join = tokio::task::spawn_blocking(move || worker.join());
+        tokio::time::timeout(std::time::Duration::from_secs(5), join)
+            .await
+            .expect("Arbeiter endet nicht: Stoppsignal verloren")
+            .unwrap()
+            .expect("Arbeiter abgestürzt")
+            .unwrap();
+    }
+
+    /// `B-556`: Ein Stopp vor dem ersten Warten beendet den Arbeiter ohne Tokio-Runtime.
+    #[test]
+    fn stopp_vor_dem_ersten_warten_ohne_runtime() {
+        let vfs = crash_vfs(556);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let pdl = rt.block_on(open_on(&vfs, 4));
+        drop(rt);
+        pdl.signal().stop().unwrap();
+        pdl.run_worker().unwrap();
+    }
+
+    /// `B-55c`: Mehrere Fehlversuche in Folge laufen mit wachsendem Abstand und enden am Limit.
+    #[tokio::test]
+    async fn retry_until_drained_wartet_backoff_ab_und_stoppt_am_limit() {
+        let vfs = crash_vfs(55);
+        let pdl = open_on(&vfs, 4).await;
         let start = tokio::time::Instant::now();
-        let stop = Notify::new();
-        let drained = pdl.retry_until_drained(&stop).await.unwrap();
+        fail_removal(&vfs, &pdl).await;
+        let worker = pdl.clone();
+        let drained = blocking(move || worker.retry_until_drained())
+            .await
+            .unwrap();
         assert!(!drained, "Limit erreicht, Liste nicht leer");
-        assert!(pdl.has_outstanding().await);
-        assert_eq!(pdl.state.lock().await.retries, 4);
-        // Nach dem ersten Fehlversuch (in `remove_after_commit`) folgen 200 ms und 400 ms.
+        assert!(pdl.has_outstanding().await.unwrap());
+        assert_eq!(pdl.with_state(|st| st.retries).unwrap(), 4);
+        // Nach dem ersten Fehlversuch folgen 100, 200 und 400 ms.
         assert!(
             start.elapsed() >= std::time::Duration::from_millis(600),
             "Backoff wurde nicht abgewartet: {:?}",
@@ -590,58 +660,19 @@ mod tests {
         );
     }
 
-    /// `B-55c`: Ein bereits auf `pending_delete_notify()` parkender Worker muss nach einem
-    /// fehlgeschlagenen `remove_after_commit` geweckt werden und den Eintrag abarbeiten.
-    #[tokio::test(start_paused = true)]
+    /// `B-55c`: Ein wartender Arbeiter wird nach einem gescheiterten Abbau geweckt.
+    #[tokio::test]
     async fn b55c_worker_wakes_after_failed_remove_after_commit() {
-        use contextra_ports::Vfs;
-        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
-
-        let vfs = CrashVfs::new(CrashSeed(5503));
-        for d in ["/d", "/d/data", "/e"] {
-            vfs.create_dir_all(Path::new(d)).unwrap();
-        }
-        vfs.sync_dir(Path::new("/")).unwrap();
-        vfs.write_atomic(Path::new("/d/data/a.sst"), b"x").unwrap();
-        let io = StoreIo::new(Arc::new(vfs.clone()));
-        let pdl = Arc::new(
-            PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 4)
-                .await
-                .unwrap(),
-        );
-        let wake = pdl.notify_handle();
-        let stop = Arc::new(Notify::new());
-        let pdl_worker = Arc::clone(&pdl);
-        let stop_worker = Arc::clone(&stop);
-        let worker = tokio::spawn(async move {
-            loop {
-                pdl_worker.retry_until_drained(&stop_worker).await.unwrap();
-                tokio::select! {
-                    () = wake.notified() => {}
-                    () = stop_worker.notified() => return,
-                }
-            }
-        });
-        // Worker sicher in `wake.notified()` parken lassen.
-        tokio::task::yield_now().await;
-
-        // Einmaliges `sync_dir`-Versagen erzwingen; danach erholt sich das VFS.
-        vfs.fail_sync(Path::new("/d/data"), 0, ErrKind::Io);
-        let _ = pdl
-            .remove_after_commit(&[PathBuf::from("/d/data/a.sst")])
-            .await;
-        assert!(pdl.has_outstanding().await, "Eintrag muss offen bleiben");
-
-        // Genug Zeit für den Backoff geben (100 ms + 200 ms): der geparkte Worker muss aufwachen
-        // und mindestens einen weiteren Versuch unternehmen (`retries >= 2`).
+        let vfs = crash_vfs(5503);
+        let pdl = open_on(&vfs, 4).await;
+        let worker = spawn_worker(&pdl);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        fail_removal(&vfs, &pdl).await;
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        let retries_after = pdl.state.lock().await.retries;
-        worker.abort();
-        let _ = worker.await;
-        assert!(
-            retries_after >= 2,
-            "Worker wurde nach fehlgeschlagenem remove_after_commit nicht geweckt (Lost-Wakeup, retries={retries_after})"
-        );
+        let retries = pdl.with_state(|st| st.retries).unwrap();
+        pdl.signal().stop().unwrap();
+        join_worker(worker).await;
+        assert!(retries >= 2, "Arbeiter nicht geweckt (retries={retries})");
     }
 
     #[test]
@@ -669,7 +700,7 @@ mod tests {
         let removed = pdl.remove_after_commit(&[f1.clone(), f2]).await.unwrap();
         assert_eq!(removed, 2);
         assert!(!f1.exists());
-        assert!(pdl.state.lock().await.entries.is_empty());
+        assert!(!pdl.has_outstanding().await.unwrap());
     }
 
     #[test]
@@ -696,69 +727,23 @@ mod tests {
         ));
     }
 
-    /// `B-55c`: Ein `stop`-Signal während des Backoff-Schlafs setzt `stop_flag`,
-    /// sodass weder `retry_until_drained_with_flag` noch eine äußere Worker-Schleife
-    /// das Permit verliert (20 deterministische Runden).
-    #[tokio::test(start_paused = true)]
+    /// `B-55c`: Ein Stopp während des Backoffs beendet den Arbeiter sofort.
+    #[tokio::test]
     async fn b55c_stop_during_backoff_never_loses_wakeup() {
-        use contextra_ports::Vfs;
-        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs, ErrKind};
-
         for round in 0..20u64 {
-            let vfs = CrashVfs::new(CrashSeed(55_000 + round));
-            for d in ["/d", "/d/data", "/e"] {
-                vfs.create_dir_all(Path::new(d)).unwrap();
-            }
-            vfs.sync_dir(Path::new("/")).unwrap();
-            vfs.write_atomic(Path::new("/d/data/a.sst"), b"x").unwrap();
-            let io = StoreIo::new(Arc::new(vfs.clone()));
-            let pdl = Arc::new(
-                PendingDelete::open(io, Path::new("/e"), PathBuf::from("/d/data"), 8)
-                    .await
-                    .unwrap(),
-            );
-            vfs.fail_sync(Path::new("/d/data"), 0, ErrKind::Io);
-            let _ = pdl
-                .remove_after_commit(&[PathBuf::from("/d/data/a.sst")])
-                .await;
-            assert!(pdl.has_outstanding().await);
-
-            let wake = pdl.notify_handle();
-            let stop = Arc::new(Notify::new());
-            let stop_flag = Arc::new(AtomicBool::new(false));
-            let pdl_w = Arc::clone(&pdl);
-            let stop_w = Arc::clone(&stop);
-            let flag_w = Arc::clone(&stop_flag);
-            let worker = tokio::spawn(async move {
-                loop {
-                    pdl_w
-                        .retry_until_drained_with_flag(&flag_w, &stop_w)
-                        .await
-                        .unwrap();
-                    if flag_w.load(Ordering::Acquire) {
-                        return;
-                    }
-                    tokio::select! {
-                        () = wake.notified() => {}
-                        () = stop_w.notified() => return,
-                    }
-                }
-            });
-
-            // Worker in den Backoff-Sleep laufen lassen.
+            let vfs = crash_vfs(55_000 + round);
+            let pdl = open_on(&vfs, 8).await;
+            fail_removal(&vfs, &pdl).await;
+            let worker = spawn_worker(&pdl);
             tokio::task::yield_now().await;
-            stop.notify_one();
-            tokio::time::timeout(std::time::Duration::from_secs(1), worker)
-                .await
-                .expect("Worker darf nach stop während Backoff nicht hängen")
-                .unwrap();
-            assert!(stop_flag.load(Ordering::Acquire));
+            pdl.signal().stop().unwrap();
+            join_worker(worker).await;
         }
     }
 
     /// Eine Lease ist kein Endzustand: Der Lauf wartet ihre Freigabe ab und löscht dann, ohne
     /// sich in einer Dauerschleife selbst zu wecken.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn lease_wird_abgewartet_statt_selbst_geweckt() {
         use contextra_ports::Vfs;
         use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs};
@@ -776,42 +761,16 @@ mod tests {
             .unwrap();
         let lease = pdl.leases().acquire(vec![file.clone()]);
         assert_eq!(pdl.remove_after_commit(&[file]).await.unwrap(), 0);
-        let stop = Notify::new();
         let release = async {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             drop(lease);
         };
-        let (drained, ()) = tokio::join!(pdl.retry_until_drained(&stop), release);
+        let worker = pdl.clone();
+        let (drained, ()) = tokio::join!(blocking(move || worker.retry_until_drained()), release);
         assert!(
             drained.unwrap(),
             "nach der Freigabe muss die Liste leer sein"
         );
-        assert!(!pdl.has_outstanding().await);
-    }
-
-    /// `B-55c`: Ein `notify_waiters` während eines laufenden `drain_pending` geht nicht verloren.
-    #[cfg_attr(miri, ignore = "requires OS fsync")]
-    #[tokio::test]
-    async fn b55c_stop_waehrend_drain_geht_nicht_verloren() {
-        let dir = tempfile::tempdir().unwrap();
-        let io = crate::io_seam::StoreEnv::system().io;
-        let pdl = PendingDelete::open(io, &dir.path().join("e"), dir.path().to_path_buf(), 4)
-            .await
-            .unwrap();
-        pdl.state.lock().await.entries.insert("a.sst".into());
-        let stop = Notify::new();
-        let flag = AtomicBool::new(false);
-        let mut run = std::pin::pin!(pdl.retry_until_drained_with_flag(&flag, &stop));
-        std::future::poll_fn(|cx| {
-            assert!(
-                std::future::Future::poll(run.as_mut(), cx).is_pending(),
-                "Vorbedingung: drain wartet auf I/O"
-            );
-            std::task::Poll::Ready(())
-        })
-        .await;
-        stop.notify_waiters();
-        run.await.unwrap();
-        assert!(flag.load(Ordering::Acquire), "Stoppsignal verloren");
+        assert!(!pdl.has_outstanding().await.unwrap());
     }
 }

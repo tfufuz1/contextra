@@ -104,7 +104,14 @@ pub mod vis_table;
 pub mod lsm {
     #[path = "lock_order.rs"]
     pub mod lock_order;
+    #[path = "ranked_mutex.rs"]
+    pub mod ranked_mutex;
 }
+
+/// Loom-Modell des Stoppsignals: bindet nur `erasure/pending_signal.rs` ein.
+#[cfg(contextra_loom)]
+#[path = "erasure/pending_signal.rs"]
+pub mod pending_signal;
 
 /// Loom-Modell des Erasure-Gates: bindet nur `erasure/gate.rs` ein (ohne Kernel, der tokio braucht).
 #[cfg(contextra_loom)]

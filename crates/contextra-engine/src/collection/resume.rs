@@ -262,7 +262,11 @@ impl CollectionHandle {
             open_jobs: open.len(),
             pending_documents: self.pending_documents().await?,
             oldest_age_ms,
-            outstanding_files: self.storage.erasure_outstanding_files().await,
+            outstanding_files: self
+                .storage
+                .erasure_outstanding_files()
+                .await
+                .map_err(|e| ContextraError::Storage(e.to_string().into()))?,
             stuck_documents: self.erasure.stuck.lock().len(),
         })
     }
@@ -422,7 +426,9 @@ impl CollectionHandle {
                     self.erasure.failures.fetch_add(1, Ordering::Relaxed);
                     tracing::warn!(error = %e, "Wiederaufnahme von Löschaufträgen noch offen");
                     // Der Aufräum-Worker schläft nach seinem Versuchslimit bis zum nächsten Ereignis.
-                    self.storage.erasure_pending_delete_notify().notify_one();
+                    if let Err(e) = self.storage.pending_delete_signal().wake() {
+                        tracing::error!(error = %e, "Aufräum-Worker nicht weckbar");
+                    }
                     false
                 }
             };

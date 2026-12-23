@@ -13,6 +13,7 @@ use bytes::Bytes;
 
 use contextra_crypto::{InstallKey, KeyManager, KeyProvider, KeyResolveContext, SameDevicePolicy};
 use contextra_ports::CommitRequest;
+use contextra_store::erasure::pending_signal::PendingSignal;
 #[cfg(test)]
 use contextra_store::record::decode_vector_key;
 use contextra_store::record::{
@@ -283,77 +284,60 @@ impl QuiesceReport {
 /// Abstand zwischen zwei Prüfungen in [`Engine::quiesce`].
 const QUIESCE_POLL: Duration = Duration::from_millis(5);
 
-/// Intervall, in dem beim Herunterfahren erneut `notify_one` gesendet wird, damit ein
-/// verlorenes Permit in `retry_until_drained` den Stopp nicht verzögert (`B-55d`).
-const PENDING_WORKER_STOP_POLL: Duration = Duration::from_millis(25);
-/// Maximale Warte-Schritte beim Herunterfahren (`200 * 25 ms = 5 s`).
-const PENDING_WORKER_STOP_MAX_TICKS: u32 = 200;
+/// Frist für das geordnete Ende des Aufräum-Arbeiters.
+const PENDING_WORKER_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Lebenszyklus-Handle für den Hintergrundarbeiter von `LsmStorage::run_pending_delete_worker`.
+/// Lebenszyklus-Handle für den Thread von `LsmStorage::run_pending_delete_worker`.
 struct PendingDeleteWorker {
-    stop_flag: Arc<AtomicBool>,
-    stop_notify: Arc<tokio::sync::Notify>,
+    signal: Arc<PendingSignal>,
     health: Arc<EngineHealthState>,
-    handle: Option<tokio::task::JoinHandle<()>>,
+    handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl PendingDeleteWorker {
-    fn start(storage: Arc<LsmStorage>, health: Arc<EngineHealthState>) -> Self {
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        let stop_notify = Arc::new(tokio::sync::Notify::new());
-        let task_stop_flag = Arc::clone(&stop_flag);
-        let task_stop_notify = Arc::clone(&stop_notify);
+    fn start(storage: Arc<LsmStorage>, health: Arc<EngineHealthState>) -> Result<Self> {
+        let signal = storage.pending_delete_signal();
         let task_health = Arc::clone(&health);
-        let handle = tokio::spawn(async move {
-            run_pending_delete_loop(
-                move || async move { storage.run_pending_delete_worker(task_stop_notify).await },
-                task_stop_flag,
-                task_health,
-            )
-            .await;
-        });
-        Self {
-            stop_flag,
-            stop_notify,
+        // Gibt der Thread die letzte Referenz auf den Store frei, braucht dessen Abbau
+        // weiterhin die Runtime.
+        let runtime = tokio::runtime::Handle::current();
+        let handle = std::thread::Builder::new()
+            .name("ctx-pending-delete".into())
+            .spawn(move || {
+                let _runtime = runtime.enter();
+                run_pending_delete_loop(move || storage.run_pending_delete_worker(), &task_health);
+            })
+            .map_err(|e| ContextraError::Internal(format!("pending-delete thread: {e}").into()))?;
+        Ok(Self {
+            signal,
             health,
             handle: Some(handle),
+        })
+    }
+
+    fn request_stop(&self) {
+        if let Err(e) = self.signal.stop() {
+            tracing::error!(error = %e, "pending-delete worker stop failed");
+            self.health.record_pending_worker_failure();
         }
     }
 
-    /// Stoppt den Worker kooperativ und joint das Handle mit fester Frist (`D-199`).
+    /// Stoppt den Worker kooperativ und joint den Thread mit fester Frist (`D-199`).
     async fn shutdown(&mut self) {
-        self.stop_flag.store(true, Ordering::Release);
-        self.stop_notify.notify_waiters();
-        let Some(mut handle) = self.handle.take() else {
+        self.request_stop();
+        let Some(handle) = self.handle.take() else {
             return;
         };
-        let mut ticks = 0u32;
-        loop {
-            tokio::select! {
-                res = &mut handle => {
-                    if let Err(err) = res {
-                        tracing::error!(error = %err, "pending-delete worker task panicked or aborted");
-                        self.health.record_pending_worker_failure();
-                    }
-                    return;
-                }
-                () = tokio::time::sleep(PENDING_WORKER_STOP_POLL) => {
-                    ticks = ticks.saturating_add(1);
-                    if ticks >= PENDING_WORKER_STOP_MAX_TICKS {
-                        tracing::error!("pending-delete worker stop timed out; aborting task");
-                        handle.abort();
-                        self.health.record_pending_worker_failure();
-                        if let Err(err) = handle.await {
-                            if !err.is_cancelled() {
-                                tracing::error!(error = %err, "pending-delete worker failed during abort join");
-                            }
-                        }
-                        return;
-                    }
-                    // Zweites Permit senden, falls ein vorheriges in `retry_until_drained`
-                    // konsumiert wurde, bevor die äußere `select!`-Schleife erreicht war.
-                    self.stop_notify.notify_one();
-                }
+        let join = tokio::task::spawn_blocking(move || handle.join());
+        match tokio::time::timeout(PENDING_WORKER_STOP_TIMEOUT, join).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(_) => {
+                tracing::error!("pending-delete worker thread panicked");
+                self.health.record_pending_worker_failure();
+            }
+            Err(_) => {
+                tracing::error!("pending-delete worker stop timed out; detaching thread");
+                self.health.record_pending_worker_failure();
             }
         }
     }
@@ -361,11 +345,21 @@ impl PendingDeleteWorker {
 
 impl Drop for PendingDeleteWorker {
     fn drop(&mut self) {
-        self.stop_flag.store(true, Ordering::Release);
-        self.stop_notify.notify_waiters();
-        if let Some(handle) = self.handle.take() {
-            handle.abort();
+        let Some(handle) = self.handle.take() else {
+            return;
+        };
+        self.request_stop();
+        // Kurz abwarten: Der Thread hält den Store samt Verzeichnissperre.
+        for _ in 0..1_000 {
+            if handle.is_finished() {
+                if handle.join().is_err() {
+                    tracing::error!("pending-delete worker thread panicked");
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
+        tracing::error!("pending-delete worker still busy on drop; detaching thread");
     }
 }
 
@@ -416,18 +410,11 @@ impl Drop for ResumeWorker {
     }
 }
 
-async fn run_pending_delete_loop<F, Fut>(
-    run: F,
-    stop_flag: Arc<AtomicBool>,
-    health: Arc<EngineHealthState>,
-) where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = std::result::Result<(), contextra_types::ErasureError>>,
+fn run_pending_delete_loop<F>(run: F, health: &EngineHealthState)
+where
+    F: FnOnce() -> std::result::Result<(), contextra_types::ErasureError>,
 {
-    if stop_flag.load(Ordering::Acquire) {
-        return;
-    }
-    if let Err(err) = run().await {
+    if let Err(err) = run() {
         tracing::error!(error = %err, "pending-delete worker terminated with error");
         health.record_pending_worker_failure();
     }
@@ -492,7 +479,7 @@ impl Engine {
         );
 
         let health = Arc::new(EngineHealthState::default());
-        let pending_worker = PendingDeleteWorker::start(Arc::clone(&storage), Arc::clone(&health));
+        let pending_worker = PendingDeleteWorker::start(Arc::clone(&storage), Arc::clone(&health))?;
 
         let mut engine = Self {
             data_dir: dir,
@@ -1074,46 +1061,22 @@ fn flush_text_batch(
 mod pending_worker_tests {
     use super::*;
 
-    #[tokio::test]
-    async fn worker_error_sets_degraded_and_increments_counter() {
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        let health = Arc::new(EngineHealthState::default());
+    #[test]
+    fn worker_error_sets_degraded_and_increments_counter() {
+        let health = EngineHealthState::default();
 
         run_pending_delete_loop(
-            || async {
+            || {
                 Err(contextra_types::ErasureError::InvalidTarget(
                     "simulierter Worker-Fehler",
                 ))
             },
-            stop_flag,
-            Arc::clone(&health),
-        )
-        .await;
+            &health,
+        );
 
         let snap = health.snapshot();
         assert!(snap.degraded);
         assert_eq!(snap.pending_worker_failures, 1);
-    }
-
-    #[tokio::test]
-    async fn worker_does_not_start_when_stop_already_set() {
-        let stop_flag = Arc::new(AtomicBool::new(true));
-        let health = Arc::new(EngineHealthState::default());
-        let called = Arc::new(AtomicBool::new(false));
-        let called_clone = Arc::clone(&called);
-
-        run_pending_delete_loop(
-            || async move {
-                called_clone.store(true, Ordering::Release);
-                Ok(())
-            },
-            stop_flag,
-            Arc::clone(&health),
-        )
-        .await;
-
-        assert!(!called.load(Ordering::Acquire));
-        assert!(!health.snapshot().degraded);
     }
 }
 

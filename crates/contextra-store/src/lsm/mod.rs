@@ -84,6 +84,7 @@ mod validate;
 pub mod flush;
 pub mod lock_order;
 mod merge;
+pub mod ranked_mutex;
 pub mod recovery;
 pub(crate) mod reserve;
 pub mod scan;

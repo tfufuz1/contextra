@@ -421,6 +421,7 @@ async fn p1_stage2_drain_pending_skips_manifest_referenced_file() {
             .pending_ref()
             .snapshot_entries()
             .await
+            .unwrap()
             .is_empty(),
         "übersprungener veralteter Eintrag muss aus pending-delete.list bereinigt sein"
     );
@@ -493,6 +494,7 @@ async fn boot_drain_keeps_referenced(pick_sstable: bool) {
             .pending_ref()
             .snapshot_entries()
             .await
+            .unwrap()
             .is_empty(),
         "veralteter Eintrag muss nach dem Öffnen aus pending-delete.list bereinigt sein"
     );
@@ -614,7 +616,11 @@ async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
         .await
         .unwrap();
     assert!(
-        pending.snapshot_entries().await.contains(&reserved),
+        pending
+            .snapshot_entries()
+            .await
+            .unwrap()
+            .contains(&reserved),
         "Voraussetzung: der nicht löschbare Eintrag steht noch aus"
     );
     deps.segment_counter.store(counter, Ordering::Relaxed);
@@ -755,14 +761,13 @@ async fn s01_b511_stress_repro_forced_merges_and_reopens() {
         let merged = store.force_segment_merge().await.unwrap();
         assert!(merged >= 1 || store.flush_ctx.merge.merged_windows() >= 1);
         assert_all_manifest_segments_exist(&store, dir.path()).await;
-        assert!(
-            !store
-                .flush_ctx
-                .erasure
-                .pending_ref()
-                .any_outstanding(&[])
-                .await
-        );
+        assert!(!store
+            .flush_ctx
+            .erasure
+            .pending_ref()
+            .any_outstanding(&[])
+            .await
+            .unwrap());
         if let Some(ledger) = store.flush_ctx.deps.io.file_ledger() {
             assert_eq!(ledger.violation_count(), 0);
         }
@@ -777,14 +782,13 @@ async fn s01_b511_stress_repro_forced_merges_and_reopens() {
         assert_eq!(store.open_report().derived_segments_degraded_total, 0);
         assert!(!store.derived_rebuild_needed());
         assert_all_manifest_segments_exist(&store, dir.path()).await;
-        assert!(
-            !store
-                .flush_ctx
-                .erasure
-                .pending_ref()
-                .any_outstanding(&[])
-                .await
-        );
+        assert!(!store
+            .flush_ctx
+            .erasure
+            .pending_ref()
+            .any_outstanding(&[])
+            .await
+            .unwrap());
         if let Some(ledger) = store.flush_ctx.deps.io.file_ledger() {
             assert_eq!(ledger.violation_count(), 0);
         }

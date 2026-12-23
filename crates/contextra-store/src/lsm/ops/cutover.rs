@@ -184,7 +184,8 @@ impl LsmStorage {
                 .erasure
                 .pending_ref()
                 .snapshot_entries()
-                .await;
+                .await
+                .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
             let path = loop {
                 let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
                 let name = format!("sst-{snapshot_seq:020}-{:06}.stage.sst", count % 1_000_000);

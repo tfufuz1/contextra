@@ -76,7 +76,7 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jew
 | `DR1-08`, `DR1-09` (`B-300`, `B-301`, `B-307`) | crypto | Schlüsselregister und Löschnachweis v4 im Crate erledigt (`50135808d` ff.); Anschluss an den Store offen (`B-573`) | `DR1-12` |
 | `DR1-10`, `B-545`, `B-554`, `B-571` | store | erledigt (`78d3f770e`), Rollback-Schutz folgt mit `DR1-12` | — |
 | `DR1-11` (`B-553`) | store | erledigt ohne Backend `shuttle` | — |
-| `DR1-15` (`B-533`, `B-556`) | store | geschrieben, Prüfung steht aus | — |
+| `DR1-15` (`B-533`, `B-556`) | store | erledigt, vorhandene Sperren noch umzustellen (`B-581`) | — |
 | `B-551` | store | braucht Formatänderung (Frame trägt die bestätigte Grenze) | Entscheidung Speicherkern |
 | `DR1-12` bis `DR1-14`, `DR1-16` bis `DR1-18` | store | offen, in dieser Reihenfolge | — (Go nach `D-223`) |
 | Löschkette nach `D-222` (`B-731` bis `B-733`, `B-736`, `B-578`) | engine | erledigt (`9128783fd`); offen `B-742`, `B-744` | — |

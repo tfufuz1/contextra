@@ -295,6 +295,12 @@ impl Manifest {
         self.state.lock().await.clone()
     }
 
+    /// Wie [`Self::state_snapshot`] für eigene Threads; aus einer Async-Task heraus verboten
+    /// (`blocking_lock` bricht dort ab).
+    pub(crate) fn state_snapshot_blocking(&self) -> ManifestState {
+        self.state.blocking_lock().clone()
+    }
+
     /// Artefakte und Segmentstand ohne Warten (synchrone Scanner, WPS-06); `None`, wenn der
     /// Zustand gerade gesperrt ist.
     pub(crate) fn try_latest_artifacts(&self) -> Option<super::FusedFlushArtifacts> {

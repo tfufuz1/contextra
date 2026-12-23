@@ -729,11 +729,16 @@ impl StoreIo {
 
     /// Atomically writes data to `path` with crash-consistency.
     pub async fn write_atomic(&self, path: &Path, data: Vec<u8>) -> Result<()> {
-        let vfs = Arc::clone(&self.vfs);
+        let this = self.clone();
         let p = path.to_path_buf();
-        let res = tokio::task::spawn_blocking(move || vfs.write_atomic(&p, &data))
+        tokio::task::spawn_blocking(move || this.write_atomic_blocking(&p, &data))
             .await
-            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?;
+            .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
+    }
+
+    /// Wie [`Self::write_atomic`] auf dem aufrufenden Thread.
+    pub(crate) fn write_atomic_blocking(&self, path: &Path, data: &[u8]) -> Result<()> {
+        let res = self.vfs.write_atomic(path, data);
         if let Err(ref err) = res {
             if is_replaced_sync_open(err) {
                 self.write_stats.record_replaced_sync_open();
@@ -794,15 +799,33 @@ impl StoreIo {
 
     /// Removes a file at `path`.
     pub async fn remove_file(&self, path: &Path) -> Result<()> {
-        #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
-        if let Some(ledger) = self.ledger.read().clone() {
-            ledger.check_before_remove(path)?;
-        }
+        // Vor dem Blocking-Thread: Die Testprüfung bricht so die aufrufende Task ab.
+        self.check_remove(path)?;
         let vfs = Arc::clone(&self.vfs);
         let p = path.to_path_buf();
         tokio::task::spawn_blocking(move || vfs.remove_file(&p))
             .await
             .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
+    }
+
+    /// Wie [`Self::remove_file`] auf dem aufrufenden Thread.
+    pub(crate) fn remove_file_blocking(&self, path: &Path) -> Result<()> {
+        self.check_remove(path)?;
+        self.vfs.remove_file(path)
+    }
+
+    #[cfg_attr(
+        not(all(not(contextra_loom), any(test, feature = "test-hooks"))),
+        allow(clippy::unused_self, clippy::unnecessary_wraps)
+    )]
+    fn check_remove(&self, path: &Path) -> Result<()> {
+        #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
+        if let Some(ledger) = self.ledger.read().clone() {
+            ledger.check_before_remove(path)?;
+        }
+        #[cfg(not(all(not(contextra_loom), any(test, feature = "test-hooks"))))]
+        let _ = path;
+        Ok(())
     }
 
     /// Atomically renames a file.
@@ -886,11 +909,16 @@ impl StoreIo {
 
     /// Syncs directory metadata.
     pub async fn sync_dir(&self, path: &Path) -> Result<()> {
-        self.write_stats.record_sync_dir();
-        let vfs = Arc::clone(&self.vfs);
+        let this = self.clone();
         let p = path.to_path_buf();
-        tokio::task::spawn_blocking(move || vfs.sync_dir(&p))
+        tokio::task::spawn_blocking(move || this.sync_dir_blocking(&p))
             .await
             .map_err(|e| ContextraError::Storage(format!("Join error: {}", e).into()))?
+    }
+
+    /// Wie [`Self::sync_dir`] auf dem aufrufenden Thread.
+    pub(crate) fn sync_dir_blocking(&self, path: &Path) -> Result<()> {
+        self.write_stats.record_sync_dir();
+        self.vfs.sync_dir(path)
     }
 }

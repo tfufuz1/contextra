@@ -728,5 +728,5 @@ async fn nicht_entfernbare_sst_beim_oeffnen_bleibt_ausstehend() {
     *disk.vfs.hooks.fail_remove_of.lock() = Some(".erase.");
 
     let s = disk.open(disk.cfg()).await;
-    assert!(s.erasure_outstanding_files().await > 0);
+    assert!(s.erasure_outstanding_files().await.unwrap() > 0);
 }
