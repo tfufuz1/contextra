@@ -38,7 +38,13 @@ done
 
 # Arbeitskopien unter target/ (Mutationsproben) nehmen die Sperren des äußeren Repositorys.
 mkdir -p target/tmp
-BASIS="${PWD%%/target/*}/target"
+# Alle Worktrees teilen sich Plätze und Speicherreserve, sonst startete jeder eigene drei Läufe.
+HAUPT="${PWD%%/target/*}"
+if GEMEINSAM=$(git -C "$HAUPT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    HAUPT="${GEMEINSAM%/.git}"
+fi
+BASIS="$HAUPT/target"
+mkdir -p "$BASIS"
 MAX_SLOTS=8
 [ "$SLOTS" -ge 1 ] && [ "$SLOTS" -le "$MAX_SLOTS" ] || { echo "iso: ISO_SLOTS muss 1 bis $MAX_SLOTS sein" >&2; exit 2; }
 

@@ -82,7 +82,7 @@ python3 tools/extract/generate_workspace_map.py
 
 ## 6. Git-Workflow & Berichtsdisziplin
 
-- **Kein Branch, kein Worktree:** Direkt auf `main` arbeiten und gezielt mit `git commit -m "..." -- <eigene Pfade>` committen (nie `git add -A` oder `-u`, kein Stash/Rebase/Push bei fremden Änderungen im Arbeitsbaum).
+- **Ein Worktree je Auftrag (`D-228`):** `tools/cc/worktree.sh neu <kennung>`; integriert wird nur durch den Orchestrator als Fast-Forward nach `main`. Gezielt mit `git commit -m "..." -- <eigene Pfade>` committen (nie `git add -A` oder `-u`, kein Stash/Rebase/Push bei fremden Änderungen im Arbeitsbaum).
 - **Ein Agent je Crate:** Regeln für paralleles Arbeiten in [`BACKLOG.md`](BACKLOG.md). Öffentliche Schnittstellen immer im `D-194`-Dreischritt ändern (ergänzen → Aufrufer umstellen → Altes entfernen), sodass `main` nach jedem Commit kompiliert.
 - **Backlog als Protokoll (`D-194`):** Das `BACKLOG.md` je Crate und in der Wurzel dient aktiv als Übergabe-Protokoll. Während größerer Aufgaben das Crate-`BACKLOG.md` zwischendrin aktuell halten; nach jeder abgeschlossenen Aufgabe die `BACKLOG.md` aller betroffenen Crates **und** das Wurzel-[`BACKLOG.md`](BACKLOG.md) überarbeiten und alles Wichtige für nachfolgende Implementierer protokollieren (Ergebnis, Commit-Hash, verifizierte Tests/Messwerte, offene Reste, Schnittstellenänderungen). Keine separaten `HANDOFF.md`- oder `PLAN.md`-Dateien anlegen.
 - **Ehrliche Evidenz im Bericht:** Strikt trennen zwischen **Verifiziert**, **Statisch geprüft**, **Soll / Ziel** und **Ungeprüft**. Benchmark-Baselines ändern sich nur mit neuer valider Messung (`MemorySwapMax=0`, `n ≥ 5`, `< 85 °C`), niemals um ein rotes Gate grün zu machen.
