@@ -662,14 +662,27 @@ impl CollectionHandle {
         Ok(records.marks)
     }
 
-    /// Durchsucht die Platte nach den Marken, sobald alle zugehörigen Löschungen beendet sind,
-    /// und hält den Befund in den Belegen fest. Konnte nichts geprüft werden, bleibt der Beleg
+    /// Durchsucht die Platte nach den Marken, sobald alle zugehörigen Löschungen beendet sind und
+    /// ihre Belege stehen, und hält den Befund darin fest; bis dahin bleiben Marken und Dokumente
+    /// vorgemerkt (`B-746`). Konnte nichts geprüft werden, bleibt der Beleg
     /// „Scan offen“ und damit nach `D-226` beim Siegel.
     async fn finish_resume_check(&self, check: &mut ResumeCheck) -> Result<()> {
         if check.docs.is_empty() {
             return Ok(());
         }
+        // Ein Auftrag ohne Beleg: Der Befund fände nichts, woran er haften kann, und der
+        // später geschriebene Beleg gälte nur nach dem Siegel.
+        let open = self.storage.erasure_kernel().open_jobs();
+        let unreceipted = self.storage.completed_erasures().await;
         for (tenant, col, doc) in &check.docs {
+            let manifest = manifest_key(*tenant, *col, doc);
+            if open.iter().any(|job| job.scope.keys.contains(&manifest))
+                || unreceipted
+                    .iter()
+                    .any(|job| job.scope.keys.contains(&manifest))
+            {
+                return Ok(());
+            }
             let intent = intent_key(*tenant, *col, doc);
             if self
                 .storage
@@ -702,17 +715,17 @@ impl CollectionHandle {
         } else {
             None
         };
-        for (tenant, col, doc) in std::mem::take(&mut check.docs) {
+        // Erst nach dem Commit austragen: Scheitert er, versucht es der nächste Lauf erneut.
+        while let Some(id) = check.docs.first().cloned() {
+            let (tenant, col, doc) = &id;
             if let Some(finding) = finding {
-                self.for_collection(tenant, col, self.name.clone())
-                    .record_disk_check(std::slice::from_ref(&doc), finding)
+                self.for_collection(*tenant, *col, self.name.clone())
+                    .record_disk_check(std::slice::from_ref(doc), finding)
                     .await?;
             } else {
-                self.erasure
-                    .awaiting_scan
-                    .lock()
-                    .remove(&(tenant, col, doc));
+                self.erasure.awaiting_scan.lock().remove(&id);
             }
+            check.docs.remove(&id);
         }
         check.marks = ErasureMarks::default();
         Ok(())

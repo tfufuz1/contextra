@@ -1107,3 +1107,32 @@ async fn wiederaufnahme_ohne_textmarke_bleibt_beim_siegel() {
     assert!(matches!(scanned, PurgeBasis::ContentScan), "{scanned:?}");
     assert!(matches!(unscanned, PurgeBasis::Seal), "{unscanned:?}");
 }
+
+/// `B-746`: Scheitern die Folgeschritte nach bereinigter Absicht, geht ein gefundener Rest nicht
+/// verloren; der nachgeholte Beleg trägt ihn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restfund_uebersteht_gescheiterte_folgeschritte() {
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    let ops = vec![StagedOp::KvPut {
+        key: bytes::Bytes::from_static(b"fremd:kopie"),
+        value: bytes::Bytes::from_static(b"inhalt quelle 0"),
+    }];
+    col.storage
+        .submit_commit(CommitRequest::SubmitBatch { ops })
+        .await
+        .into_result()
+        .unwrap();
+    nach_abbruch_angenommen(&col, &doc).await;
+    // Abbruch zwischen dem beendeten Auftrag und seinem Beleg.
+    *col.erasure.crash_after_part.lock() = Some(Box::new(|| {}));
+    engine.resume_erasures().await.unwrap_err();
+    assert!(col.receipt(&doc).await.unwrap().is_none(), "Aufbau");
+    engine.resume_erasures().await.unwrap();
+    assert!(col.receipt(&doc).await.unwrap().is_some(), "Aufbau");
+    assert_eq!(
+        col.erasure_evidence(&doc).await.unwrap(),
+        crate::ErasureEvidence::Pending
+    );
+}
