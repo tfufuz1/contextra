@@ -661,6 +661,9 @@ impl CollectionHandle {
             }
         }
 
+        // Für die Marken eines späteren `Purged` (`B-742`); ein abgewiesener Commit schadet nicht.
+        self.remember_uri(doc_key, &manifest.source.uri);
+
         let request = prepare_delete(
             self.tenant,
             self.col,
@@ -1172,6 +1175,7 @@ impl CollectionHandle {
             },
             affected_slots,
             exceptions: Vec::new(),
+            exceptions_unknown: false,
             derived_kept: 0,
         })
     }

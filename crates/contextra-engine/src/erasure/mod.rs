@@ -222,6 +222,10 @@ pub struct EraseOutcome {
     /// Leer unterhalb von `Purged`.
     #[serde(default)]
     pub exceptions: Vec<ErasureException>,
+    /// `true`: Mindestens ein Beleg kennt seine Ausnahmen nicht (ältere Fassung);
+    /// `exceptions` ist dann unvollständig, nicht „keine“ (`B-742`).
+    #[serde(default)]
+    pub exceptions_unknown: bool,
     /// Ableitungen, die wegen [`DerivedPolicy::Keep`] bestehen bleiben.
     #[serde(default)]
     pub derived_kept: usize,

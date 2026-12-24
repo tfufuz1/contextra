@@ -28,7 +28,8 @@ use contextra_types::{
 use super::{hex_key, CollectionHandle};
 use crate::commit::prepare::prepare_delete;
 use crate::erasure::driver::{
-    decode_slots, encode_intent, encode_slots, intent_key, kept_key, slots_key, OldGenerations,
+    decode_slots, encode_exceptions, encode_intent, encode_slots, intent_key, kept_key, slots_key,
+    split_key, union_exceptions, OldGenerations,
 };
 use crate::erasure::{
     kernel, BatchEraseItem, DerivedPolicy, DiskFinding, EraseOptions, EraseOutcome, ErasePreview,
@@ -458,7 +459,7 @@ pub(super) struct DocRecords {
 }
 
 impl DocRecords {
-    fn mark_names(&mut self) {
+    pub(super) fn mark_names(&mut self) {
         for name in std::mem::take(&mut self.names) {
             self.marks.push_name(&name);
         }
@@ -502,6 +503,9 @@ impl CollectionHandle {
                 self.mark_vectors(&mut records).await?;
                 if self.read_existing_manifest_under_pin(key).await?.is_none() {
                     records.mark_names();
+                    if let Some(uri) = self.retired_uri(key) {
+                        records.marks.push_name(uri.as_bytes());
+                    }
                 }
                 marks.extend(records.marks);
             }
@@ -779,6 +783,31 @@ impl CollectionHandle {
         self.wait_visible(seq).await
     }
 
+    async fn commit_kv(&self, ops: Vec<StagedOp>) -> Result<()> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let seq = self
+            .storage
+            .submit_commit(CommitRequest::SubmitBatch { ops })
+            .await
+            .into_result()?;
+        self.wait_visible(seq).await
+    }
+
+    pub(super) fn remember_uri(&self, doc_key: &DocKey, uri: &str) {
+        self.erasure
+            .remember_uri((self.tenant, self.col, doc_key.clone()), uri);
+    }
+
+    fn retired_uri(&self, doc_key: &DocKey) -> Option<String> {
+        self.erasure
+            .retired_uris
+            .lock()
+            .get(&(self.tenant, self.col, doc_key.clone()))
+            .cloned()
+    }
+
     fn check_batch(&self, doc_keys: &[DocKey]) -> Result<()> {
         self.ensure_open()?;
         if doc_keys.len() > MAX_ERASE_BATCH_DOCS {
@@ -942,6 +971,9 @@ impl CollectionHandle {
                                 EraseStage::Purged
                             },
                             affected_slots,
+                            exceptions_unknown: receipt
+                                .as_ref()
+                                .is_some_and(|r| r.exceptions.is_none()),
                             exceptions: receipt
                                 .as_ref()
                                 .and_then(|r| r.exceptions.clone())
@@ -976,8 +1008,13 @@ impl CollectionHandle {
             if purge {
                 self.mark_vectors(&mut records).await?;
                 records.mark_names();
-                if let Some(manifest) = &manifest {
-                    records.marks.push_name(manifest.source.uri.as_bytes());
+                let uri = match &manifest {
+                    Some(manifest) => Some(manifest.source.uri.clone()),
+                    // Schon weich gelöscht: die beim Ausblenden gemerkte URI (`B-742`).
+                    None => self.retired_uri(&doc_key),
+                };
+                if let Some(uri) = uri {
+                    records.marks.push_name(uri.as_bytes());
                 }
                 marks.extend(std::mem::take(&mut records.marks));
                 to_purge.push((doc_key.clone(), records));
@@ -989,6 +1026,7 @@ impl CollectionHandle {
                     stage,
                     affected_slots,
                     exceptions: Vec::new(),
+                    exceptions_unknown: false,
                     derived_kept: 0,
                 }),
             });
@@ -1008,7 +1046,7 @@ impl CollectionHandle {
         Ok((items, marks))
     }
 
-    async fn confirm_marks(&self, mut marks: ErasureMarks) -> Result<ErasureMarks> {
+    pub(super) async fn confirm_marks(&self, mut marks: ErasureMarks) -> Result<ErasureMarks> {
         let root = self.storage.data_path().to_path_buf();
         crate::compute_pool::run_background(move || {
             marks.confirm_on_disk(&root)?;
@@ -1067,7 +1105,7 @@ impl CollectionHandle {
     }
 
     /// Ergänzt die Vektormarken der gesammelten Datensätze. Muss vor dem Purge laufen.
-    async fn mark_vectors(&self, records: &mut DocRecords) -> Result<()> {
+    pub(super) async fn mark_vectors(&self, records: &mut DocRecords) -> Result<()> {
         let keys: Vec<Bytes> = std::mem::take(&mut records.vector_keys)
             .into_iter()
             .collect();
@@ -1151,6 +1189,9 @@ impl CollectionHandle {
                     });
                     self.await_scan(doc_key);
                 }
+            }
+            if let (Some(manifest), None) = (&manifest, intent) {
+                self.remember_uri(doc_key, &manifest.source.uri);
             }
             if !ops.is_empty() && ops.len().saturating_add(doc_ops.len()) > RETIRE_OPS_PER_COMMIT {
                 break;
@@ -1355,6 +1396,9 @@ impl CollectionHandle {
                 .is_none()
             {
                 recs.mark_names();
+                if let Some(uri) = self.retired_uri(doc_key) {
+                    recs.marks.push_name(uri.as_bytes());
+                }
             }
             self.mark_vectors(recs).await?;
             marks.extend(std::mem::take(&mut recs.marks));
@@ -1366,6 +1410,7 @@ impl CollectionHandle {
             stage: EraseStage::Purged,
             affected_slots: 0,
             exceptions: Vec::new(),
+            exceptions_unknown: false,
             derived_kept: 0,
         };
         let keys: Vec<DocKey> = documents.keys().cloned().collect();
@@ -1639,6 +1684,18 @@ impl CollectionHandle {
             parts = parts.concat().into_iter().map(|p| vec![p]).collect();
         }
         let split = parts.len() > 1;
+        if split {
+            // Vor dem ersten Teilauftrag: Seine Ausnahmen überstehen so einen Abbruch.
+            let empty = encode_exceptions(&[])?;
+            let mut ops = Vec::with_capacity(documents.len());
+            for doc_key in &documents {
+                ops.push(StagedOp::KvPut {
+                    key: split_key(&self.install_key, self.tenant, self.col, &hex_key(doc_key))?,
+                    value: empty.clone(),
+                });
+            }
+            self.commit_kv(ops).await?;
+        }
         for patterns in parts {
             // Code-Beweis (`INV-CUTOVER-1`, B-R2-1): `pin` liefert hier ausschließlich
             // `pin.seq_no()` als eindeutige Eingabe für `erasure_id` und wird sofort gedroppt.
@@ -1667,26 +1724,35 @@ impl CollectionHandle {
                 }
                 other => other?,
             }
-            for exception in kernel::drive_job(&self.storage, id, &self.erasure).await? {
-                if !exceptions.contains(&exception) {
-                    exceptions.push(exception);
-                }
+            let more = kernel::drive_job(&self.storage, id, &self.erasure).await?;
+            union_exceptions(&mut exceptions, &more);
+            #[cfg(test)]
+            if let Some(hook) = self.erasure.crash_after_part.lock().take() {
+                hook();
+                return Err(ContextraError::DurabilityOutcomeUnknown {
+                    reason: "Test: Abbruch nach dem Teilauftrag".into(),
+                });
             }
             self.finish_completed((!resumed).then_some(id)).await?;
         }
         #[cfg(test)]
         exceptions.extend(self.erasure.injected.lock().take());
         // Jeder Teilauftrag kennt nur seine Ausnahmen; der Beleg trägt alle (`D-222` Nr. 7).
-        if split && !exceptions.is_empty() {
-            self.amend_receipts(&documents, |receipt| {
-                let known = receipt.exceptions.get_or_insert_with(Vec::new);
-                for exception in &exceptions {
-                    if !known.contains(exception) {
-                        known.push(exception.clone());
-                    }
-                }
-            })
-            .await?;
+        if split {
+            if !exceptions.is_empty() {
+                self.amend_receipts(&documents, |receipt| {
+                    let known = receipt.exceptions.get_or_insert_with(Vec::new);
+                    union_exceptions(known, &exceptions);
+                })
+                .await?;
+            }
+            let mut ops = Vec::with_capacity(documents.len());
+            for doc_key in &documents {
+                ops.push(StagedOp::KvDelete {
+                    key: split_key(&self.install_key, self.tenant, self.col, &hex_key(doc_key))?,
+                });
+            }
+            self.commit_kv(ops).await?;
         }
         Ok(exceptions)
     }

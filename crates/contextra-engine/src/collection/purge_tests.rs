@@ -946,3 +946,135 @@ async fn verlorener_scan_ergibt_nach_dem_oeffnen_das_siegel_als_grundlage() {
         ErasureEvidence::Pending
     );
 }
+
+/// `B-742` (1): Die URI eines schon weich gelöschten Dokuments gehört zu den Marken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn uri_weich_geloeschter_dokumente_ist_marke() {
+    let (_dir, _engine, col, name) = open().await;
+    let mut doc = write(&name, "eigen", 1);
+    doc.source.uri = "mem://geheime-akte-4711".to_string();
+    col.insert(doc).await.unwrap();
+    let key = DocKey::try_new(b"eigen".to_vec()).unwrap();
+    col.delete(&key, ExpectedVersion::Any).await.unwrap();
+    let (_, marks) = col.erase_with_marks(key, AwaitLevel::Purged).await.unwrap();
+    assert!(
+        treffer_im_rest(&marks, b"mem://geheime-akte-4711") > 0,
+        "URI ohne Marke"
+    );
+}
+
+/// `B-742` (2): Ein Beleg ohne Ausnahmenliste heißt „unbekannt“, nicht „keine“.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn beleg_ohne_ausnahmenliste_ist_unbekannt() {
+    let (_dir, _engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    let first = col
+        .erase_batch(vec![doc.clone()], AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert!(!first[0].outcome.as_ref().unwrap().exceptions_unknown);
+    // Wie ein Beleg der Fassung 1 nach einer Wiederaufnahme.
+    col.amend_receipts(std::slice::from_ref(&doc), |receipt| {
+        receipt.exceptions = None;
+        receipt.resumed = true;
+    })
+    .await
+    .unwrap();
+    let again = col
+        .erase_batch(vec![doc], AwaitLevel::Purged)
+        .await
+        .unwrap();
+    let outcome = again[0].outcome.as_ref().unwrap();
+    assert!(outcome.exceptions_unknown, "{outcome:?}");
+}
+
+/// `B-742` (3): Bricht ein geteilter Plan nach einem Teilauftrag ab, behält der Beleg dessen
+/// Ausnahmen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn abbruch_zwischen_teilauftraegen_erhaelt_ausnahmen() {
+    use contextra_types::ErasureException;
+
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 2)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    // Nur der erste Teilauftrag läuft unter dem gelesenen älteren Stand.
+    let pin = col.storage.pin_current();
+    *col.erasure.injected.lock() = Some(ErasureException::ExternalHardlink { files: 7 });
+    let erasure = Arc::clone(&col.erasure);
+    *col.erasure.crash_after_part.lock() = Some(Box::new(move || {
+        drop(pin);
+        erasure.injected.lock().take();
+    }));
+    let outcome = col.erase_batch(vec![doc.clone()], AwaitLevel::Purged).await;
+    assert!(outcome.is_err(), "{outcome:?}");
+    engine.resume_erasures().await.unwrap();
+
+    let receipt = col.erasure_receipt(&doc).await.unwrap().expect("Beleg");
+    assert!(
+        receipt
+            .exceptions
+            .iter()
+            .flatten()
+            .any(|e| matches!(e, ErasureException::OverlappingSnapshotPinned { .. })),
+        "{receipt:?}"
+    );
+}
+
+/// Nimmt eine Löschung an und vergisst, dass diese Instanz es war: wie ein Abbruch vor dem
+/// Löschlauf mit Neustart.
+async fn nach_abbruch_angenommen(col: &CollectionHandle, doc: &DocKey) {
+    let run = col.erasure.run.lock().await;
+    col.retire_documents(std::slice::from_ref(doc), AwaitLevel::Purged, &options())
+        .await
+        .unwrap();
+    col.erasure.awaiting_scan.lock().clear();
+    drop(run);
+}
+
+/// `B-762`: Die Wiederaufnahme sammelt Marken aus den noch vorhandenen Datensätzen und prüft
+/// die Platte.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wiederaufnahme_prueft_die_platte() {
+    use crate::erasure::{ErasureEvidence, PurgeBasis};
+
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    nach_abbruch_angenommen(&col, &doc).await;
+    engine.resume_erasures().await.unwrap();
+    let evidence = col.erasure_evidence(&doc).await.unwrap();
+    assert!(
+        matches!(
+            evidence,
+            ErasureEvidence::Purged {
+                basis: PurgeBasis::ContentScan,
+                ..
+            }
+        ),
+        "{evidence:?}"
+    );
+}
+
+/// `B-762`: Findet die Prüfung der Wiederaufnahme eine Kopie, gibt es kein `Purged`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wiederaufnahme_mit_rest_meldet_nicht_purged() {
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    let ops = vec![StagedOp::KvPut {
+        key: bytes::Bytes::from_static(b"fremd:kopie"),
+        value: bytes::Bytes::from_static(b"inhalt quelle 0"),
+    }];
+    col.storage
+        .submit_commit(CommitRequest::SubmitBatch { ops })
+        .await
+        .into_result()
+        .unwrap();
+    nach_abbruch_angenommen(&col, &doc).await;
+    engine.resume_erasures().await.unwrap();
+    assert_eq!(
+        col.erasure_evidence(&doc).await.unwrap(),
+        crate::ErasureEvidence::Pending
+    );
+}

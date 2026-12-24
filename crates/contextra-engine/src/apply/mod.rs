@@ -73,6 +73,11 @@ impl EngineApplier {
     }
 
     /// Liefert die aktuelle [`CollectionView`] einer Collection (kurzer Read-Lock).
+    /// Alle Collections mit Sicht.
+    pub(crate) fn collection_ids(&self) -> Vec<(TenantId, CatalogColId)> {
+        self.views.read().keys().copied().collect()
+    }
+
     pub(crate) fn view(&self, tenant: TenantId, col: CatalogColId) -> Option<Arc<CollectionView>> {
         self.view_slot(tenant, col).map(|slot| slot.current())
     }

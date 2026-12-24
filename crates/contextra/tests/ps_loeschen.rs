@@ -864,3 +864,60 @@ async fn frist_zaehlt_ab_dem_zurueckziehen_auch_nach_neustart() {
         assert_eq!(occurrences(data.path(), CANARY), 0, "{fall}");
     }
 }
+
+/// `B-763`: Ein Dokument mit eigenem `DocKey` wird nie als „unbekannt“ abgetan, ohne zu sagen,
+/// was nicht geprüft werden konnte; unter seinem Schlüssel ist der Beleg auffindbar.
+#[tokio::test]
+async fn verify_erased_bei_eigenem_dokumentschluessel() {
+    let data = tempfile::tempdir().unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    let col = db.create_collection(name(), 0, &[]).await.unwrap();
+    col.upsert(DocumentWrite {
+        collection: name(),
+        doc_key: DocKey::try_new(b"eigener-schluessel".to_vec()).unwrap(),
+        chunks: vec![IngestChunk {
+            chunk_index: 0,
+            section_id: "s".to_string(),
+            text: "Akte mit eigenem Schluessel".to_string(),
+            vector: None,
+            metadata: Default::default(),
+            flags: RecordFlags::new(false, 0),
+        }],
+        source: ManifestSource {
+            uri: "mem://akte".to_string(),
+            mime: "text/plain".to_string(),
+            pages: 1,
+        },
+        acl_labels: Default::default(),
+        expected_version: ExpectedVersion::Any,
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+    })
+    .await
+    .unwrap();
+
+    let leer = db.verify_erased(Some(&name()), "mem://akte").await.unwrap();
+    assert!(!leer.unchecked_own_keys, "{leer:?}");
+    assert_eq!(leer.evidence, ErasureEvidence::Active, "{leer:?}");
+
+    let report = db
+        .delete_source(&name(), "mem://akte", false)
+        .await
+        .unwrap();
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
+
+    let nach_uri = db.verify_erased(Some(&name()), "mem://akte").await.unwrap();
+    assert_eq!(nach_uri.evidence, ErasureEvidence::Unknown, "{nach_uri:?}");
+    assert_eq!(nach_uri.stage, None, "{nach_uri:?}");
+    assert!(nach_uri.unchecked_own_keys, "{nach_uri:?}");
+
+    let nach_key = db
+        .verify_erased(Some(&name()), "eigener-schluessel")
+        .await
+        .unwrap();
+    assert!(
+        matches!(nach_key.evidence, ErasureEvidence::Purged { .. }),
+        "{nach_key:?}"
+    );
+    db.close().await.unwrap();
+}

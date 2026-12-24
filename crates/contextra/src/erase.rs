@@ -4,9 +4,10 @@
 //!
 //! Weich (`soft`) heißt Retire: unsichtbar, die Bytes bleiben bis [`Contextra::purge`]
 //! (crate::Contextra::purge). Sonst wird bis `Purged` gewartet und der Datenordner nach
-//! Marken aus den gelöschten Texten durchsucht. Das ist eine Stichprobe (`B-760`): je Text nur
-//! sein Ende (höchstens 64 Byte), Groß-/Kleinschreibung zählt, Vektorbytes fehlen. Externe
-//! Kopien, Auslagerungsdateien und die interne Verwaltung von SSDs deckt das auch nicht ab.
+//! Marken aus den gelöschten Texten durchsucht. Das ist eine Stichprobe (`sample_clean`,
+//! `B-760`): je Text nur Fenster zu höchstens 64 Byte aus Anfang, Mitte und Ende, je Vektor
+//! ebenso. Externe Kopien, Auslagerungsdateien und die interne Verwaltung von SSDs deckt das
+//! auch nicht ab.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read};
@@ -47,9 +48,10 @@ pub enum NotCheckable {
 pub enum DiskCheck {
     /// Der Plattenscan war nicht möglich (kein Beweis für Sauberkeit).
     NotPossible(NotCheckable),
-    /// Stichprobe ohne Fund: Keine der `marks` Marken steht mehr in den `files` Dateien. Die
-    /// Marken decken die gelöschten Inhalte nicht vollständig ab (`B-760`), das Ergebnis
-    /// belegt also nicht, dass nichts davon übrig ist.
+    /// Stichprobe ohne Fund (`sample_clean`): Keine der `marks` Marken steht mehr in den
+    /// `files` Dateien. Die Marken sind Fenster aus Anfang, Mitte und Ende der gelöschten
+    /// Inhalte, keine Vollabdeckung (`B-760`): Ein Rest außerhalb der Fenster, etwa ein
+    /// kurzer Ausschnitt, ein einzelner Term oder eine andere Kodierung, fällt nicht auf.
     Clean { files: usize, marks: NonZeroUsize },
     /// Der Plattenscan hat noch Vorkommen gelöschter Marken gefunden.
     Residue { occurrences: NonZeroUsize },
@@ -156,6 +158,9 @@ pub struct EraseReport {
     pub derived_kept: usize,
     /// Ausnahmen aus dem Siegel, z. B. ein älterer noch gelesener Snapshot.
     pub exceptions: Vec<ErasureException>,
+    /// `true`: Mindestens eine Quelle stützt sich auf einen Beleg ohne Ausnahmenliste;
+    /// `exceptions` ist dann unvollständig, nicht „keine“ (`B-742`).
+    pub exceptions_unknown: bool,
     /// Durchsuchte Dateien; `0` bei weichem Löschen oder nicht prüfbarem Scan.
     pub files_scanned: usize,
     /// Durchsuchte Bytes; `0` bei weichem Löschen oder nicht prüfbarem Scan.
@@ -186,6 +191,12 @@ pub struct VerifyReport {
     pub exceptions: Option<Vec<ErasureException>>,
     /// Behaltene Ableitungen laut Beleg; `None` wie bei `exceptions`.
     pub derived_kept: Option<usize>,
+    /// `true`: Unter der Quelle ist nichts bekannt, der Store führt aber Löschbelege. Geprüft
+    /// sind nur die Schlüssel, die sich aus der Quelle ergeben, und lebende Dokumente mit
+    /// dieser URI. Ein gelöschtes Dokument mit eigenem `DocKey` ist über die Quelle nicht
+    /// auffindbar (Belege nennen keine URI); prüfbar ist es, indem sein Schlüssel als `source`
+    /// übergeben wird (`B-763`).
+    pub unchecked_own_keys: bool,
 }
 
 /// Ergebnis von [`scan_bytes`]. Keine Aussage über eine Löschung, nur über Treffer.
@@ -286,13 +297,20 @@ pub(crate) async fn verify_erased(
     let mut evidence = ErasureEvidence::Unknown;
     let mut receipts = Vec::new();
     for col in &collections {
-        let key = resolve(col, source).await?;
-        let found = col.erasure_evidence(&key).await?;
-        if matches!(found, ErasureEvidence::Purged { .. }) {
-            receipts.extend(col.erasure_receipt(&key).await?);
+        for key in candidates(col, source).await? {
+            let found = col.erasure_evidence(&key).await?;
+            if matches!(found, ErasureEvidence::Purged { .. }) {
+                receipts.extend(col.erasure_receipt(&key).await?);
+            }
+            if evidence_rank(&found) > evidence_rank(&evidence) {
+                evidence = found;
+            }
         }
-        if evidence_rank(&found) > evidence_rank(&evidence) {
-            evidence = found;
+    }
+    let mut unchecked_own_keys = false;
+    if evidence == ErasureEvidence::Unknown {
+        for col in &collections {
+            unchecked_own_keys |= col.has_erasure_receipts().await?;
         }
     }
     let stage = match &evidence {
@@ -330,6 +348,7 @@ pub(crate) async fn verify_erased(
             .collect::<Option<Vec<_>>>()
             .filter(|all| !all.is_empty())
             .map(|all| all.into_iter().fold(0, usize::saturating_add)),
+        unchecked_own_keys,
     })
 }
 
@@ -429,6 +448,7 @@ pub(crate) async fn erase_batch(
                         report.derived_erased = report.derived_erased.saturating_add(1);
                         report.chunks = report.chunks.saturating_add(outcome.affected_slots);
                     }
+                    report.exceptions_unknown |= outcome.exceptions_unknown;
                     for exception in &outcome.exceptions {
                         if !report.exceptions.contains(exception) {
                             report.exceptions.push(exception.clone());
@@ -626,6 +646,7 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
         marks.extend(col_marks);
         report.chunks = report.chunks.saturating_add(outcome.affected_slots);
         report.stage = report.stage.map(|s| lower_stage(s, outcome.stage));
+        report.exceptions_unknown |= outcome.exceptions_unknown;
         for exception in outcome.exceptions {
             if !report.exceptions.contains(&exception) {
                 report.exceptions.push(exception);
@@ -657,14 +678,38 @@ async fn record_check(
     col.record_disk_check(keys, finding).await
 }
 
-/// Findet den Dokumentschlüssel zu einer Quelle, auch wenn sie schon weich gelöscht ist.
-async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, ContextraError> {
+/// Alle Schlüssel, unter denen `source` liegen kann: aus dem Pfad abgeleitet, `source` selbst
+/// als Schlüssel (`upsert` mit eigenem `DocKey`, `B-763`) und jedes lebende Dokument mit dieser
+/// URI.
+async fn candidates(col: &CollectionHandle, source: &str) -> Result<Vec<DocKey>, ContextraError> {
+    let path = absolute_path(source).await?;
+    let mut keys = BTreeSet::from([
+        crate::ingest::doc_key(&path)?,
+        crate::ingest::doc_key(source)?,
+    ]);
+    let principal = Principal::for_tenant(col.tenant());
+    keys.extend(
+        col.sources(&principal)?
+            .into_iter()
+            .filter(|(_, s)| s.uri == source || s.uri == path)
+            .map(|(key, _)| key),
+    );
+    Ok(keys.into_iter().collect())
+}
+
+/// Aufgelöster Pfad zu `source`, ersatzweise nur absolut.
+async fn absolute_path(source: &str) -> Result<String, ContextraError> {
     let owned = source.to_string();
     let path = crate::ingest::blocking(move || {
         std::fs::canonicalize(&owned).or_else(|_| std::path::absolute(&owned))
     })
     .await??;
-    let path = path.to_str().unwrap_or(source).to_string();
+    Ok(path.to_str().unwrap_or(source).to_string())
+}
+
+/// Findet den Dokumentschlüssel zu einer Quelle, auch wenn sie schon weich gelöscht ist.
+async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, ContextraError> {
+    let path = absolute_path(source).await?;
     let principal = Principal::for_tenant(col.tenant());
     let direct = crate::ingest::doc_key(&path)?;
     match col

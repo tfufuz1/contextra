@@ -32,6 +32,10 @@ pub(crate) const INTENT_PREFIX: &[u8] = b"erase-intent:";
 const RECEIPT_PREFIX: &str = "erase-receipt:";
 const KEPT_PREFIX: &str = "erase-kept:";
 const SLOTS_PREFIX: &str = "erase-slots:";
+/// Ausnahmen eines geteilten Plans, bis alle Teilaufträge im Beleg stehen (`B-742`).
+pub(crate) const SPLIT_PREFIX: &[u8] = b"erase-split:";
+/// Höchstzahl gemerkter URIs weich gelöschter Dokumente.
+const RETIRED_URIS_MAX: usize = 16_384;
 const RECEIPT_VERSION: u8 = 3;
 /// Fassung 2 führte statt des Befunds nur „Rest gefunden“.
 const RECEIPT_VERSION_RESIDUE_FLAG: u8 = 2;
@@ -57,6 +61,15 @@ pub(crate) struct ErasureDriver {
     /// Nur Tests: eine Ausnahme, die kein Teilauftrag im Journal führt.
     #[cfg(test)]
     pub(crate) injected: Mutex<Option<ErasureException>>,
+    /// URIs weich gelöschter Dokumente für die Marken eines späteren `Purged` (`B-742`). Nur
+    /// im Speicher: Persistiert wäre die URI selbst der Löschrest.
+    pub(crate) retired_uris: Mutex<BTreeMap<DocId, String>>,
+    /// Marken der Wiederaufnahme fremder Löschungen, bis der Plattenscan lief (`B-762`). Nur
+    /// im Speicher.
+    pub(crate) resume_check: tokio::sync::Mutex<ResumeCheck>,
+    /// Nur Tests: läuft nach dem ersten Teilauftrag, dessen Ergebnis dann verloren geht.
+    #[cfg(test)]
+    pub(crate) crash_after_part: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Dokumente, deren Löschung diese Instanz angenommen hat und deren Scanbefund noch
     /// fehlen kann. Nur ihr Aufrufer hält die Marken im Speicher; für jeden anderen offenen
     /// Beleg kommt nie mehr ein Scan (`D-226`).
@@ -249,6 +262,26 @@ pub(crate) fn decode_intent(value: &[u8]) -> Result<(EraseOptions, CollectionNam
     Ok((options, CollectionName::try_new(name.to_string())?))
 }
 
+/// Dokument samt Mandant und Collection.
+pub(crate) type DocId = (TenantId, CatalogColId, DocKey);
+
+/// Stand der Plattenprüfung nach einer Wiederaufnahme.
+#[derive(Default)]
+pub(crate) struct ResumeCheck {
+    pub(crate) marks: crate::ErasureMarks,
+    pub(crate) docs: BTreeSet<DocId>,
+}
+
+impl ErasureDriver {
+    /// Merkt die URI eines ausgeblendeten Dokuments, begrenzt auf [`RETIRED_URIS_MAX`].
+    pub(crate) fn remember_uri(&self, id: DocId, uri: &str) {
+        let mut uris = self.retired_uris.lock();
+        if uris.len() < RETIRED_URIS_MAX || uris.contains_key(&id) {
+            uris.insert(id, uri.to_string());
+        }
+    }
+}
+
 /// Schlüssel einer Marke je Dokument: ein MAC mit dem Installationsschlüssel, je Zweck in
 /// eigener Domäne, damit er kein Dokument im Klartext nennt.
 fn marker_key(
@@ -292,6 +325,43 @@ pub(crate) fn kept_key(
     doc_hex: &str,
 ) -> Result<Bytes> {
     marker_key(install_key, KEPT_PREFIX, "erase-kept", tenant, col, doc_hex)
+}
+
+/// Ausnahmen der Teilaufträge eines geteilten Plans (`B-742`): Ein Teilauftrag ohne
+/// Manifestschlüssel wird vergessen, seine Ausnahmen müssen den Abbruch trotzdem überstehen.
+pub(crate) fn split_key(
+    install_key: &InstallKey,
+    tenant: TenantId,
+    col: CatalogColId,
+    doc_hex: &str,
+) -> Result<Bytes> {
+    marker_key(
+        install_key,
+        "erase-split:",
+        "erase-split",
+        tenant,
+        col,
+        doc_hex,
+    )
+}
+
+/// Wert zu [`split_key`].
+pub(crate) fn encode_exceptions(exceptions: &[ErasureException]) -> Result<Bytes> {
+    Ok(Bytes::from(serde_json::to_vec(exceptions)?))
+}
+
+/// Umkehrung von [`encode_exceptions`].
+pub(crate) fn decode_exceptions(value: &[u8]) -> Result<Vec<ErasureException>> {
+    serde_json::from_slice(value).map_err(|_| malformed("Ausnahmenmarke"))
+}
+
+/// Hängt fehlende Ausnahmen an.
+pub(crate) fn union_exceptions(into: &mut Vec<ErasureException>, more: &[ErasureException]) {
+    for exception in more {
+        if !into.contains(exception) {
+            into.push(exception.clone());
+        }
+    }
 }
 
 /// Slots der Quelle, dauerhaft von der Absicht bis zum Beleg (`B-578`): Der WAL-Schnitt des
