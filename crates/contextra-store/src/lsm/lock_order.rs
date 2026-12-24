@@ -6,6 +6,7 @@
 //!
 //! | Rang | Konstante | Instanz |
 //! |---|---|---|
+//! | 50 | [`RANK_REWRITE_GATE`] | `LsmStorage::rewrite_gate` |
 //! | 100 | [`RANK_FLUSH_MUTEX`] | `LsmStorage::flush_mutex` |
 //! | 150 | [`RANK_ERASURE_KERNEL`] | `StoreErasureKernel::state` |
 //! | 350 | [`RANK_CATALOG_MUTEX`] | `LsmStorage::catalog_mutex` |
@@ -27,6 +28,7 @@
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
+pub const RANK_REWRITE_GATE: u32 = 50;
 pub const RANK_FLUSH_MUTEX: u32 = 100;
 pub const RANK_ERASURE_KERNEL: u32 = 150;
 pub const RANK_CATALOG_MUTEX: u32 = 350;
@@ -39,7 +41,8 @@ pub const RANK_ERASURE_GATE: u32 = 960;
 pub const RANK_SNAPSHOT_REGISTRY: u32 = 970;
 
 /// Alle Ränge in aufsteigender Reihenfolge.
-pub const ALL_RANKS: [u32; 10] = [
+pub const ALL_RANKS: [u32; 11] = [
+    RANK_REWRITE_GATE,
     RANK_FLUSH_MUTEX,
     RANK_ERASURE_KERNEL,
     RANK_CATALOG_MUTEX,
@@ -71,6 +74,14 @@ pub struct LockInventoryEntry {
 
 /// Vollständiges Lock-Inventar aller geordneten Sperren in `contextra-store` (S-07).
 pub const LOCK_INVENTORY: &[LockInventoryEntry] = &[
+    LockInventoryEntry {
+        name: "LsmStorage::rewrite_gate",
+        rank: RANK_REWRITE_GATE,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: true,
+        notes: "Verdichtung und Segment-Merge lesen, das Siegel schreibt (`B-595`)",
+    },
     LockInventoryEntry {
         name: "LsmStorage::flush_mutex",
         rank: RANK_FLUSH_MUTEX,
@@ -337,14 +348,14 @@ impl<T> OrderedMutex<T> {
 #[derive(Debug)]
 pub struct OrderedRwLock<T> {
     rank: u32,
-    inner: tokio::sync::RwLock<T>,
+    inner: Arc<tokio::sync::RwLock<T>>,
 }
 
 impl<T> OrderedRwLock<T> {
     pub fn new(rank: u32, value: T) -> Self {
         Self {
             rank,
-            inner: tokio::sync::RwLock::new(value),
+            inner: Arc::new(tokio::sync::RwLock::new(value)),
         }
     }
 
@@ -361,6 +372,15 @@ impl<T> OrderedRwLock<T> {
         &self,
     ) -> Result<tokio::sync::RwLockReadGuard<'_, T>, tokio::sync::TryLockError> {
         self.inner.try_read()
+    }
+
+    /// Lese-Guard, der in eine abgetrennte Aufgabe mitwandern kann.
+    pub async fn read_owned(&self) -> Ranked<tokio::sync::OwnedRwLockReadGuard<T>> {
+        let guard = Arc::clone(&self.inner).read_owned().await;
+        Ranked {
+            guard,
+            _held: enter(self.rank),
+        }
     }
 
     pub async fn write(&self) -> Ranked<tokio::sync::RwLockWriteGuard<'_, T>> {

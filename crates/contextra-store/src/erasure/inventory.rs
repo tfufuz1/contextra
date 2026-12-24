@@ -118,7 +118,8 @@ async fn list(deps: &StoreDeps, dir: &Path) -> Result<Vec<std::path::PathBuf>, E
 
 /// Verweigert den Nachweis, wenn eine Datei unbekannt oder unreferenziert ist.
 ///
-/// Hält `flush_mutex`, damit kein Flush und keine Verdichtung währenddessen Dateien anlegt.
+/// Hält `flush_mutex`, damit kein Flush währenddessen Dateien anlegt. Verdichtung und
+/// Segment-Merge hält der Aufrufer über `rewrite_gate` an (`B-595`).
 ///
 /// # Errors
 /// [`ErasureError::Io`] nennt die betroffenen Dateien; der Auftrag bleibt wiederholbar.

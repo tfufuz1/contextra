@@ -1140,6 +1140,10 @@ impl LsmStorage {
             crate::lsm::lock_order::RANK_CATALOG_MUTEX,
             (),
         ));
+        let rewrite_gate = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
+            crate::lsm::lock_order::RANK_REWRITE_GATE,
+            (),
+        ));
         let mut compaction_engine_builder = CompactionEngine::new(
             config.compaction.clone(),
             Arc::clone(&snapshot_registry),
@@ -1149,6 +1153,7 @@ impl LsmStorage {
             Some(manifest.clone()),
         )
         .with_catalog_mutex(Arc::clone(&catalog_mutex))
+        .with_rewrite_gate(Arc::clone(&rewrite_gate))
         .with_spawner(lifetime.spawner())
         .with_pressure_rx(pressure_rx.clone())
         .with_vfs(Arc::clone(&vfs))
@@ -1268,6 +1273,7 @@ impl LsmStorage {
         )));
 
         let store_deps = crate::erasure::purge_lsm::StoreDeps {
+            rewrite_gate,
             data_dir: config.path.clone(),
             io: store_io.clone(),
             key_manager: key_manager.clone(),

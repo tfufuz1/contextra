@@ -1008,6 +1008,60 @@ async fn crash_between_swap_commit_and_pending_entry_leaves_no_orphan() {
     assert!(hits.is_empty(), "Canary nach Completed gefunden: {hits:#?}");
 }
 
+/// `B-595`: Eine Verdichtung, die gerade veröffentlicht, hat schon eine SSTable, die noch kein
+/// `MANIFEST` nennt. Das Siegel wartet sie ab, statt die Datei als unbekannt zu melden.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn seal_waits_for_a_running_compaction() {
+    let (fx, storage) = setup().await;
+    let storage = Arc::new(storage);
+    let id = fx.id();
+    let kernel = storage.erasure_kernel();
+    kernel.accept(&fx.req, &fx.plan).await.expect("accept");
+    kernel.publish_gate(id).await.expect("publish_gate");
+    purge_to_end(&storage, id).await;
+    put_flushed_neighbors(&storage).await;
+
+    let hold = Arc::clone(&fx.vfs.manifest_sync);
+    hold.armed.store(true, Ordering::SeqCst);
+    let compaction = tokio::spawn({
+        let storage = Arc::clone(&storage);
+        async move { storage.maybe_compact().await }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !hold.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("Verdichtung erreicht das MANIFEST nicht");
+
+    let ctx = RequestContext::new(TenantId::try_new(7).unwrap(), TxId(999));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, &fx.plan, ScanTechnique::Structural, fx.clock.as_ref())
+                .expect("scan")
+        })
+        .collect();
+    let seal = tokio::spawn({
+        let storage = Arc::clone(&storage);
+        async move { storage.erasure_kernel().seal(id, &witnesses).await }
+    });
+    // Das Siegel darf nicht entscheiden, solange die Verdichtung offen ist.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let decided_early = seal.is_finished();
+    hold.armed.store(false, Ordering::SeqCst);
+    assert!(compaction.await.expect("join").expect("compact"));
+    let sealed = seal.await.expect("join");
+    assert!(
+        !decided_early,
+        "Siegel vor Ende der Verdichtung: {sealed:?}"
+    );
+    let sealed = sealed.expect("seal");
+    assert!(sealed.guarantee.gated && sealed.guarantee.purged);
+}
+
 /// `B-17` (`D-34`): Ein gescheiterter Auftrag bleibt über den Neustart hinweg gesperrt.
 /// `Failed` ist nicht terminal; die Recovery muss sein Gate wieder installieren.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

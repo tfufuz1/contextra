@@ -349,6 +349,7 @@ const fn entry(name: &'static str, rank: u8, io_under_lock: bool) -> LockEntry {
 /// Laufzeit.
 pub const LOCK_INVENTORY: &[LockEntry] = &[
     entry("LsmPins::counts", 8, true),
+    entry("LsmStorage::rewrite_gate", 9, true),
     entry("LsmStorage::flush_mutex", 10, true),
     entry("StoreErasureKernel::state", 14, true),
     entry("LsmStorage::catalog_mutex", 20, true),
@@ -398,6 +399,10 @@ pub const LOCK_INVENTORY: &[LockEntry] = &[
 /// Am Code beobachtete Schachtelungen `(gehalten, darunter genommen)`.
 pub const NESTINGS: &[(&str, &str)] = &[
     ("LsmPins::counts", "SnapshotRegistry::active"),
+    ("LsmStorage::rewrite_gate", "LsmStorage::flush_mutex"),
+    ("LsmStorage::rewrite_gate", "LsmStorage::catalog_mutex"),
+    ("LsmStorage::rewrite_gate", "LsmStorage::sstables"),
+    ("LsmStorage::rewrite_gate", "StoreErasureKernel::state"),
     ("LsmStorage::flush_mutex", "LsmStorage::catalog_mutex"),
     ("LsmStorage::flush_mutex", "LsmStorage::state"),
     ("LsmStorage::flush_mutex", "LsmStorage::sstables"),

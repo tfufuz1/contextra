@@ -124,6 +124,8 @@ async fn merge_windows(
         if ctx.erasure.gate_ref().is_active() {
             break;
         }
+        // Die Ausgabe liegt bis zur Veröffentlichung in `staging/` (`B-595`).
+        let rewrite = deps.rewrite_gate.read().await;
         let state = deps.manifest.state();
         let segments = &state.latest_artifacts().segments;
         let Some(window) =
@@ -150,12 +152,14 @@ async fn merge_windows(
         let io_bytes = inputs
             .iter()
             .fold(merged.segment.len, |a, s| a.saturating_add(s.len));
+        let committed = commit_window(ctx, &inputs, merged).await?;
+        drop(rewrite);
+        if committed {
+            done = done.saturating_add(1);
+        }
         if let Some(delay) = bucket.charge_step(io_bytes) {
             tokio::time::sleep(delay).await;
             bucket.on_sleep_complete();
-        }
-        if commit_window(ctx, &inputs, merged).await? {
-            done = done.saturating_add(1);
         }
     }
     Ok(done)

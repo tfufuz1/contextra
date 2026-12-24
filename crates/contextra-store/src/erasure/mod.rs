@@ -1387,6 +1387,11 @@ impl ErasureKernel for StoreErasureKernel {
             // Ausstehende Dateilöschungen können Nutzdaten außerhalb jeder Scanner-Sicht
             // tragen (alte Segmente/SSTables nach dem Manifest-Wechsel): nie `Sealed`, solange
             // die Liste nicht leer ist (WPS-06). Ein Versuch, sie abzuarbeiten, geht voraus.
+            // `B-595`: Verdichtung und Merge zu Ende kommen lassen und bis zur Inventur keine neue
+            // beginnen. Sonst wäre ihre Ausgabe oder eine noch nicht entfernte Eingabe
+            // „unbekannt“.
+            let deps = self.deps_ref()?;
+            let _rewrites = deps.rewrite_gate.write().await;
             if self.pending.has_outstanding().await? {
                 self.pending.drain_pending().await?;
                 let outstanding_files = self.pending.snapshot_entries().await?.len();
@@ -1456,7 +1461,6 @@ impl ErasureKernel for StoreErasureKernel {
                 }
             }
 
-            let deps = self.deps_ref()?;
             // D-91: Quarantäne-Dateien, die Daten des Scopes tragen können, entsorgt die
             // ausdrückliche Löschung selbst; sie wartet nicht auf den Fristablauf.
             // B-55c: Uhr-Guard vor dem blockierenden Verzeichnis-I/O sofort freigeben.

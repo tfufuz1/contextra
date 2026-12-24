@@ -41,6 +41,8 @@ pub(crate) struct StoreDeps {
     pub manifest: Manifest,
     pub block_cache: Arc<BlockCache>,
     pub budget: Arc<ResourceTracker>,
+    /// Wer außerhalb von `flush_mutex` Dateien schreibt, liest; das Siegel schreibt (`B-595`).
+    pub rewrite_gate: Arc<crate::lsm::lock_order::OrderedRwLock<()>>,
     pub flush_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     pub sealed_wal_paths: Arc<Mutex<Vec<PathBuf>>>,
@@ -266,6 +268,8 @@ pub(crate) async fn erase_compact_tick(
                 .unwrap_or_else(|| "sst".to_string());
 
             cx.budget.acquire(IoClass::Erase, old_size).await?;
+            // Die Ersatzdatei ist bis zum Tausch in keinem `MANIFEST` (`B-595`).
+            let _rewrite = deps.rewrite_gate.read().await;
 
             let final_path = deps
                 .manifest
