@@ -71,7 +71,6 @@ pub(crate) struct HnswScratch {
     ep_buf: Vec<usize>,
     neighbors: Vec<u32>,
     hop2_neighbors: Vec<u32>,
-    query_sq8: Vec<u8>,
     /// Letzte Suche endete kooperativ vorzeitig (`B-45d`).
     stopped: bool,
 }
@@ -141,7 +140,6 @@ impl HnswIndexCore {
         ctx: &SearchContext<'_>,
         deleted: &roaring::RoaringTreemap,
         query: &[f32],
-        use_sq8: bool,
         layer: usize,
         scratch: &mut HnswScratch,
     ) -> Result<()> {
@@ -150,17 +148,15 @@ impl HnswIndexCore {
             candidates,
             ep_buf,
             neighbors,
-            query_sq8,
             ..
         } = scratch;
-        let query_q = use_sq8.then_some(query_sq8.as_slice());
         visited.reset(ctx.nodes.len());
         candidates.clear();
         let mut best: Option<Candidate> = None;
 
         for &e in ep_buf.iter() {
             if visited.insert(e) {
-                let distance = self.resolve_dist(e, query, query_q, ctx)?;
+                let distance = self.resolve_dist(e, query, ctx)?;
                 let cand = Candidate { index: e, distance };
                 if best.is_none_or(|b| cand.distance < b.distance) {
                     best = Some(cand);
@@ -180,7 +176,7 @@ impl HnswIndexCore {
                     self.cold.visited_dead_nodes.fetch_add(1, Ordering::Relaxed);
                 }
                 if visited.insert(neighbor) {
-                    let distance = self.resolve_dist(neighbor, query, query_q, ctx)?;
+                    let distance = self.resolve_dist(neighbor, query, ctx)?;
                     if best.is_none_or(|b| distance < b.distance) {
                         let cand = Candidate {
                             index: neighbor,
@@ -247,12 +243,6 @@ impl HnswIndex {
             return Ok(());
         }
         let total_nodes = view.total_nodes();
-        let use_sq8 = if let Some(q) = view.quantizer() {
-            q.quantize_into(query, &mut scratch.query_sq8)?;
-            true
-        } else {
-            false
-        };
         let ctx = view.ctx();
         let deleted = view.deleted();
         let max_layer = crate::casting::u64_to_usize(core.hot.max_layer.load(Ordering::SeqCst))?;
@@ -261,7 +251,7 @@ impl HnswIndex {
         core.hot.run_before_traversal_hook();
 
         for layer in (1..=max_layer).rev() {
-            core.greedy_descent_layer(&ctx, deleted, query, use_sq8, layer, scratch)?;
+            core.greedy_descent_layer(&ctx, deleted, query, layer, scratch)?;
         }
         if let Some(ram_ep) = core.hot.get_ram_entry_point() {
             if !scratch.ep_buf.contains(&ram_ep) {
@@ -279,11 +269,9 @@ impl HnswIndex {
             ep_buf,
             neighbors,
             hop2_neighbors,
-            query_sq8,
             stopped,
         } = scratch;
         let mut gate = StopGate::new(stop);
-        let query_q = use_sq8.then_some(query_sq8.as_slice());
         visited.reset(total_nodes);
         candidates.clear();
         results.clear();
@@ -294,7 +282,7 @@ impl HnswIndex {
         // Einstiegspunkte dürfen das Prädikat verfehlen: sie öffnen nur die Traversierung.
         for &e in ep_buf.iter() {
             if visited.insert(e) {
-                let distance = core.resolve_dist(e, query, query_q, &ctx)?;
+                let distance = core.resolve_dist(e, query, &ctx)?;
                 candidates.push(Reverse(Candidate { index: e, distance }));
                 if let Some(slot) = core.admit(e, &ctx, deleted, predicate)? {
                     results.push(Hit {
@@ -355,7 +343,7 @@ impl HnswIndex {
                 if gate.tick() {
                     break;
                 }
-                let distance = core.resolve_dist(idx, query, query_q, &ctx)?;
+                let distance = core.resolve_dist(idx, query, &ctx)?;
                 let better =
                     results.len() < ef || results.peek().is_some_and(|w| distance < w.distance);
                 if better {
@@ -381,12 +369,7 @@ impl HnswIndex {
 
         out.reserve(results.len());
         for h in results.drain() {
-            let distance = if use_sq8 {
-                core.resolve_dist(h.index, query, None, &ctx)?
-            } else {
-                h.distance
-            };
-            out.push((h.slot, distance));
+            out.push((h.slot, h.distance));
         }
         out.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         out.truncate(k);

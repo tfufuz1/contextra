@@ -1,6 +1,5 @@
 use bytes::Bytes;
 use contextra_ports::StorageEngine;
-use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::{BlockCache, SstableReader};
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_types::TxId;
@@ -152,15 +151,8 @@ async fn test_checkpoint_hmac_matches_wal_checkpoint() {
 
     storage.flush().await.unwrap();
 
-    let entries = Manifest::load(&config.path.join("MANIFEST")).await.unwrap();
-    let has_wal_checkpoint = entries
-        .iter()
-        .any(|e| matches!(e, ManifestEntry::WalCheckpointV5(_)));
-
-    assert!(
-        has_wal_checkpoint,
-        "Manifest must contain a WalCheckpointV5 entry after flush"
-    );
+    let manifest = crate::manifest_v3::ManifestFile::read(&config.path);
+    assert_eq!(manifest.retired_hwm_seq(), 1);
 }
 
 #[tokio::test]

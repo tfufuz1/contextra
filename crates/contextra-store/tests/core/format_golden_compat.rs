@@ -11,7 +11,6 @@
 
 use bytes::Bytes;
 use contextra_ports::{CatalogColId, DurableBatch, WalOp};
-use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::{BlockCache, SstableBuilder, SstableReader, SSTABLE_FORMAT_CURRENT};
 use contextra_store::wal::mfw5::{replay_segment_streaming, WalTailPolicy};
 use contextra_store::wal::KeyManager;
@@ -240,76 +239,27 @@ fn format_golden_mfw5_mid_log_corruption_fails_closed() {
 
 // ---------------------------------------------------------------- Manifest
 
-fn install_manifest(bytes: &[u8]) -> (TempDir, PathBuf) {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("MANIFEST");
-    std::fs::write(&path, bytes).expect("write manifest");
-    (dir, path)
-}
-
-fn live(entries: &[ManifestEntry]) -> Vec<PathBuf> {
-    Manifest::reconstruct_valid_sstables(entries)
-        .into_iter()
-        .map(|(path, _rank)| path)
-        .collect()
-}
-
-fn expected_manifest() -> Vec<PathBuf> {
-    vec![PathBuf::from("b.sst")]
-}
-
-fn has_add(entries: &[ManifestEntry], name: &str, tx: u64) -> bool {
-    entries.iter().any(|e| {
-        matches!(e, ManifestEntry::Add { path, max_tx }
-            if path == Path::new(name) && *max_tx == tx)
-    })
-}
-
+/// `MFMN` v1 und `CMAN` v2 gibt es nicht mehr; ein Bestand damit bleibt unberührt.
 #[tokio::test]
-async fn format_golden_manifest_v1_and_v2_load() {
+async fn format_golden_manifest_v1_and_v2_are_rejected_untouched() {
     for name in ["manifest_mfmn_v1.bin", "manifest_cman_v2.bin"] {
-        let (_dir, path) = install_manifest(&read_golden(name));
-        let entries = Manifest::load(&path).await.expect(name);
-        assert_eq!(live(&entries), expected_manifest(), "{name}");
-        assert!(has_add(&entries, "b.sst", 2), "{name}: max_tx");
-    }
-}
-
-#[tokio::test]
-async fn format_golden_manifest_v1_migrates_to_v2_on_open() {
-    let original = read_golden("manifest_mfmn_v1.bin");
-    let (dir, path) = install_manifest(&original);
-    drop(Manifest::open(&path).await.expect("open v1"));
-    let migrated = std::fs::read(&path).expect("read migrated");
-    assert_eq!(migrated.get(..5), Some(b"CMAN\x02".as_slice()));
-    assert_eq!(
-        std::fs::read(dir.path().join("MANIFEST.v1.bak")).expect("backup"),
-        original
-    );
-    let entries = Manifest::load(&path).await.expect("load migrated");
-    assert_eq!(live(&entries), expected_manifest());
-    assert!(has_add(&entries, "b.sst", 2));
-}
-
-#[tokio::test]
-async fn format_golden_manifest_torn_tail_and_corruption() {
-    for name in ["manifest_mfmn_v1.bin", "manifest_cman_v2.bin"] {
-        let mut torn = read_golden(name);
-        torn.truncate(torn.len() - 3);
-        let (_dir, path) = install_manifest(&torn);
-        let entries = Manifest::load(&path).await.expect(name);
-        // Der letzte Eintrag (`Remove a.sst`) ist abgerissen.
-        assert_eq!(
-            live(&entries),
-            vec![PathBuf::from("a.sst"), PathBuf::from("b.sst")],
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("MANIFEST");
+        std::fs::write(&path, read_golden(name)).expect("write manifest");
+        let opened = contextra_store::LsmStorage::open(contextra_store::LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..Default::default()
+        })
+        .await;
+        assert!(
+            matches!(
+                opened.map(|_| ()),
+                Err(ContextraError::UnsupportedStoreVersion { .. })
+            ),
             "{name}"
         );
-
-        let mut corrupt = read_golden(name);
-        // Header (5) + Längenfeld (4) + CRC: erstes Byte des ersten Frames danach.
-        *corrupt.get_mut(13).expect("offset") ^= 0xFF;
-        let (_dir, path) = install_manifest(&corrupt);
-        assert!(Manifest::load(&path).await.is_err(), "{name}");
+        assert_eq!(std::fs::read(&path).expect("read"), read_golden(name));
+        assert_eq!(std::fs::read_dir(dir.path()).expect("dir").count(), 1);
     }
 }
 
@@ -678,20 +628,4 @@ async fn format_golden_sst_sealed_index_reads_with_key_only() {
         assert_eq!(found.as_ref(), value.as_bytes(), "{name}");
         assert!(open_sst(&path).await.is_err(), "{name}: ohne Schlüssel");
     }
-}
-
-/// B-20: Katalog-Snapshot `ACT7` (Quelle `Retired` mit Slots) bleibt dekodierbar.
-#[test]
-fn format_golden_actor_state_act7_decodes() {
-    use contextra_store::lsm::catalog_state::CatalogState;
-    let bytes = read_golden("actor_state_act7.bin");
-    assert_eq!(bytes.get(..4), Some(&b"ACT7"[..]));
-    let state = CatalogState::decode(&bytes).expect("ACT7 decode");
-    let again = state.encode().expect("encode");
-    assert_eq!(
-        again.get(..4),
-        Some(&b"ACT8"[..]),
-        "neu geschrieben wird ACT8"
-    );
-    assert_eq!(CatalogState::decode(&again).expect("ACT8 decode"), state);
 }

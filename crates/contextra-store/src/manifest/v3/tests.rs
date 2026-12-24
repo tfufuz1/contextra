@@ -11,6 +11,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 const STORE_ID: [u8; 16] = [7; 16];
+const NOW: u64 = 1_700_000_000_000;
+
+impl ManifestEdit {
+    fn epoch_kek_id(mut self, epoch: NonZeroU64) -> Self {
+        self.epoch_kek_id = Some(epoch);
+        self
+    }
+}
 
 fn dir() -> &'static Path {
     Path::new("/d")
@@ -28,7 +36,7 @@ fn prepare(vfs: &CrashVfs) -> Result<StoreIo> {
 
 fn fresh(vfs: &CrashVfs, mac_key: Option<ManifestMacKey>) -> ManifestStore {
     let io = prepare(vfs).unwrap();
-    ManifestStore::create(io, dir(), STORE_ID, ProfileId::EDGE, mac_key).unwrap()
+    ManifestStore::create(io, dir(), STORE_ID, ProfileId::EDGE, mac_key, NOW).unwrap()
 }
 
 fn write_sst(store: &mut ManifestStore, content: &[u8]) -> Result<DurableFileWitness> {
@@ -58,7 +66,7 @@ fn full(vfs: &CrashVfs, mac_key: Option<ManifestMacKey>) -> ManifestStore {
     let mut store = fresh(vfs, mac_key);
     let sst = write_sst(&mut store, b"eine SSTable").unwrap();
     let edit = ManifestEdit::default()
-        .add_sst(sst)
+        .add_sst(sst, NOW - 5)
         .checkpoint(cut(3, 24, 41))
         .confirmed_wal(WalPosition {
             seg_id: 3,
@@ -66,7 +74,7 @@ fn full(vfs: &CrashVfs, mac_key: Option<ManifestMacKey>) -> ManifestStore {
         })
         .epoch_kek_id(NonZeroU64::MIN)
         .extension(EXT_DERIVED_FILES, Some(b"verweise".to_vec()));
-    store.publish(edit).unwrap();
+    store.publish(edit, NOW).unwrap();
     store
 }
 
@@ -100,22 +108,22 @@ fn roundtrip_with_and_without_key() {
         let store = full(&vfs, mac_key.clone());
         let loaded = load(&vfs, dir(), mac_key.as_ref()).unwrap().unwrap();
         assert_eq!(&loaded, store.current());
-        assert_eq!(loaded.generation(), 2);
-        assert_eq!(loaded.store_id(), &STORE_ID);
-        assert_eq!(loaded.profile(), ProfileId::EDGE);
+        assert_eq!(loaded.generation, 2);
+        assert_eq!(loaded.store_id, STORE_ID);
+        assert_eq!(loaded.profile, ProfileId::EDGE);
         assert_eq!(loaded.checkpoint(), cut(3, 24, 41));
-        assert_eq!(loaded.epoch_kek_id(), Some(NonZeroU64::MIN));
+        assert_eq!(loaded.epoch_kek_id, Some(NonZeroU64::MIN));
         assert_eq!(
             loaded.extension(EXT_DERIVED_FILES),
             Some(b"verweise".as_slice())
         );
         assert_eq!(loaded.ssts().len(), 1);
-        assert_eq!(loaded.ssts()[0].file_len(), 12);
+        assert_eq!(loaded.ssts()[0].file_len, 12);
         assert_eq!(
             loaded.ssts()[0].digest,
             *blake3::hash(b"eine SSTable").as_bytes()
         );
-        loaded.verify_ssts(&vfs, dir(), true).unwrap();
+        assert_intact(&vfs, &loaded);
     }
 }
 
@@ -138,8 +146,12 @@ fn layout_is_fixed() {
     assert_eq!((u64_at(80), u64_at(88)), (24, 500));
     assert_eq!(bytes[96..112], [0xA5; 16]);
     assert_eq!(u64_at(112), 1);
-    assert_eq!((u32_at(120), u32_at(124)), (1, 1));
-    assert_eq!(bytes.len(), 128 + 48 + 8 + 8 + 64);
+    assert_eq!(u64_at(120), NOW);
+    assert_eq!((u32_at(128), u32_at(132)), (1, 1));
+    // SSTable: Kennung, Länge, ältester Grabstein, Digest.
+    assert_eq!((u64_at(136), u64_at(144), u64_at(152)), (1, 12, NOW - 5));
+    assert_eq!(bytes[160..192], *blake3::hash(b"eine SSTable").as_bytes());
+    assert_eq!(bytes.len(), 136 + 56 + 8 + 8 + 64);
 }
 
 #[test]
@@ -188,14 +200,14 @@ fn forged_sizes_do_not_allocate() {
     let good = on_disk(&vfs);
     let ext_len_at = FIXED_LEN + SST_ENTRY_LEN + 4;
     for (at, value) in [
-        (120, u32::MAX),
-        (120, MAX_SST_ENTRIES as u32),
-        (120, 2),
-        (120, 0),
-        (124, u32::MAX),
-        (124, MAX_EXTENSIONS as u32),
-        (124, 2),
-        (124, 0),
+        (128, u32::MAX),
+        (128, MAX_SST_ENTRIES as u32),
+        (128, 2),
+        (128, 0),
+        (132, u32::MAX),
+        (132, MAX_EXTENSIONS as u32),
+        (132, 2),
+        (132, 0),
         (ext_len_at, u32::MAX),
         (ext_len_at, MAX_LEN as u32),
         (ext_len_at, 7),
@@ -225,13 +237,14 @@ fn impossible_content_is_damage() {
     let vfs = CrashVfs::new(CrashSeed(6));
     full(&vfs, None);
     let good = on_disk(&vfs);
-    let patches: [(usize, &[u8]); 9] = [
+    let patches: [(usize, &[u8]); 10] = [
         (24, &[0; 8]),                                // generation 0
         (32, &[0; 16]),                               // store_id fehlt
         (48, &[9, 0, 0, 0]),                          // Profil
         (56, &[1, 0, 0, 0, 0, 0, 0, 0]),              // next_sst_id <= sst_id
         (80, &[23, 0, 0, 0, 0, 0, 0, 0]),             // Schnitt im Kopf
         (88, &[23, 0, 0, 0, 0, 0, 0, 0]),             // Grenze vor dem Schnitt
+        (120, &[0; 8]),                               // Grabstein nach der höchsten Uhrzeit
         (FIXED_LEN, &[0; 8]),                         // sst_id 0
         (FIXED_LEN + 8, &[0; 8]),                     // leere SSTable
         (FIXED_LEN + SST_ENTRY_LEN + 8 + 8, &[1; 1]), // MAC ohne Schlüssel
@@ -308,7 +321,7 @@ fn unknown_extension_blocks_only_when_critical() {
         flags: 0,
         value: b"spaeter".to_vec(),
     });
-    store.publish(ManifestEdit::default()).unwrap();
+    store.publish(ManifestEdit::default(), NOW).unwrap();
     let loaded = load_plain(&vfs).unwrap().unwrap();
     assert_eq!(loaded.extension(0x7000), Some(b"spaeter".as_slice()));
 
@@ -318,7 +331,10 @@ fn unknown_extension_blocks_only_when_critical() {
     assert!(is_foreign_version(ManifestV3::decode(&bytes, None)));
 
     let unknown = ManifestEdit::default().extension(0x7001, Some(Vec::new()));
-    assert!(store.publish(unknown).is_err(), "nie Unlesbares schreiben");
+    assert!(
+        store.publish(unknown, NOW).is_err(),
+        "nie Unlesbares schreiben"
+    );
     assert_eq!(store.poison_cause(), None);
 }
 
@@ -329,17 +345,12 @@ fn publication_order_may_differ_from_allocation_order() {
     let compaction = write_sst(&mut store, b"verdichtet").unwrap();
     let flush = write_sst(&mut store, b"geflusht").unwrap();
     store
-        .publish(ManifestEdit::default().add_sst(flush))
+        .publish(ManifestEdit::default().add_sst(flush, 0), NOW)
         .unwrap();
     store
-        .publish(ManifestEdit::default().add_sst(compaction))
+        .publish(ManifestEdit::default().add_sst(compaction, 0), NOW)
         .unwrap();
-    let ids: Vec<u64> = store
-        .current()
-        .ssts()
-        .iter()
-        .map(SstEntry::sst_id)
-        .collect();
+    let ids: Vec<u64> = store.current().ssts().iter().map(|e| e.sst_id).collect();
     assert_eq!(ids, [1, 2]);
 }
 
@@ -354,7 +365,7 @@ fn refused_edits_change_nothing() {
         ManifestEdit::default().checkpoint(cut(4, 24, 40)),
     ];
     for edit in backwards {
-        assert!(store.publish(edit).is_err());
+        assert!(store.publish(edit, NOW).is_err());
     }
     assert_eq!((vfs.op_count(), store.current().clone()), before);
 
@@ -377,7 +388,7 @@ fn refused_edits_change_nothing() {
     store.allocate_sst_id().unwrap();
     for witness in foreign {
         assert!(store
-            .publish(ManifestEdit::default().add_sst(witness))
+            .publish(ManifestEdit::default().add_sst(witness, 0), NOW)
             .is_err());
     }
     assert_eq!(store.current(), &before.1);
@@ -391,7 +402,7 @@ fn ids_on_disk_are_not_reused() {
     let io = store.io.clone();
     drop(store);
     let loaded = load_plain(&vfs).unwrap().unwrap();
-    let mut store = ManifestStore::resume(io, dir(), loaded, None, Some(17)).unwrap();
+    let mut store = ManifestStore::resume(io, dir(), loaded, None, Some(17), NOW).unwrap();
     assert_eq!(store.allocate_sst_id().unwrap(), 18);
 }
 
@@ -401,28 +412,34 @@ fn short_writes_keep_length_and_digest() {
     let mut store = fresh(&vfs, None);
     vfs.short_write(dir(), 0, 3);
     let sst = write_sst(&mut store, b"in kleinen Stuecken").unwrap();
-    assert_eq!(sst.len(), 19);
-    store.publish(ManifestEdit::default().add_sst(sst)).unwrap();
+    assert_eq!(sst.len, 19);
+    store
+        .publish(ManifestEdit::default().add_sst(sst, 0), NOW)
+        .unwrap();
     let loaded = load_plain(&vfs).unwrap().unwrap();
-    loaded.verify_ssts(&vfs, dir(), true).unwrap();
+    assert_intact(&vfs, &loaded);
+}
+
+/// Jede genannte SSTable ist da und trägt genau den Inhalt, den ihr Digest nennt.
+fn assert_intact(vfs: &CrashVfs, manifest: &ManifestV3) {
+    manifest.verify_ssts(vfs, dir()).unwrap();
+    for entry in manifest.ssts() {
+        let bytes = vfs.read(&dir().join(entry.file_name())).unwrap();
+        assert_eq!(blake3::hash(&bytes), blake3::Hash::from(entry.digest));
+    }
 }
 
 #[test]
-fn missing_shortened_or_changed_sst_is_reported() {
+fn missing_or_shortened_sst_is_reported() {
     let vfs = CrashVfs::new(CrashSeed(14));
     let store = full(&vfs, None);
     let path = dir().join(store.current().ssts()[0].file_name());
-    let check = |digests| store.current().verify_ssts(&vfs, dir(), digests);
-    vfs.write_atomic(&path, b"eine SSTablf").unwrap();
-    check(false).unwrap();
-    assert!(matches!(
-        check(true),
-        Err(ContextraError::SegmentCorrupt(_))
-    ));
+    let check = || store.current().verify_ssts(&vfs, dir());
+    check().unwrap();
     vfs.write_atomic(&path, b"eine SSTabl").unwrap();
-    assert!(check(false).is_err());
+    assert!(matches!(check(), Err(ContextraError::SegmentCorrupt(_))));
     vfs.remove_file(&path).unwrap();
-    assert!(check(false).is_err());
+    assert!(matches!(check(), Err(ContextraError::SegmentCorrupt(_))));
 }
 
 /// Veröffentlichung = anlegen, schreiben, `fsync`, `rename`, `sync_dir`. Je Stelle: Wer darf es
@@ -446,7 +463,7 @@ fn failure_at_every_step_poisons_or_leaves_the_old_generation() {
             let vfs = CrashVfs::new(CrashSeed(15));
             let mut store = full(&vfs, None);
             vfs.fail_op(vfs.op_count() + step, kind);
-            let error = store.publish(ManifestEdit::default()).unwrap_err();
+            let error = store.publish(ManifestEdit::default(), NOW).unwrap_err();
             assert_eq!(store.poison_cause(), poison, "Schritt {step}, {kind:?}");
             assert_eq!(
                 crate::io_seam::is_replaced_sync_open(&error),
@@ -454,13 +471,13 @@ fn failure_at_every_step_poisons_or_leaves_the_old_generation() {
                 "Schritt {step}, {kind:?}"
             );
             let ops = vfs.op_count();
-            let again = store.publish(ManifestEdit::default());
+            let again = store.publish(ManifestEdit::default(), NOW);
             if poison.is_some() {
                 assert!(matches!(again, Err(ContextraError::Poisoned { .. })));
                 assert_eq!(vfs.op_count(), ops, "kein Zugriff nach dem Vergiften");
             } else {
                 again.unwrap();
-                assert_eq!(load_plain(&vfs).unwrap().unwrap().generation(), 3);
+                assert_eq!(load_plain(&vfs).unwrap().unwrap().generation, 3);
             }
         }
     }
@@ -473,13 +490,13 @@ fn resume_makes_an_ambiguous_generation_durable() {
     let vfs = CrashVfs::new(CrashSeed(16));
     let mut store = full(&vfs, None);
     vfs.fail_op(vfs.op_count() + 5, ErrKind::Io);
-    assert!(store.publish(ManifestEdit::default()).is_err());
-    let generation = |vfs: &CrashVfs| load_plain(vfs).unwrap().unwrap().generation();
+    assert!(store.publish(ManifestEdit::default(), NOW).is_err());
+    let generation = |vfs: &CrashVfs| load_plain(vfs).unwrap().unwrap().generation;
     assert_eq!(generation(&vfs), 3);
     assert_eq!(generation(&vfs.restart(CrashPolicy::DropUnsynced)), 2);
 
     let loaded = load_plain(&vfs).unwrap().unwrap();
-    ManifestStore::resume(store.io.clone(), dir(), loaded, None, None).unwrap();
+    ManifestStore::resume(store.io.clone(), dir(), loaded, None, None, NOW).unwrap();
     assert_eq!(generation(&vfs.restart(CrashPolicy::DropUnsynced)), 4);
 }
 
@@ -490,7 +507,7 @@ fn full_disk_does_not_prevent_opening() {
     let loaded = load_plain(&vfs).unwrap().unwrap();
     vfs.fail_write(dir(), 0, ErrKind::NoSpace);
     let resumed =
-        ManifestStore::resume(store.io.clone(), dir(), loaded.clone(), None, None).unwrap();
+        ManifestStore::resume(store.io.clone(), dir(), loaded.clone(), None, None, NOW).unwrap();
     assert_eq!(resumed.current(), &loaded);
     assert_eq!(resumed.poison_cause(), None);
 }
@@ -498,18 +515,21 @@ fn full_disk_does_not_prevent_opening() {
 /// Vier Generationen: leer, eine SSTable, Verdichtung mit Entfernen der alten Datei, Schnitt.
 fn lifecycle(vfs: &CrashVfs, acked: &Cell<u64>) -> Result<()> {
     let io = prepare(vfs)?;
-    let mut store = ManifestStore::create(io, dir(), STORE_ID, ProfileId::EDGE, None)?;
+    let mut store = ManifestStore::create(io, dir(), STORE_ID, ProfileId::EDGE, None, NOW)?;
     acked.set(1);
     let first = write_sst(&mut store, b"erste Fassung")?;
-    let first_path = first.path().to_path_buf();
-    store.publish(ManifestEdit::default().add_sst(first))?;
+    let first_path = first.path.clone();
+    store.publish(ManifestEdit::default().add_sst(first, 0), NOW)?;
     acked.set(2);
     let second = write_sst(&mut store, b"zweite Fassung")?;
-    store.publish(ManifestEdit::default().add_sst(second).remove_sst(1))?;
+    store.publish(
+        ManifestEdit::default().add_sst(second, 0).remove_sst(1),
+        NOW,
+    )?;
     acked.set(3);
     vfs.remove_file(&first_path)?;
     vfs.sync_dir(dir())?;
-    store.publish(ManifestEdit::default().checkpoint(cut(2, 24, 9)))?;
+    store.publish(ManifestEdit::default().checkpoint(cut(2, 24, 9)), NOW)?;
     acked.set(4);
     Ok(())
 }
@@ -540,12 +560,13 @@ fn crash_at_every_step_yields_a_complete_generation() {
                     Err(format!("Generation {acked} war bestätigt, MANIFEST fehlt"))
                 };
             };
-            let generation = loaded.generation();
+            let generation = loaded.generation;
             if generation != acked && generation != acked + 1 {
                 return Err(format!("Generation {generation}, bestätigt {acked}"));
             }
-            loaded.verify_ssts(vfs, dir(), true).map_err(text)?;
-            let ids: Vec<u64> = loaded.ssts().iter().map(SstEntry::sst_id).collect();
+            loaded.verify_ssts(vfs, dir()).map_err(text)?;
+            assert_intact(vfs, &loaded);
+            let ids: Vec<u64> = loaded.ssts().iter().map(|e| e.sst_id).collect();
             let expected: &[u64] = match generation {
                 1 => &[],
                 2 => &[1],
@@ -555,9 +576,9 @@ fn crash_at_every_step_yields_a_complete_generation() {
                 return Err(format!("Generation {generation} nennt {ids:?}"));
             }
             let io = StoreIo::new(Arc::new(vfs.clone()));
-            ManifestStore::resume(io, dir(), loaded, None, None).map_err(text)?;
+            ManifestStore::resume(io, dir(), loaded, None, None, NOW).map_err(text)?;
             let again = load_plain(vfs).map_err(text)?;
-            if again.map(|m| m.generation()) != Some(generation + 1) {
+            if again.map(|m| m.generation) != Some(generation + 1) {
                 return Err("nach dem Öffnen nicht neu geschrieben".into());
             }
             Ok(())
@@ -578,30 +599,21 @@ fn confirmed_boundary_separates_damage_from_torn_tail() {
     let edit = ManifestEdit::default()
         .checkpoint(cut(3, 24, 9))
         .confirmed_wal(at(4, 500));
-    store.publish(edit).unwrap();
-    let confirms = |store: &ManifestStore, pos| store.current().confirms_frame_at(pos);
-    assert!(!confirms(&store, at(2, 100)), "vor dem Schnitt");
-    assert!(confirms(&store, at(3, 9_000)));
-    assert!(confirms(&store, at(4, 24)));
-    assert!(confirms(&store, at(4, 499)));
-    assert!(!confirms(&store, at(4, 500)));
-    assert!(!confirms(&store, at(5, 24)));
+    store.publish(edit, NOW).unwrap();
+    let confirmed = |store: &ManifestStore| store.current().confirmed_wal();
+    assert_eq!(confirmed(&store), at(4, 500));
 
-    // Ein neues Segment ohne Frame behauptet nichts, das alte bleibt bestätigt.
+    // Ein neues Segment ohne Frame behauptet nichts über sich.
     let edit = ManifestEdit::default().confirmed_wal(at(5, 24));
-    store.publish(edit).unwrap();
-    assert!(confirms(&store, at(4, 500)));
-    assert!(!confirms(&store, at(5, 0)));
+    store.publish(edit, NOW).unwrap();
+    assert_eq!(confirmed(&store), at(5, 0));
 
     // Der Schnitt zieht die Grenze mit; rückwärts läuft sie nie.
-    store
-        .publish(ManifestEdit::default().checkpoint(cut(6, 24, 20)))
-        .unwrap();
-    store
-        .publish(ManifestEdit::default().confirmed_wal(at(3, 30)))
-        .unwrap();
-    assert!(!confirms(&store, at(5, 24)));
-    assert!(!confirms(&store, at(6, 24)));
+    let edit = ManifestEdit::default().checkpoint(cut(6, 24, 20));
+    store.publish(edit, NOW).unwrap();
+    let edit = ManifestEdit::default().confirmed_wal(at(3, 30));
+    store.publish(edit, NOW).unwrap();
+    assert_eq!(confirmed(&store), at(6, 0));
 }
 
 #[test]
@@ -642,9 +654,9 @@ async fn built_sst_matches_its_witness_or_leaves_nothing() {
     let witness = build(&vfs, &path).await.unwrap();
     let steps = vfs.op_count() - before;
     store
-        .publish(ManifestEdit::default().add_sst(witness))
+        .publish(ManifestEdit::default().add_sst(witness, 0), NOW)
         .unwrap();
-    store.current().verify_ssts(&vfs, dir(), true).unwrap();
+    assert_intact(&vfs, store.current());
 
     // Ohne `sync_dir` als letzten Schritt: Danach steht der Name schon.
     for step in 1..steps {
@@ -654,4 +666,29 @@ async fn built_sst_matches_its_witness_or_leaves_nothing() {
         assert!(build(&vfs, &path).await.is_err(), "Schritt {step}");
         assert!(vfs.read_dir(dir()).unwrap().is_empty(), "Schritt {step}");
     }
+}
+
+/// Die Uhr eines Geräts ohne Batterie beginnt bei null: Die veröffentlichte Zeit fällt nie, und
+/// kein Grabstein datiert in die Zukunft, sonst liefe seine Frist zu lang.
+#[test]
+fn clock_never_runs_backwards() {
+    let vfs = CrashVfs::new(CrashSeed(21));
+    let mut store = fresh(&vfs, None);
+    store.publish(ManifestEdit::default(), NOW + 10).unwrap();
+    let sst = write_sst(&mut store, b"mit Grabstein").unwrap();
+    store
+        .publish(ManifestEdit::default().add_sst(sst, NOW + 99), 3)
+        .unwrap();
+    let loaded = load_plain(&vfs).unwrap().unwrap();
+    assert_eq!(loaded.clock_hwm_unix_ms, NOW + 10);
+    let stamps: Vec<u64> = loaded
+        .ssts()
+        .iter()
+        .map(|e| e.oldest_tombstone_unix_ms)
+        .collect();
+    assert_eq!(stamps, [NOW + 10]);
+
+    let io = store.io.clone();
+    let resumed = ManifestStore::resume(io, dir(), loaded, None, None, 0).unwrap();
+    assert_eq!(resumed.current().clock_hwm_unix_ms, NOW + 10);
 }

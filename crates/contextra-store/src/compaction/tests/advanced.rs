@@ -969,11 +969,17 @@ async fn test_tombstone_retention_floor_with_active_snapshot() {
 
     let tmp = TempDir::new().expect("temp dir");
     let bc = create_block_cache(1);
-    let manifest = Arc::new(
-        crate::manifest::Manifest::open(tmp.path().join("MANIFEST"))
-            .await
-            .expect("manifest"),
-    );
+    let access = crate::manifest::ManifestAccess::new(
+        crate::io_seam::StoreEnv::system().io,
+        tmp.path(),
+        Arc::new(contextra_ports::SystemClock::new()),
+        None,
+    )
+    .expect("access");
+    let manifest = access
+        .create([1; 16], contextra_types::ProfileId::STANDARD)
+        .await
+        .expect("manifest");
     let registry = Arc::new(SnapshotRegistry::new());
 
     let config = CompactionConfig {

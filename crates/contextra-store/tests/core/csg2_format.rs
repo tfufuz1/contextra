@@ -163,16 +163,15 @@ fn dir_snapshot(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec
 /// typisiert abgelehnt und bleibt bitgleich (`D-92`).
 #[tokio::test]
 async fn store_format_6_with_legacy_segments_is_rejected_untouched() {
-    use contextra_store::manifest::{Manifest, ManifestEntry};
     use contextra_store::{LsmConfig, LsmStorage};
 
     let dir = tempfile::tempdir().unwrap();
-    let manifest = Manifest::open(&dir.path().join("MANIFEST")).await.unwrap();
-    manifest
-        .append(&ManifestEntry::StoreFormat { version: 6 })
-        .await
-        .unwrap();
-    drop(manifest);
+    // `CMAN` v2 trug `store_format` 6 bis 8; schon die Kennung entscheidet.
+    std::fs::write(
+        dir.path().join("MANIFEST"),
+        include_bytes!("../fixtures/golden/manifest_cman_v2.bin"),
+    )
+    .unwrap();
     std::fs::write(
         dir.path()
             .join("vec-t0-c1-g0-s00000000000000000001-p0000.vseg"),

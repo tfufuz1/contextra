@@ -116,13 +116,6 @@ impl HnswIndexCore {
 
         let vector_data = if self.cold.source.is_some() {
             VectorData::Shared(id)
-        } else if self.cold.config.quantize {
-            let q_guard = self.cold.quantizer.read();
-            if let Some(q) = q_guard.as_ref() {
-                VectorData::U8(q.quantize(vector)?)
-            } else {
-                VectorData::F32(vector.to_vec())
-            }
         } else {
             VectorData::F32(vector.to_vec())
         };
@@ -134,8 +127,6 @@ impl HnswIndexCore {
         // locks the same tiers itself (V-04).
         let ram_nodes_count = self.hot.nodes.read().len();
         let new_idx = ram_nodes_count + offset;
-
-        let query_quantized: Option<Vec<u8>> = None;
 
         let mut ep = Vec::new();
         let mut batch_global_ep = None;
@@ -205,7 +196,6 @@ impl HnswIndexCore {
         for layer in (new_layer + 1..=current_max_layer).rev() {
             let best = self.search_layer_with_scratch(
                 vector,
-                query_quantized.as_deref(),
                 &ep,
                 (1, layer),
                 batch_ref,
@@ -229,7 +219,6 @@ impl HnswIndexCore {
 
             let neighbors = self.search_layer_with_scratch(
                 vector,
-                query_quantized.as_deref(),
                 &ep,
                 (self.cold.config.ef_construction, layer),
                 batch_ref,
@@ -240,7 +229,6 @@ impl HnswIndexCore {
                 nodes: &nodes_read,
                 prior_prepared,
                 backlink_map: Some(&batch_ctx.backlink_map),
-                quantizer: None,
                 arena: &self.hot.arena,
             };
             let selected = self.select_neighbors_heuristic_with_batch(
@@ -297,7 +285,6 @@ impl HnswIndexCore {
                                 nodes: &nodes_read,
                                 prior_prepared,
                                 backlink_map: Some(&batch_ctx.backlink_map),
-                                quantizer: None,
                                 arena: &self.hot.arena,
                             };
                             let dist = self.compute_symmetric_distance_hybrid_with_batch(
@@ -318,7 +305,6 @@ impl HnswIndexCore {
                             nodes: &nodes_read,
                             prior_prepared,
                             backlink_map: Some(&batch_ctx.backlink_map),
-                            quantizer: None,
                             arena: &self.hot.arena,
                         };
                         self.select_neighbors_heuristic_with_batch(
@@ -511,7 +497,6 @@ impl HnswIndexCore {
                                     nodes: &nodes_read,
                                     prior_prepared: &[],
                                     backlink_map: Some(&batch_ctx.backlink_map),
-                                    quantizer: None,
                                     arena: &self.hot.arena,
                                 };
                                 let dist = self.compute_symmetric_distance_hybrid_with_batch(
@@ -531,7 +516,6 @@ impl HnswIndexCore {
                                 nodes: &nodes_read,
                                 prior_prepared: &[],
                                 backlink_map: Some(&batch_ctx.backlink_map),
-                                quantizer: None,
                                 arena: &self.hot.arena,
                             };
                             self.select_neighbors_heuristic_with_batch(

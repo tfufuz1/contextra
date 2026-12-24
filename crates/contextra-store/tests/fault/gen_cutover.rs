@@ -17,6 +17,7 @@ use contextra_types::{
     CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DocKey, GenerationId,
     TenantId,
 };
+use std::collections::BTreeSet;
 
 const COL: CatalogColId = CatalogColId(1);
 
@@ -136,12 +137,18 @@ async fn resolved(s: &LsmStorage) -> (GenerationId, Vec<Option<Vec<u8>>>) {
     (m.gen, recs)
 }
 
-fn stage_files(dir: &std::path::Path) -> Vec<String> {
+fn sst_files(dir: &std::path::Path) -> BTreeSet<String> {
     std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| n.contains(".stage."))
+        .filter(|n| n.ends_with(".sst"))
         .collect()
+}
+
+/// Das `MANIFEST` nennt genau die vorhandenen SSTables.
+fn assert_no_orphans(dir: &std::path::Path) {
+    let manifest = crate::manifest_v3::ManifestFile::read(dir);
+    assert_eq!(manifest.sst_names(), sst_files(dir));
 }
 
 fn expected_after_cutover() -> (GenerationId, Vec<Option<Vec<u8>>>) {
@@ -199,7 +206,7 @@ async fn cutover_moves_referenced_records_and_survives_reopen() {
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
     assert_eq!(resolved(&s).await, expected_after_cutover());
     assert_eq!(record(&s, 1, 2).await, Some(b"neu".to_vec()));
-    assert!(stage_files(dir.path()).iter().all(|n| n.ends_with(".sst")));
+    assert_no_orphans(dir.path());
 }
 
 /// T-CUT-1: Der Cutover-Frame scheitert vor dem ersten Byte. Nach dem Öffnen gilt `g`
@@ -207,9 +214,10 @@ async fn cutover_moves_referenced_records_and_survives_reopen() {
 #[tokio::test]
 async fn failed_cutover_frame_leaves_old_generation_and_removes_stage() {
     let dir = tempfile::tempdir().unwrap();
-    {
+    let before = {
         let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
         seed(&s).await;
+        let before = sst_files(dir.path());
         let _fail = s
             .faults()
             .arm(TxMatch::Any, Action::Fail(std::io::ErrorKind::Other));
@@ -221,12 +229,10 @@ async fn failed_cutover_frame_leaves_old_generation_and_removes_stage() {
             ),
             "{err:?}"
         );
-        assert_eq!(
-            stage_files(dir.path()).len(),
-            1,
-            "Stage-SST vor dem Neustart"
-        );
-    }
+        let staged = sst_files(dir.path()).difference(&before).count();
+        assert_eq!(staged, 1, "Stage-SST vor dem Neustart");
+        before
+    };
     let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
     assert_eq!(
         resolved(&s).await,
@@ -237,11 +243,8 @@ async fn failed_cutover_frame_leaves_old_generation_and_removes_stage() {
     );
     assert_eq!(record(&s, 1, 0).await, None, "Waise ausgetragen");
     assert_eq!(vector(&s, 1, 0).await, None, "Waise ausgetragen");
-    assert!(
-        stage_files(dir.path()).is_empty(),
-        "{:?}",
-        stage_files(dir.path())
-    );
+    assert_eq!(sst_files(dir.path()), before, "Stage-SST entfernt");
+    assert_no_orphans(dir.path());
     // Der nächste Versuch gelingt und vergibt dieselbe Generation.
     let report = s.compact_collection(tenant(), COL).await.unwrap();
     assert_eq!(report.new_gen, GenerationId(1));

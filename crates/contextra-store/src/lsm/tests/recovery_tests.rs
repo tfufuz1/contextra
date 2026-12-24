@@ -211,53 +211,6 @@ async fn test_startup_flush_before_wal_cleanup() {
     }
 }
 
-#[cfg_attr(miri, ignore = "requires OS fsync")]
-#[tokio::test]
-async fn test_wal_uuid_sidecar_cleaned_up_on_startup() {
-    let tmp = TempDir::new().expect("temp dir");
-    let config = LsmConfig {
-        path: tmp.path().to_path_buf(),
-        memtable_size_limit: 1024 * 1024,
-        max_ram_mb: 64,
-        tx_timeout: Duration::from_secs(60),
-        compaction: CompactionConfig::default(),
-        encryption_passphrase: None,
-        ..Default::default()
-    };
-
-    {
-        let storage = LsmStorage::new(config.clone())
-            .await
-            .expect("create storage");
-        let tx1 = TxId::new(1);
-        storage.put(tx1, b"key1", b"val1").await.unwrap();
-        storage.commit(tx1).await.unwrap();
-        storage.force_flush().await.unwrap();
-
-        let tx2 = TxId::new(2);
-        storage.put(tx2, b"key2", b"val2").await.unwrap();
-        storage.commit(tx2).await.unwrap();
-    }
-
-    let uuid_path = tmp.path().join("wal-00000000000000000000.log.uuid");
-    tokio::fs::write(&uuid_path, b"test-uuid-content")
-        .await
-        .unwrap();
-    assert!(
-        uuid_path.exists(),
-        "Dummy .uuid file must exist before startup cleanup"
-    );
-
-    {
-        let _storage = LsmStorage::new(config).await.expect("reopen storage");
-
-        assert!(
-            !uuid_path.exists(),
-            "WAL .uuid sidecar file must be cleaned up during startup recovery"
-        );
-    }
-}
-
 /// `SB-19` (PLAN Schritt 2): Der Block-Cache bekommt seinen Anteil aus `max_ram_mb`
 /// (SPEC §11: 25 %), ohne feste Untergrenze darüber.
 #[cfg_attr(miri, ignore = "requires OS fsync")]

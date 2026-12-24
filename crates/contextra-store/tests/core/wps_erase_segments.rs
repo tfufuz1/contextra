@@ -255,6 +255,55 @@ async fn erase_document_purges_vector_and_text_segments() {
     );
 }
 
+/// F1 (`B-594`): Verschlüsselte Text-Segmente tragen den Analyzer-Fingerabdruck im Kopf. Das
+/// Neuschreiben im selben Prozess muss sie lesen können, mit und ohne Vektoren.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_purges_encrypted_text_segments_with_analyzer_fingerprint() {
+    for with_vectors in [true, false] {
+        let dir = tempdir().unwrap();
+        let cfg = LsmConfig {
+            path: dir.path().to_path_buf(),
+            encryption_passphrase: Some(Arc::new(contextra_crypto::SecretString::new(
+                "f1-passphrase".into(),
+            ))),
+            ..Default::default()
+        };
+        let applier = Arc::new(DeltaApplier {
+            analyzer_fp: Some(0x1234_5678_9abc_def0),
+            ..DeltaApplier::default()
+        });
+        let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
+        setup(&store).await;
+        put_chunks(&store, 0, VICTIM).await;
+        if with_vectors {
+            put_canary(&store).await;
+        } else {
+            let o = store
+                .submit_commit(CommitRequest::SubmitBatch {
+                    ops: vec![StagedOp::PutChunk {
+                        tenant: TenantId::SYSTEM,
+                        col: CatalogColId(1),
+                        record_bytes: Bytes::from(format!("{CANARY} geheim")),
+                        vector: None,
+                    }],
+                })
+                .await;
+            assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
+        }
+        put_chunks(&store, VICTIM + 1, 5).await;
+        store.force_flush().await.unwrap();
+
+        let kernel = store.erasure_kernel();
+        let id = ErasureId([0xf1; 16]);
+        let (req, scope) = victim_scope(id);
+        kernel.accept(&req, &scope).await.unwrap();
+        kernel.publish_gate(id).await.unwrap();
+        drive_purge(&store, id).await;
+        drop(kernel);
+        store.close().await.unwrap();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // WPS-06 Crash-Matrix: Neuschreiben → Manifest → Unlink → `sync_dir`, ENOSPC.
 // ---------------------------------------------------------------------------
@@ -390,7 +439,7 @@ impl Vfs for SharedVfs {
         if path
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with("MANIFEST"))
+            .is_some_and(|n| n.contains("MANIFEST"))
         {
             return Ok(Box::new(FailingManifest {
                 inner: file,

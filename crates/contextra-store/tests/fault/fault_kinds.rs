@@ -79,8 +79,8 @@ async fn fsyncgate_quittung_nach_neustart_bleibt_lesbar() {
     assert_eq!(value_len(&s, "c").await, Some(32));
 }
 
-/// Wie oben für das `MANIFEST`: Die verlorene Seite ist nach dem Neustart noch lesbar, neue
-/// Einträge dahinter dürfen nach einem Stromausfall nicht an einer Lücke hängen.
+/// Wie oben für das `MANIFEST`: Gilt nach dem Neustart noch die alte Fassung, müssen die Commits
+/// aus dem WAL kommen und die nächste Veröffentlichung einen Stromausfall überstehen.
 #[tokio::test]
 async fn fsyncgate_manifest_nach_neustart_bleibt_lesbar() {
     let mut disk = Disk::new();
@@ -712,7 +712,7 @@ async fn ohne_sync_dir_kein_purged() {
     assert!(res.is_err(), "Purged ohne bestätigtes sync_dir");
 }
 
-/// Eine tote SSTable, die sich beim Öffnen nicht entfernen lässt, kann gelöschte Daten enthalten:
+/// Eine nicht veröffentlichte SSTable, die sich beim Öffnen nicht entfernen lässt, kann gelöschte Daten enthalten:
 /// Sie muss für Löschaufträge als ausstehend zählen.
 #[tokio::test]
 async fn nicht_entfernbare_sst_beim_oeffnen_bleibt_ausstehend() {
@@ -720,12 +720,12 @@ async fn nicht_entfernbare_sst_beim_oeffnen_bleibt_ausstehend() {
     let s = disk.open(disk.cfg()).await;
     s.close().await.expect("close");
     drop(s);
-    let stale = disk.dir().join("sst-000009.erase.1.sst");
+    let stale = disk.dir().join("sst-00000000000000ff.sst");
     disk.vfs
         .inner
         .write_atomic(&stale, b"Altbestand")
         .expect("write");
-    *disk.vfs.hooks.fail_remove_of.lock() = Some(".erase.");
+    *disk.vfs.hooks.fail_remove_of.lock() = Some("sst-00000000000000ff");
 
     let s = disk.open(disk.cfg()).await;
     assert!(s.erasure_outstanding_files().await.unwrap() > 0);

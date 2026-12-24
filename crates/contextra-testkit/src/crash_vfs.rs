@@ -331,6 +331,23 @@ fn under(path: &Path, dir: &Path) -> bool {
     }
 }
 
+/// Trifft ein Fehlerplan für `target` diesen Pfad? Auch die Temp-Datei, aus der `target` per
+/// Umbenennen entsteht (`.{ziel}.….tmp` im selben Verzeichnis), gehört dazu: Wer das Ziel nur so
+/// ersetzt, fiele sonst durch jeden Plan.
+fn hits(path: &Path, target: &Path) -> bool {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let is_temp_of = |temp: String, target: String| {
+        temp.strip_prefix('.')
+            .and_then(|rest| rest.strip_prefix(target.as_str()))
+            .is_some_and(|rest| rest.starts_with('.') && rest.ends_with(".tmp"))
+    };
+    under(path, target)
+        || (path.parent() == target.parent()
+            && name(path)
+                .zip(name(target))
+                .is_some_and(|(temp, target)| is_temp_of(temp, target)))
+}
+
 #[derive(Debug, Clone)]
 enum NsOp {
     Mkdir(PathBuf),
@@ -483,7 +500,7 @@ impl State {
         for f in self
             .short_writes
             .iter_mut()
-            .filter(|f| under(path, &f.prefix))
+            .filter(|f| hits(path, &f.prefix))
         {
             if f.remaining == 0 {
                 keep = Some(f.keep);
@@ -495,7 +512,7 @@ impl State {
     }
 
     fn fault(faults: &mut [Fault], path: &Path) -> io::Result<()> {
-        for f in faults.iter_mut().filter(|f| under(path, &f.prefix)) {
+        for f in faults.iter_mut().filter(|f| hits(path, &f.prefix)) {
             if f.remaining == 0 {
                 return Err(f.kind.to_error());
             }
@@ -510,7 +527,7 @@ impl State {
         for (i, f) in faults
             .iter_mut()
             .enumerate()
-            .filter(|(_, f)| under(path, &f.prefix))
+            .filter(|(_, f)| hits(path, &f.prefix))
         {
             if f.remaining == 0 {
                 hit = Some(i);
@@ -849,7 +866,7 @@ impl CrashVfs {
         Self::from_parts(s.seed, names, data, s.next_ino)
     }
 
-    /// Syncs unter `path_prefix` schlagen nach `after` erfolgreichen dauerhaft fehl.
+    /// Syncs unter `path_prefix` (für alle Pläne samt der Temp-Datei des Ziels) schlagen nach `after` erfolgreichen dauerhaft fehl.
     pub fn fail_sync(&self, path_prefix: &Path, after: u64, errno: ErrKind) {
         self.state.lock().sync_faults.push(Fault {
             prefix: path_prefix.to_path_buf(),

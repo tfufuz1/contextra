@@ -1520,6 +1520,11 @@ impl Mfw5SegmentReader {
         &self.path
     }
 
+    /// Ende des zuletzt gelieferten Frames.
+    pub(crate) fn offset(&self) -> u64 {
+        self.offset
+    }
+
     /// Schreibt den gültigen Bereich des Segments neu und macht Inhalt und Namen dauerhaft.
     ///
     /// Beim Öffnen steht nicht fest, dass gelesene Frames auf der Platte liegen: Nach einem

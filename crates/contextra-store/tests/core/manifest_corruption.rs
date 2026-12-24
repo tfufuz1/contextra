@@ -1,219 +1,97 @@
-use contextra_store::manifest::{Manifest, ManifestEntry};
-use std::path::PathBuf;
-use tempfile::tempdir;
+//! Ein beschädigtes oder fehlendes `MANIFEST` verhindert das Öffnen und verändert nichts.
+//!
+//! Dass jeder einzelne Bitfehler und jede Länge auffällt, prüft `src/manifest/v3/tests.rs`. Hier
+//! geht es darum, dass der Store den Befund nicht umgeht, etwa durch Neuanlage oder Aufräumen.
 
-#[tokio::test]
-async fn scenario1_mid_file_corruption_returns_err() {
-    let dir = tempdir().expect("tempdir");
-    let manifest_path = dir.path().join("MANIFEST");
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-    let manifest = Manifest::open(&manifest_path).await.expect("open manifest");
+use contextra_ports::StorageEngine;
+use contextra_store::{LsmConfig, LsmStorage};
+use contextra_types::{ContextraError, TxId};
+use std::collections::BTreeMap;
+use std::path::Path;
+use tempfile::{tempdir, TempDir};
 
-    let entries = vec![
-        ManifestEntry::Add {
-            path: PathBuf::from("sst-1.sst"),
-            max_tx: 10,
-        },
-        ManifestEntry::Add {
-            path: PathBuf::from("sst-2.sst"),
-            max_tx: 20,
-        },
-        ManifestEntry::Remove {
-            path: PathBuf::from("sst-1.sst"),
-        },
-        ManifestEntry::Add {
-            path: PathBuf::from("sst-3.sst"),
-            max_tx: 30,
-        },
-        ManifestEntry::Remove {
-            path: PathBuf::from("sst-2.sst"),
-        },
-    ];
-
-    for entry in &entries {
-        manifest.append(entry).await.expect("append entry");
-    }
-    drop(manifest);
-
-    let mut raw = tokio::fs::read(&manifest_path).await.expect("read file");
-    // Corrupt bytes in middle range of file (around Remove(sst-1.sst) entry)
-    let offset = raw.len() / 3;
-    raw[offset] ^= 0xFF;
-
-    tokio::fs::write(&manifest_path, raw)
-        .await
-        .expect("write corrupted file");
-
-    let res = Manifest::load(&manifest_path).await;
-    assert!(
-        res.is_err(),
-        "B-4 FIX REGRESSION: load() gibt Ok bei Mid-Corruption zurück — Add sst-1 würde SST resurrekten"
-    );
-}
-
-#[tokio::test]
-async fn scenario2_tail_truncation_is_recoverable() {
-    let dir = tempdir().expect("tempdir");
-    let manifest_path = dir.path().join("MANIFEST");
-
-    let manifest = Manifest::open(&manifest_path).await.expect("open manifest");
-
-    let entry1 = ManifestEntry::Add {
-        path: PathBuf::from("sst-1.sst"),
-        max_tx: 10,
-    };
-    let entry2 = ManifestEntry::Add {
-        path: PathBuf::from("sst-2.sst"),
-        max_tx: 20,
-    };
-
-    manifest.append(&entry1).await.expect("append 1");
-    manifest.append(&entry2).await.expect("append 2");
-    drop(manifest);
-
-    // Truncate the file at the tail by 3 bytes (incomplete entry at EOF)
-    let mut raw = tokio::fs::read(&manifest_path).await.expect("read file");
-    raw.truncate(raw.len() - 3);
-    tokio::fs::write(&manifest_path, raw)
-        .await
-        .expect("write truncated file");
-
-    let loaded_entries = Manifest::load(&manifest_path)
-        .await
-        .expect("load manifest with tail truncation should succeed");
-    assert!(
-        !loaded_entries.is_empty(),
-        "Tail truncated entry should return valid entries read up to truncation"
-    );
-
-    let valid = Manifest::reconstruct_valid_sstables(&loaded_entries);
-    assert!(
-        valid.iter().any(|(p, _)| p == &PathBuf::from("sst-1.sst")),
-        "reconstruct_valid_sstables must contain sst-1.sst after tail truncation of sst-2"
-    );
-}
-
-#[tokio::test]
-async fn scenario3_prevent_sstable_resurrection() {
-    let dir = tempdir().expect("tempdir");
-    let manifest_path = dir.path().join("MANIFEST");
-
-    let manifest = Manifest::open(&manifest_path).await.expect("open manifest");
-
-    let entry1 = ManifestEntry::Add {
-        path: PathBuf::from("sst-dead.sst"),
-        max_tx: 10,
-    };
-    let entry2 = ManifestEntry::Remove {
-        path: PathBuf::from("sst-dead.sst"),
-    };
-    let entry3 = ManifestEntry::Add {
-        path: PathBuf::from("sst-live.sst"),
-        max_tx: 20,
-    };
-
-    manifest.append(&entry1).await.expect("append dead add");
-    manifest.append(&entry2).await.expect("append dead remove");
-    manifest.append(&entry3).await.expect("append live add");
-    drop(manifest);
-
-    let mut raw = tokio::fs::read(&manifest_path).await.expect("read file");
-    // Corrupt bytes in the Remove(sst-dead.sst) entry (middle range of file)
-    let offset = raw.len() / 2;
-    raw[offset] ^= 0xFF;
-
-    tokio::fs::write(&manifest_path, raw)
-        .await
-        .expect("write corrupted file");
-
-    if let Ok(entries) = Manifest::load(&manifest_path).await {
-        let valid = Manifest::reconstruct_valid_sstables(&entries);
-        assert!(
-            !valid
-                .iter()
-                .any(|(p, _)| p == &PathBuf::from("sst-dead.sst")),
-            "B-4 SSTable-Resurrection: sst-dead.sst ist in valid_set nach Remove-Korruption"
-        );
+fn config(dir: &Path) -> LsmConfig {
+    LsmConfig {
+        path: dir.to_path_buf(),
+        ..Default::default()
     }
 }
 
-#[tokio::test]
-async fn scenario4_crc_header_corruption_returns_err() {
-    let dir = tempdir().expect("tempdir");
-    let manifest_path = dir.path().join("MANIFEST");
+/// Zwei SSTables und ein Commit, der nur im WAL steht.
+async fn closed_store() -> TempDir {
+    let dir = tempdir().unwrap();
+    let store = LsmStorage::open(config(dir.path())).await.unwrap();
+    for (tx, key) in [(1, b"a"), (2, b"b"), (3, b"c")] {
+        store.put(TxId::new(tx), key, b"wert").await.unwrap();
+        store.commit(TxId::new(tx)).await.unwrap();
+        if tx < 3 {
+            store.force_flush().await.unwrap();
+        }
+    }
+    store.close().await.unwrap();
+    dir
+}
 
-    let manifest = Manifest::open(&manifest_path).await.expect("open manifest");
+/// Alle Dateien außer der Sperre, die das Öffnen anlegen darf.
+fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_type().unwrap().is_file())
+        .map(|e| (e.file_name().into_string().unwrap(), e.path()))
+        .filter(|(name, _)| !name.to_ascii_lowercase().contains("lock"))
+        .map(|(name, path)| (name, std::fs::read(path).unwrap()))
+        .collect()
+}
 
-    let entry1 = ManifestEntry::Add {
-        path: PathBuf::from("sst-1.sst"),
-        max_tx: 10,
+async fn assert_refused(dir: &Path, what: &str) -> ContextraError {
+    let before = files(dir);
+    let error = match LsmStorage::open(config(dir)).await {
+        Ok(_) => panic!("{what}: Store öffnet trotz Schaden"),
+        Err(error) => error,
     };
-    let entry2 = ManifestEntry::Add {
-        path: PathBuf::from("sst-2.sst"),
-        max_tx: 20,
-    };
-
-    manifest.append(&entry1).await.expect("append 1");
-    manifest.append(&entry2).await.expect("append 2");
-    drop(manifest);
-
-    let mut raw = tokio::fs::read(&manifest_path).await.expect("read file");
-    // Corrupt the CRC header field (first 4 bytes of second entry, located at ~50% of file)
-    let offset = raw.len() / 2;
-    raw[offset] ^= 0xFF;
-
-    tokio::fs::write(&manifest_path, raw)
-        .await
-        .expect("write corrupted file");
-
-    let res = Manifest::load(&manifest_path).await;
-    assert!(
-        res.is_err(),
-        "Manifest::load must return Err on CRC header corruption"
-    );
+    let after = files(dir);
+    for (name, bytes) in &before {
+        assert_eq!(after.get(name), Some(bytes), "{what}: {name} verändert");
+    }
+    error
 }
 
 #[tokio::test]
-async fn scenario5_replace_mid_file_corruption_returns_err() {
-    let dir = tempdir().expect("tempdir");
-    let manifest_path = dir.path().join("MANIFEST");
+async fn damaged_manifest_blocks_opening_and_keeps_all_files() {
+    let dir = closed_store().await;
+    let path = dir.path().join("MANIFEST");
+    let intact = std::fs::read(&path).unwrap();
+    for at in (0..intact.len()).step_by(29) {
+        let mut damaged = intact.clone();
+        damaged[at] ^= 0x40;
+        std::fs::write(&path, damaged).unwrap();
+        assert_refused(dir.path(), &format!("Bitfehler bei {at}")).await;
+    }
+    for len in [0, 3, 8, intact.len() / 2, intact.len() - 1] {
+        std::fs::write(&path, &intact[..len]).unwrap();
+        assert_refused(dir.path(), &format!("gekürzt auf {len}")).await;
+    }
 
-    let manifest = Manifest::open(&manifest_path).await.expect("open manifest");
+    std::fs::write(&path, intact).unwrap();
+    let store = LsmStorage::open(config(dir.path())).await.unwrap();
+    for key in [b"a", b"b", b"c"] {
+        assert!(store.get(key).await.unwrap().is_some());
+    }
+    store.close().await.unwrap();
+}
 
-    let add1 = ManifestEntry::Add {
-        path: PathBuf::from("sst-1.sst"),
-        max_tx: 10,
-    };
-    let replace_entry = ManifestEntry::Replace {
-        removed: vec![PathBuf::from("sst-1.sst")],
-        added: PathBuf::from("sst-compact-1.sst"),
-        added_max_tx: 10,
-    };
-    let add2 = ManifestEntry::Add {
-        path: PathBuf::from("sst-2.sst"),
-        max_tx: 20,
-    };
-
-    manifest.append(&add1).await.expect("append add1");
-    manifest
-        .append(&replace_entry)
-        .await
-        .expect("append replace");
-    manifest.append(&add2).await.expect("append add2");
-    drop(manifest);
-
-    let mut raw = tokio::fs::read(&manifest_path).await.expect("read file");
-    // Corrupt bytes inside the ManifestEntry::Replace payload (middle of file)
-    let offset = raw.len() / 2;
-    raw[offset] ^= 0xFF;
-
-    tokio::fs::write(&manifest_path, raw)
-        .await
-        .expect("write corrupted file");
-
-    let res = Manifest::load(&manifest_path).await;
+/// Ohne `MANIFEST` ist nicht zu erkennen, welche SSTables gelten. Neu anlegen hieße, die
+/// vorhandenen Daten stillschweigend aufzugeben.
+#[tokio::test]
+async fn data_without_manifest_is_refused() {
+    let dir = closed_store().await;
+    std::fs::remove_file(dir.path().join("MANIFEST")).unwrap();
+    let error = assert_refused(dir.path(), "MANIFEST fehlt").await;
     assert!(
-        res.is_err(),
-        "Mid-file corruption in ManifestEntry::Replace must return Err to prevent SSTable resurrection"
+        matches!(error, ContextraError::UnsupportedStoreVersion { .. }),
+        "{error:?}"
     );
 }

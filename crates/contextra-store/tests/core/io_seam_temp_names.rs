@@ -60,7 +60,7 @@ fn temp_path_for_uses_hidden_pid_counter_tmp_schema() {
 fn legacy_temp_names_are_recognised_but_data_files_are_not() {
     for legacy in [
         "MANIFEST.tmp.1234.7",
-        "wal-0001.log.uuid.tmp.99999.12345",
+        "SALT.tmp.99999.12345",
         ".wal_integrity_key.tmp.42.1",
         "sst-000001.sst.tmp.4711",
     ] {

@@ -3,7 +3,6 @@
 //! Validiert das Einfrieren und Persistieren voller MemTables.
 
 use super::*;
-use std::sync::atomic::Ordering;
 
 #[tokio::test]
 #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
@@ -122,7 +121,7 @@ async fn test_pin_unpin_checkpoint_prevents_gc() {
         storage.flush_ctx.deps.block_cache.clone(),
         storage.flush_ctx.deps.key_manager.clone(),
         Arc::clone(&storage.budget),
-        Some(Arc::clone(&storage.manifest)),
+        Some(storage.manifest.clone()),
     );
 
     engine
@@ -227,18 +226,9 @@ async fn test_flush_phase3_failure_retains_immutable_memtable_and_data() {
 
     let initial_budget_used = storage.budget.memory_used();
 
-    let seq = storage.last_applied_seq();
-    let count = storage
-        .flush_ctx
-        .deps
-        .segment_counter
-        .load(Ordering::Relaxed);
-    let sst_tmp_path = tmp.path().join(format!(
-        "sst-{:020}-{:06}.sst.tmp.{}",
-        seq,
-        count % 1_000_000,
-        std::process::id()
-    ));
+    // Ein Verzeichnis unter dem Temp-Namen der ersten SSTable.
+    let name = crate::manifest::v3::sst_file_name(1);
+    let sst_tmp_path = tmp.path().join(crate::sstable::temp_file_name(&name));
     tokio::fs::create_dir(&sst_tmp_path).await.unwrap();
 
     let res = storage.force_flush().await;

@@ -160,6 +160,8 @@ impl McpServer {
         Ok(json!({
             "ok": true,
             "deleted": deleted,
+            // `delete` blendet nur aus: Die Bytes bleiben bis zu `contextra_erase` liegen.
+            "stage": deleted.then_some("retired"),
             "derived_documents": derived,
             "collection": col_name,
             "id": id,

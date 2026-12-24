@@ -36,6 +36,8 @@ struct SlotState {
 pub(crate) struct DeltaApplier {
     slots: Mutex<BTreeMap<(TenantId, CatalogColId, u32), SlotState>>,
     pub(crate) applied: Mutex<u64>,
+    /// Fingerabdruck des Text-Analyzers, den die Text-Segmente tragen.
+    pub(crate) analyzer_fp: Option<u64>,
 }
 
 type TermPostings = BTreeMap<String, Vec<(ChunkSlot, u32)>>;
@@ -61,7 +63,7 @@ impl DeltaApplier {
                     doc_lengths: Vec::new(),
                     vis_entries: Vec::new(),
                     hnsw_snapshot: None,
-                    text_analyzer_fp: None,
+                    text_analyzer_fp: self.analyzer_fp,
                 });
             if !keep(st) {
                 continue;
@@ -464,7 +466,8 @@ impl VfsFile for ManifestFile {
 impl Vfs for CrashVfs {
     fn open(&self, p: &Path, o: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
         let inner = RealFs.open(p, o)?;
-        if p.file_name().is_some_and(|n| n == "MANIFEST") {
+        let name = p.file_name().and_then(|n| n.to_str());
+        if o.write && name.is_some_and(|n| n.contains("MANIFEST")) {
             return Ok(Box::new(ManifestFile {
                 inner,
                 point: self.point,

@@ -17,15 +17,6 @@ impl TimeIndex {
         Self::default()
     }
 
-    /// Rekonstruiert einen `TimeIndex` aus bereits durch WAL/Manifest dekodierten Einträgen.
-    pub fn from_decoded(entries: Vec<(u64, CommitSeq)>) -> Result<Self> {
-        let mut idx = Self::with_capacity(entries.len());
-        for (ts, seq) in entries {
-            idx.record(ts, seq)?;
-        }
-        Ok(idx)
-    }
-
     /// Erzeugt einen `TimeIndex` mit voralloziierter Kapazität.
     pub fn with_capacity(cap: usize) -> Self {
         Self {
@@ -55,7 +46,7 @@ impl TimeIndex {
             .map(|&(_, seq)| seq)
     }
 
-    /// Liefert die Einträge als Slice für Manifest-/Flush-Persistenz.
+    /// Liefert die Einträge als Slice für den nächsten Flush.
     pub fn entries(&self) -> &[(u64, CommitSeq)] {
         &self.entries
     }
@@ -68,73 +59,6 @@ impl TimeIndex {
     /// Prüft auf Leere.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
-    }
-
-    /// Kanonische binäre Kodierung für Flush-Persistenz (`ver=1 | count:u32le | (ts:u64le, seq:u64le)*`).
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let count = u32::try_from(self.entries.len())
-            .map_err(|_| ContextraError::Serialization("TimeIndex entries exceed u32".into()))?;
-        let mut out = Vec::with_capacity(5 + self.entries.len() * 16);
-        out.push(1u8);
-        out.extend_from_slice(&count.to_le_bytes());
-        for &(ts, seq) in &self.entries {
-            out.extend_from_slice(&ts.to_le_bytes());
-            out.extend_from_slice(&seq.as_u64().to_le_bytes());
-        }
-        Ok(out)
-    }
-
-    /// Liefert die rohen `(ts, seq_u64)`-Paare beim Dekodieren für Manifest/WAL-Rekonstruktion.
-    pub fn decode_raw(data: &[u8]) -> Result<Vec<(u64, u64)>> {
-        if data.len() < 5 {
-            return Err(ContextraError::Serialization(
-                "TimeIndex payload truncated".into(),
-            ));
-        }
-        if data.first().copied() != Some(1u8) {
-            return Err(ContextraError::Serialization(
-                "unsupported TimeIndex format version".into(),
-            ));
-        }
-        let count_bytes: [u8; 4] = data
-            .get(1..5)
-            .and_then(|s| s.first_chunk().copied())
-            .ok_or_else(|| ContextraError::Serialization("TimeIndex count missing".into()))?;
-        let count = usize::try_from(u32::from_le_bytes(count_bytes))
-            .map_err(|_| ContextraError::Serialization("TimeIndex count exceeds usize".into()))?;
-        let expected = 5usize
-            .checked_add(
-                count.checked_mul(16).ok_or_else(|| {
-                    ContextraError::Serialization("TimeIndex size overflow".into())
-                })?,
-            )
-            .ok_or_else(|| ContextraError::Serialization("TimeIndex total size overflow".into()))?;
-        if data.len() != expected {
-            return Err(ContextraError::Serialization(
-                format!(
-                    "TimeIndex length mismatch: expected {expected}, got {}",
-                    data.len()
-                )
-                .into(),
-            ));
-        }
-        let mut out = Vec::with_capacity(count);
-        for chunk in data.get(5..).unwrap_or(&[]).chunks_exact(16) {
-            let ts = u64::from_le_bytes(
-                chunk
-                    .get(0..8)
-                    .and_then(|s| s.first_chunk().copied())
-                    .ok_or_else(|| ContextraError::Serialization("bad ts".into()))?,
-            );
-            let seq = u64::from_le_bytes(
-                chunk
-                    .get(8..16)
-                    .and_then(|s| s.first_chunk().copied())
-                    .ok_or_else(|| ContextraError::Serialization("bad seq".into()))?,
-            );
-            out.push((ts, seq));
-        }
-        Ok(out)
     }
 }
 
@@ -161,14 +85,5 @@ mod tests {
 
         // Nicht-monotone Sequenz wird abgewiesen.
         assert!(ti.record(3_000, s2).is_err());
-
-        let encoded = ti.encode().unwrap();
-        let raw = TimeIndex::decode_raw(&encoded).unwrap();
-        let decoded: Vec<(u64, CommitSeq)> = raw
-            .into_iter()
-            .map(|(ts, seq)| (ts, CommitSeq::from_wire(seq)))
-            .collect();
-        let ti2 = TimeIndex::from_decoded(decoded).unwrap();
-        assert_eq!(ti, ti2);
     }
 }

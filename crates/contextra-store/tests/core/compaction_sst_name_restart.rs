@@ -1,10 +1,9 @@
 //! F-04 regression: compaction output file names must not collide across process restarts.
 //!
-//! `CompactionEngine::generate_sst_path` draws its sequence number from a process-global
-//! counter that restarts at 1 on every process start. Two sessions therefore produce the
-//! same `sst-compact-…-0000.sst` name. The test runs each session in a fresh child process
-//! (the only way to get a real restart, since the counter is a static) and verifies that
-//! every key written in every session is still readable afterwards.
+//! Names come from `next_sst_id` in the MANIFEST. A counter that restarted with the process
+//! would hand out a name twice and overwrite live data. The test runs each session in a fresh
+//! child process and verifies that every key written in every session is still readable
+//! afterwards.
 
 #![allow(
     clippy::disallowed_methods,

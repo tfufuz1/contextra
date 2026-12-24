@@ -5,10 +5,14 @@
 
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use contextra::{
-    scan_bytes, CollectionName, ContextraError, DiskCheck, DocKey, DocumentWrite, EraseStage,
-    ErasureEvidence, ExpectedVersion, IngestChunk, ManifestSource, NotCheckable, RecordFlags,
+    scan_bytes, Clock, CollectionName, ContextraError, DiskCheck, DocKey, DocumentWrite,
+    EraseStage, ErasureEvidence, ExpectedVersion, IngestChunk, ManifestSource, NotCheckable,
+    PurgeDeadline, PurgeSchedule, RecordFlags,
 };
 
 fn name() -> CollectionName {
@@ -222,6 +226,13 @@ async fn encrypted_store_is_not_checkable() {
         Some(DiskCheck::NotPossible(NotCheckable::Encrypted)),
         "{report:?}"
     );
+    // Ohne Plattenscan belegt `verify_erased` nie `Purged` (`B-747`).
+    let verify = db
+        .verify_erased(Some(&name()), datei.to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+    assert_eq!(verify.stage, Some(EraseStage::Purging), "{verify:?}");
     db.close().await.unwrap();
 
     // Auch die Bytesuche ohne Passphrase erkennt den verschlüsselten Ordner (`keys.hdr`).
@@ -491,6 +502,46 @@ async fn rest_nach_purge_widerlegt_den_beleg() {
     db.close().await.unwrap();
 }
 
+/// `B-747`: Bricht der Ablauf nach dem Purge und vor dem gespeicherten Scanbefund ab, darf der
+/// Beleg nicht als `Purged` gelten. Den Absturz ersetzt hier ein Scan, der an einer nicht
+/// lesbaren Datei scheitert. Die Kontrolle vor dem Purge endet, sobald alle Marken gefunden
+/// sind, und erreicht `keys/` deshalb nicht.
+#[cfg(unix)]
+#[tokio::test]
+async fn abgebrochener_scan_ergibt_nie_purged() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let text = format!("Notiz mit {CANARY} im Text, die als Rest liegen bleibt.");
+    let datei = docs.path().join("geheim.txt");
+    std::fs::write(&datei, &text).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let source = datei.to_str().unwrap();
+    db.delete_source(&name(), source, true).await.unwrap();
+    plant_residue(data.path(), &text);
+    let rest = data.path().join("keys/.subjects.kdb.0.0.tmp");
+    std::fs::set_permissions(&rest, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let abbruch = db.purge().await;
+    std::fs::set_permissions(&rest, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(
+        abbruch.is_err(),
+        "Scan lief trotz Sperre (root?): {abbruch:?}"
+    );
+
+    let verify = db.verify_erased(Some(&name()), source).await.unwrap();
+    assert!(
+        !matches!(verify.evidence, ErasureEvidence::Retired { .. }),
+        "Abbruch schon vor dem Purge, der Test prüft nichts: {verify:?}"
+    );
+    assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+    assert_eq!(verify.stage, Some(EraseStage::Purging), "{verify:?}");
+    db.close().await.unwrap();
+}
+
 /// `B-583`: `segment-loss/` hält nur leere Vermerke. Ein Rest dort verweigert das Siegel und
 /// wird nie als `Purged` gemeldet.
 #[tokio::test]
@@ -513,4 +564,75 @@ async fn rest_in_segment_loss_wird_nie_als_purged_gemeldet() {
     let verify = db.verify_erased(Some(&name()), source).await.unwrap();
     assert_eq!(verify.evidence, ErasureEvidence::Pending, "{verify:?}");
     db.close().await.unwrap();
+}
+
+/// Gestellte Uhr in Sekunden; Wanduhr und monotone Uhr getrennt.
+#[derive(Default)]
+struct Uhr {
+    wand: AtomicU64,
+    mono: AtomicU64,
+}
+
+impl Uhr {
+    fn stelle(&self, wand_s: u64, mono_s: u64) {
+        self.wand.store(wand_s, Ordering::SeqCst);
+        self.mono.store(mono_s, Ordering::SeqCst);
+    }
+}
+
+impl Clock for Uhr {
+    fn now_unix_nanos(&self) -> u64 {
+        self.wand.load(Ordering::SeqCst) * 1_000_000_000
+    }
+    fn monotonic_nanos(&self) -> u64 {
+        self.mono.load(Ordering::SeqCst) * 1_000_000_000
+    }
+}
+
+/// `INV-DELETE-5`: Weich Gelöschtes verschwindet spätestens zur Frist, ohne dass jemand `purge`
+/// ruft; davor bleibt es liegen.
+#[tokio::test]
+async fn fristlauf_entfernt_weich_geloeschtes_bis_zur_frist() {
+    const H: u64 = 3600;
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("geheim.txt");
+    std::fs::write(&datei, format!("Notiz mit {CANARY} im Text.")).unwrap();
+    let source = datei.to_str().unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+
+    let uhr = Arc::new(Uhr::default());
+    uhr.stelle(1000 * H, 0);
+    let mut plan = PurgeSchedule::with_clock(PurgeDeadline::Regulated, uhr.clone());
+    assert_eq!(plan.interval(), Duration::from_secs(12 * H));
+    // Nach dem Start ist das Alter unbekannt: Der erste Aufruf läuft.
+    assert!(plan.run_if_due(&db).await.unwrap().is_some());
+
+    db.delete_source(&name(), source, true).await.unwrap();
+    uhr.stelle(1011 * H, 11 * H);
+    assert_eq!(plan.run_if_due(&db).await.unwrap(), None);
+    let davor = db.verify_erased(Some(&name()), source).await.unwrap();
+    assert_eq!(davor.stage, Some(EraseStage::Retired), "{davor:?}");
+
+    uhr.stelle(1012 * H, 12 * H);
+    let lauf = plan.run_if_due(&db).await.unwrap().unwrap();
+    assert_eq!(
+        (lauf.stage, lauf.chunks),
+        (Some(EraseStage::Purged), 1),
+        "{lauf:?}"
+    );
+
+    // Ruhezustand: Nur die Wanduhr lief. Verstellte Uhr: Rückwärts zählt als fällig.
+    uhr.stelle(1024 * H, 12 * H);
+    assert!(plan.is_due());
+    uhr.stelle(999 * H, 13 * H);
+    assert!(plan.is_due());
+    uhr.stelle(1013 * H, 24 * H);
+    assert!(plan.is_due());
+    uhr.stelle(1013 * H, 13 * H);
+    assert!(!plan.is_due());
+
+    db.close().await.unwrap();
+    assert_eq!(occurrences(data.path(), CANARY), 0);
 }

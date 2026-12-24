@@ -10,8 +10,8 @@ use crate::store_access::{collection_name, doc_key, unsupported};
 use crate::{protocol::McpError, server::McpServer, validation::validate_collection_name};
 use contextra::DocKey;
 use contextra::{
-    CollectionHandle, Contextra, DerivedPolicy, EraseOptions, EraseStage, ErasureEvidence,
-    ErasureReason, SourceEraseOptions,
+    CollectionHandle, Contextra, DerivedPolicy, DiskCheck, EraseOptions, EraseStage,
+    ErasureEvidence, ErasureReason, NotCheckable, SourceEraseOptions,
 };
 use contextra_types::AwaitLevel;
 use serde_json::{json, Value};
@@ -114,6 +114,19 @@ fn stage_label(stage: EraseStage) -> &'static str {
     }
 }
 
+/// Ergebnis des Plattenscans. Er sucht nur Stichproben der gelöschten Texte, deshalb nie
+/// ein bloßes `clean`.
+fn disk_check_label(check: DiskCheck) -> &'static str {
+    match check {
+        DiskCheck::NotPossible(NotCheckable::Encrypted) => "not_possible:encrypted",
+        DiskCheck::NotPossible(NotCheckable::TextTooShort) => "not_possible:text_too_short",
+        DiskCheck::NotPossible(NotCheckable::NotConfirmed) => "not_possible:not_confirmed",
+        DiskCheck::NotPossible(NotCheckable::SharedText) => "not_possible:shared_text",
+        DiskCheck::Clean { .. } => "sample_clean",
+        DiskCheck::Residue { .. } => "residue",
+    }
+}
+
 fn reason(args: &Value) -> Result<ErasureReason, McpError> {
     match args.get("reason").and_then(Value::as_str) {
         Some("user_request") => Ok(ErasureReason::UserRequest),
@@ -191,6 +204,7 @@ async fn erase_documents(
         "derived_erased": report.derived_erased,
         "derived_kept": report.derived_kept,
         "residue_hits": report.occurrences,
+        "disk_check": report.disk_check.map(disk_check_label),
         "exceptions": report.exceptions.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>()
     });
     if let (true, Some(map)) = (target.batch, response.as_object_mut()) {
@@ -262,6 +276,8 @@ impl McpServer {
             ErasureEvidence::Active => ("active", None, None),
             ErasureEvidence::Retired { .. } => ("retired", None, None),
             ErasureEvidence::Pending => ("pending", None, None),
+            // Gelöscht, aber ohne Plattenbeleg (verschlüsselt oder Scan offen): nie `purged`.
+            ErasureEvidence::Unscanned => ("unscanned", None, None),
             ErasureEvidence::Purged {
                 erasure_id,
                 completed_at_ms,
@@ -289,6 +305,7 @@ impl McpServer {
         } else {
             None
         };
+        let purge_error = self.purge_failure.lock().await.clone();
         Ok(json!({
             "id": id,
             "state": state,
@@ -298,7 +315,8 @@ impl McpServer {
             "completed_at_ms": completed_at_ms,
             "exceptions": exceptions,
             "derived_kept": derived_kept,
-            "stuck_documents": stuck_documents
+            "stuck_documents": stuck_documents,
+            "purge_error": purge_error
         }))
     }
 

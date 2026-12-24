@@ -546,6 +546,7 @@ async fn test_contextra_delete_single_doc_fields() {
 
     assert_eq!(json_res["ok"], true);
     assert_eq!(json_res["deleted"], true);
+    assert_eq!(json_res["stage"], "retired");
     assert_eq!(json_res["id"], "delete_doc_1");
 }
 
@@ -1498,4 +1499,74 @@ async fn contextra_erase_meldet_bei_rest_nie_purged() {
     let result = resp.result.expect("Antwort");
     assert_eq!(result["purged"], false, "{result}");
     assert_eq!(result["state"], "purging", "{result}");
+}
+
+fn tool_json(resp: JsonRpcResponse) -> Value {
+    assert!(resp.error.is_none(), "{:?}", resp.error);
+    resp.result.expect("result") // expect
+}
+
+/// Verschlüsselt gibt es keinen Plattenbeleg: Der Zustand heißt `unscanned`, nie `purged`.
+#[tokio::test]
+async fn erase_status_ohne_plattenbeleg_ist_nie_purged() {
+    let (base, _tmp) = create_mock_server_with_write(true).await;
+    let dir = TempDir::new().expect("temp dir"); // expect
+    let db = contextra::builder(dir.path())
+        .with_encryption_passphrase("ein-geheimnis-mit-mindestens-32-bytes-laenge")
+        .build()
+        .await
+        .expect("open db"); // expect
+    let server = McpServer::with_sandbox(Arc::new(db), base.embedder.clone(), base.sandbox.clone())
+        .with_erase_enabled(true);
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "u1", "text": "Inhalt ohne Plattenbeleg"}),
+            ))
+            .await,
+    );
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase",
+                json!({"scope": "document", "id": "u1", "reason": "user_request",
+                       "await": "purged", "confirm": true}),
+            ))
+            .await,
+    );
+    let status = tool_json(
+        server
+            .handle(make_request("contextra_erase_status", json!({"id": "u1"})))
+            .await,
+    );
+    assert_eq!(status["state"], "unscanned", "{status}");
+    assert_eq!(status["purged"], false, "{status}");
+}
+
+/// `INV-DELETE-5`: Der Lauf des Servers entfernt ausgeblendete Dokumente von der Platte.
+#[tokio::test]
+async fn purge_tick_entfernt_ausgeblendete_bytes() {
+    let (server, tmp) = create_mock_server_with_write(true).await;
+    const MARKE: &str = "klartext-kanarie-frist-55107";
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "f1", "text": MARKE}),
+            ))
+            .await,
+    );
+    tool_json(
+        server
+            .handle(make_request("contextra_delete", json!({"id": "f1"})))
+            .await,
+    );
+    let hits = || contextra::scan_bytes(tmp.path(), MARKE).expect("scan").hits; // expect
+    assert!(hits() > 0, "weich gelöscht: die Bytes liegen noch");
+
+    let mut schedule = contextra::PurgeSchedule::new(contextra::PurgeDeadline::Base);
+    server.purge_tick(&mut schedule).await;
+    assert_eq!(*server.purge_failure.lock().await, None);
+    assert_eq!(hits(), 0);
 }

@@ -10,7 +10,7 @@ use super::*;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
 use crate::io_seam::RewriteTarget;
-use crate::manifest::{Manifest, ManifestEntry, StoreOpenKind};
+use crate::manifest::{ManifestAccess, ManifestEdit, StoreOpenKind, WalPosition};
 use crate::memtable::MemTable;
 use crate::sstable::{create_block_cache_with_shards, SstableReader};
 use crate::time_index::TimeIndex;
@@ -25,7 +25,7 @@ use contextra_ports::{
     CommitApplier, NoopCommitApplier, ResourceBudget, ResourceTracker, Vfs, WalOp,
 };
 use contextra_sys::{classify_filesystem, SysFsClass};
-use contextra_types::{CommitSeq, ContextraError, FsClass, Result, TOMBSTONE_BIT};
+use contextra_types::{CommitSeq, ContextraError, FsClass, ProfileId, Result, TOMBSTONE_BIT};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
@@ -221,9 +221,8 @@ pub(super) async fn directory_is_pristine(
     Ok(true)
 }
 
-/// `true`, wenn ein WAL-Segment oder ein Snapshot (`actor_state-*`, `time_index-*`)
-/// verschlüsselt ist. Ohne Passphrase und ohne `keys.hdr` fiele das sonst erst auf, nachdem
-/// das Öffnen Dateien verändert hat.
+/// `true`, wenn ein WAL-Segment verschlüsselt ist. Ohne Passphrase und ohne `keys.hdr` fiele
+/// das sonst erst auf, nachdem das Öffnen Dateien verändert hat.
 async fn holds_ciphertext(
     store_io: &crate::io_seam::StoreIo,
     path: &std::path::Path,
@@ -232,10 +231,7 @@ async fn holds_ciphertext(
         let Some(name) = entry_path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let is_wal = name.ends_with(".wal");
-        let is_snapshot = name.ends_with(".bin")
-            && (name.starts_with("actor_state-") || name.starts_with("time_index-"));
-        if !is_wal && !is_snapshot {
+        if !name.ends_with(".wal") {
             continue;
         }
         let file = store_io
@@ -253,15 +249,11 @@ async fn holds_ciphertext(
             filled += n;
         }
         let head = head.get(..filled).unwrap_or_default();
-        let encrypted = if is_wal {
-            // Ein unbeschriebenes oder zerrissenes Segment belegt nichts; das prüft der Replay.
-            matches!(
-                crate::wal::mfw5::Mfw5Header::decode(head),
-                Ok(header) if header.is_encrypted()
-            )
-        } else {
-            crate::sealed_blob::is_sealed(head)
-        };
+        // Ein unbeschriebenes oder zerrissenes Segment belegt nichts; das prüft der Replay.
+        let encrypted = matches!(
+            crate::wal::mfw5::Mfw5Header::decode(head),
+            Ok(header) if header.is_encrypted()
+        );
         if encrypted {
             return Ok(true);
         }
@@ -281,7 +273,7 @@ async fn preflight(
     config: &LsmConfig,
     store_io: &crate::io_seam::StoreIo,
 ) -> Result<StoreOpenKind> {
-    let open_kind = Manifest::inspect_store_format(&config.path, store_io).await?;
+    let open_kind = crate::manifest::inspect_store_format(&config.path, store_io).await?;
     crate::wal::mfw5::reject_other_wal_versions(store_io, &config.path)?;
     let vfs = store_io.vfs();
     let pristine = match config.encryption_passphrase {
@@ -479,21 +471,28 @@ impl LsmStorage {
             })?;
         let erasure = Arc::new(erasure_kernel);
 
-        let manifest_path = config.path.join("MANIFEST");
-        if open_kind == StoreOpenKind::Fresh {
-            Manifest::create_fresh(&manifest_path, &store_io).await?;
-        }
-        let manifest = Arc::new(Manifest::open_with_io(&manifest_path, store_io.clone()).await?);
+        let access = ManifestAccess::new(
+            store_io.clone(),
+            &config.path,
+            Arc::clone(&clock_arc),
+            key_manager.as_deref(),
+        )?;
+        let manifest = match open_kind {
+            StoreOpenKind::Fresh => {
+                let mut store_id = [0u8; 16];
+                env.entropy.fill_key_bytes(&mut store_id)?;
+                let profile = config.profile.map_or(ProfileId::STANDARD, ProfileId::from);
+                access.create(store_id, profile).await?
+            }
+            StoreOpenKind::Existing => access.open().await?,
+        };
         #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
         {
             let ledger = Arc::new(crate::file_ledger::FileLedger::new(config.path.clone()));
-            let initial_state = manifest.state_snapshot().await;
-            ledger.sync_manifest_names(&initial_state);
+            ledger.sync_manifest_names(&manifest.state());
             store_io.attach_file_ledger(ledger);
         }
-        erasure
-            .pending_ref()
-            .attach_manifest(Arc::clone(&manifest))?;
+        erasure.pending_ref().attach_manifest(manifest.clone())?;
         if !erasure_boot_report.fail_closed {
             erasure_boot_report.pending_deleted = erasure
                 .boot_cleanup(&erasure_temp_paths)
@@ -503,36 +502,12 @@ impl LsmStorage {
             })?;
         }
 
-        let (
-            valid_manifest_sstables,
-            dead_manifest_sstables,
-            wal_checkpoint_v5,
-            manifest_applied_seq,
-            latest_artifacts,
-            restorable_views_seq,
-        ) = {
-            let state = manifest.state_snapshot().await;
-            let valid_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
-                if matches!(open_kind, StoreOpenKind::Existing { .. }) {
-                    Some(state.live().keys().map(|name| name.to_path_buf()).collect())
-                } else {
-                    None
-                };
-            let dead_set: Option<std::collections::BTreeSet<std::path::PathBuf>> =
-                if matches!(open_kind, StoreOpenKind::Existing { .. }) {
-                    Some(state.dead().iter().map(|name| name.to_path_buf()).collect())
-                } else {
-                    None
-                };
-            (
-                valid_set,
-                dead_set,
-                state.wal_checkpoint_v5(),
-                state.applied_seq(),
-                state.latest_artifacts().clone(),
-                state.restorable_views_seq(),
-            )
-        };
+        let manifest_state = manifest.state();
+        let wal_checkpoint = manifest_state.wal_checkpoint();
+        let manifest_applied_seq = manifest_state.applied_seq();
+        let confirmed_wal = manifest_state.confirmed_wal();
+        let latest_artifacts = manifest_state.latest_artifacts().clone();
+        let restorable_views_seq = manifest_state.restorable_views_seq();
 
         // S-01 / WPS-05: Konservative Open-Inventur. Unbekannte abgeleitete Dateien ohne
         // Manifest-Verweis werden zuerst nach `orphan/` verschoben und erst nach zwei
@@ -541,8 +516,8 @@ impl LsmStorage {
         let mut orphan_derived_quarantined = 0u64;
         // B-41a (D-182): Fehlgeschlagenes Aufräumen zählt, bricht das Öffnen aber nicht ab.
         let mut cleanup_failed_total = 0u64;
-        if matches!(open_kind, StoreOpenKind::Existing { .. }) {
-            let keep = super::ops::compaction::derived_artifact_names(&latest_artifacts);
+        if open_kind == StoreOpenKind::Existing {
+            let keep = latest_artifacts.file_names();
             let (quarantined, deleted) =
                 handle_orphan_derived_inventory(&store_io, &config.path, &keep).await?;
             orphan_derived_quarantined = quarantined;
@@ -571,8 +546,8 @@ impl LsmStorage {
             Err(e) => return Err(e),
         }
 
+        let listed_ssts = manifest_state.sst_names();
         let mut sst_files = Vec::new();
-        let mut adopted_entries = std::collections::BTreeSet::new();
         let mut reported_orphans = Vec::new();
         let mut cleanup_removed_any = false;
         let mut cleanup_sync_dir_failed = 0u64;
@@ -587,9 +562,7 @@ impl LsmStorage {
         for path in dir_entries {
             let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if file_name.ends_with(".tmp")
-                || file_name.ends_with(".uuid")
                 || path.extension().is_some_and(|ext| ext == "tmp")
-                || file_name.starts_with("MANIFEST.new.")
                 || crate::io_seam::is_legacy_temp_name(file_name)
             {
                 match store_io.remove_file(&path).await {
@@ -600,75 +573,61 @@ impl LsmStorage {
                     }
                 }
             } else if path.extension().is_some_and(|ext| ext == "sst") {
-                if let Some(ref valid_set) = valid_manifest_sstables {
-                    let path_key = std::path::Path::new(file_name);
-                    if valid_set.contains(path_key) {
-                        sst_files.push(path);
-                    } else if dead_manifest_sstables
-                        .as_ref()
-                        .is_some_and(|dead_set| dead_set.contains(path_key))
-                        || file_name.contains(".erase.")
-                        || file_name.contains(".stage.")
-                    {
-                        match store_io.remove_file(&path).await {
-                            Ok(()) => cleanup_removed_any = true,
-                            Err(e) => {
-                                note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
-                                unremoved.push(path);
-                            }
-                        }
-                    } else {
-                        match recovery_policy {
-                            super::config::RecoveryPolicy::Fail => {
-                                return Err(ContextraError::Storage(
-                                    format!("UnmanifestedSstable: {:?}", path).into(),
-                                ));
-                            }
-                            super::config::RecoveryPolicy::Adopt => {
-                                adopted_entries.insert(path.clone());
-                                reported_orphans.push(path.clone());
-                                sst_files.push(path);
-                            }
-                            super::config::RecoveryPolicy::Quarantine => {
-                                let quarantine_dir = config.path.join("quarantine");
-                                store_io
-                                    .create_dir_all(&quarantine_dir)
-                                    .await
-                                    .map_err(|e| {
-                                        ContextraError::Storage(
-                                            format!(
-                                                "Failed to create orphan quarantine directory: {e}"
-                                            )
-                                            .into(),
-                                        )
-                                    })?;
-                                let quarantine_path = quarantine_dir.join(format!(
-                                    "{}.{}.{}",
-                                    file_name,
-                                    clock_arc.now_unix_nanos(),
-                                    next_temp_file_counter()
-                                ));
-                                store_io
-                                    .rename(&path, &quarantine_path)
-                                    .await
-                                    .map_err(|e| {
-                                        ContextraError::Storage(
-                                            format!(
-                                            "Failed to quarantine unmanifested SSTable {:?}: {e}",
-                                            path
-                                        )
-                                            .into(),
-                                        )
-                                    })?;
-                                store_io.sync_dir(&quarantine_dir).await?;
-                                store_io.sync_dir(&config.path).await?;
-                                reported_orphans.push(path.clone());
-                            }
+                if listed_ssts.contains(file_name) {
+                    sst_files.push(path);
+                } else if crate::manifest::v3::parse_sst_file_name(file_name).is_some() {
+                    // Rest einer nicht veröffentlichten Änderung. Das `MANIFEST` ist seit
+                    // `resume` dauerhaft, die Datei kann also nicht mehr dazugehören.
+                    match store_io.remove_file(&path).await {
+                        Ok(()) => cleanup_removed_any = true,
+                        Err(e) => {
+                            note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                            unremoved.push(path);
                         }
                     }
                 } else {
-                    reported_orphans.push(path.clone());
-                    sst_files.push(path);
+                    match recovery_policy {
+                        super::config::RecoveryPolicy::Fail => {
+                            return Err(ContextraError::Storage(
+                                format!("UnmanifestedSstable: {:?}", path).into(),
+                            ));
+                        }
+                        super::config::RecoveryPolicy::Quarantine => {
+                            let quarantine_dir = config.path.join("quarantine");
+                            store_io
+                                .create_dir_all(&quarantine_dir)
+                                .await
+                                .map_err(|e| {
+                                    ContextraError::Storage(
+                                        format!(
+                                            "Failed to create orphan quarantine directory: {e}"
+                                        )
+                                        .into(),
+                                    )
+                                })?;
+                            let quarantine_path = quarantine_dir.join(format!(
+                                "{}.{}.{}",
+                                file_name,
+                                clock_arc.now_unix_nanos(),
+                                next_temp_file_counter()
+                            ));
+                            store_io
+                                .rename(&path, &quarantine_path)
+                                .await
+                                .map_err(|e| {
+                                    ContextraError::Storage(
+                                        format!(
+                                            "Failed to quarantine unmanifested SSTable {:?}: {e}",
+                                            path
+                                        )
+                                        .into(),
+                                    )
+                                })?;
+                            store_io.sync_dir(&quarantine_dir).await?;
+                            store_io.sync_dir(&config.path).await?;
+                            reported_orphans.push(path.clone());
+                        }
+                    }
                 }
             }
         }
@@ -687,33 +646,12 @@ impl LsmStorage {
         }
         erasure_boot_report.orphans = reported_orphans;
 
-        if let Some(ref valid_set) = valid_manifest_sstables {
-            let present: std::collections::BTreeSet<&std::ffi::OsStr> = sst_files
-                .iter()
-                .filter_map(|path| path.file_name())
-                .collect();
-            let missing: Vec<&std::path::PathBuf> = valid_set
-                .iter()
-                .filter(|name| !present.contains(name.as_os_str()))
-                .collect();
-            if !missing.is_empty() {
-                return Err(ContextraError::Storage(
-                    format!(
-                        "MissingSstable: MANIFEST lists {missing:?} but the files do not exist"
-                    )
-                    .into(),
-                ));
-            }
-        }
-
         sst_files.sort();
         // SPEC §11 (`ResourceBudget`): Block-Cache erhält 25 % von `max_ram_mb` (`SB-19`).
         let block_cache_mb = usize::try_from(config.max_ram_mb / 4).unwrap_or(usize::MAX);
         let block_cache = create_block_cache_with_shards(block_cache_mb, config.block_cache_shards);
         let mut sstables_vec = Vec::new();
         let mut max_sst_seq = 0u64;
-        let mut initial_state = super::catalog_state::CatalogState::default();
-        let mut adopt_batch = Vec::new();
 
         for path in sst_files {
             let reader = SstableReader::open_with_vfs(
@@ -730,13 +668,6 @@ impl LsmStorage {
                 });
             }
 
-            if adopted_entries.contains(&path) {
-                adopt_batch.push(ManifestEntry::Add {
-                    path: path.clone(),
-                    max_tx: reader.metadata().max_tx_id,
-                });
-            }
-
             let raw_sst_max_seq = reader.metadata().max_seq & !TOMBSTONE_BIT;
             if raw_sst_max_seq > max_sst_seq {
                 max_sst_seq = raw_sst_max_seq;
@@ -745,20 +676,6 @@ impl LsmStorage {
         }
 
         sstables_vec.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
-        if !adopt_batch.is_empty() {
-            manifest.append_batch(&adopt_batch).await?;
-        }
-
-        // Lade persistierten Aktor-Zustand aus dem Manifest (O(1) ohne SSTable-Volllesung).
-        if let Some(ref actor_file) = latest_artifacts.actor_state_file {
-            let actor_path = config.path.join(actor_file);
-            let bytes = crate::sealed_blob::open(
-                key_manager.as_deref(),
-                crate::sealed_blob::BlobClass::ActorState,
-                &store_io.read(&actor_path).await?,
-            )?;
-            initial_state = super::catalog_state::CatalogState::decode(&bytes)?;
-        }
 
         let max_ram_bytes = config
             .max_ram_mb
@@ -776,45 +693,12 @@ impl LsmStorage {
             .min(max_ram_bytes / 2)
             .max(64 * 1024);
 
-        // Lade persistierten TimeIndex (aus Manifest-Eintrag oder time_index.bin); Fehler nie still verwerfen.
-        let mut time_index = TimeIndex::new();
-        let ti_path = match latest_artifacts.time_index_file {
-            Some(ref fname) => Some(config.path.join(fname)),
-            None => {
-                let legacy_ti = config.path.join("time_index.bin");
-                if store_io.exists(&legacy_ti).await? {
-                    Some(legacy_ti)
-                } else {
-                    None
-                }
-            }
-        };
-        if let Some(path) = ti_path {
-            let ti_bytes = crate::sealed_blob::open(
-                key_manager.as_deref(),
-                crate::sealed_blob::BlobClass::TimeIndex,
-                &store_io.read(&path).await?,
-            )?;
-            let pairs = TimeIndex::decode_raw(&ti_bytes)?;
-            let decoded = pairs
-                .into_iter()
-                .map(|(ts, seq)| (ts, crate::manifest::wire_seq_to_commit(seq)))
-                .collect();
-            time_index = TimeIndex::from_decoded(decoded)?;
-        }
-
-        if cfg!(debug_assertions) {
-            verify_catalog_rows(
-                &sstables_vec,
-                erasure.gate_ref(),
-                &initial_state,
-                &time_index,
-            )?;
-        }
+        let (mut initial_state, mut time_index) =
+            load_catalog_rows(&sstables_vec, erasure.gate_ref())?;
         let persisted_time_entries = time_index.len();
 
         let mut wal_segments = list_mfw5_segments(&store_io, &config.path)?;
-        let min_replay_seg_id = wal_checkpoint_v5.map_or(0, |cp| cp.min_replay_seg_id);
+        let min_replay_seg_id = wal_checkpoint.map_or(0, |cp| cp.min_replay_seg_id);
         // I-STO-7: Segmente unter dem Checkpoint stammen aus einem Absturz zwischen Manifest
         // und Unlink; der Replay überspringt sie ohnehin, also gleich entfernen.
         let pending = erasure.pending_ref();
@@ -829,9 +713,9 @@ impl LsmStorage {
         let sync_dir_failed_total = cleanup_sync_dir_failed
             .saturating_add(pending.sync_failures().saturating_sub(sync_failures_before));
         let quarantine_files = count_quarantine_files(&store_io, &config.path)?;
-        let mut current_tag = wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag);
+        let mut current_tag = wal_checkpoint.map_or([0u8; 16], |cp| cp.anchor_tag);
         let sst_hwm = crate::manifest::wire_seq_to_commit(max_sst_seq);
-        let base_checkpoint_seq = wal_checkpoint_v5
+        let base_checkpoint_seq = wal_checkpoint
             .map_or(CommitSeq::ZERO, |cp| cp.retired_hwm_seq)
             .max(manifest_applied_seq);
         let mut next_expected_seq = base_checkpoint_seq.next().unwrap_or(base_checkpoint_seq);
@@ -880,12 +764,11 @@ impl LsmStorage {
             open_report.segments_loaded = restore.loaded;
         }
         if let Some(healthy) = restore.cleaned {
-            let st = manifest.state_snapshot().await;
+            let st = manifest.state();
             let mut cleaned = st.latest_artifacts().clone();
             cleaned.segments = healthy;
-            manifest
-                .append_batch(&st.replace_artifacts_entries(cleaned))
-                .await?;
+            let edit = ManifestEdit::default().artifacts(st.artifacts_seq(), &cleaned)?;
+            manifest.publish(edit).await?;
         }
         open_report.derived_segments_degraded_total = restore.derived_broken;
         open_report.quarantine_files = open_report
@@ -900,6 +783,19 @@ impl LsmStorage {
             None => None,
         };
         let unsealed_id = unsealed_segment(&wal_segments, unstarted_last);
+        // `B-551`: Was das `MANIFEST` in einem Segment bezeugt, muss dort noch stehen.
+        let begun = wal_segments
+            .iter()
+            .rev()
+            .skip(usize::from(unstarted_last.is_some()))
+            .any(|(id, _)| *id == confirmed_wal.seg_id);
+        if confirmed_wal.offset > 0 && !begun {
+            return Err(ContextraError::wal_corruption_at(
+                confirmed_wal.seg_id,
+                0,
+                "confirmed WAL segment is missing or empty",
+            ));
+        }
         // Letztes Segment mit Frames; dahinter liegt höchstens ein unbeschriebenes.
         let last_written_id = wal_segments
             .iter()
@@ -939,12 +835,16 @@ impl LsmStorage {
                 }
                 break;
             }
+            let confirmed_here = confirmed_wal.seg_id == *seg_id;
             let facts = SegmentFacts {
-                sealed: unsealed_id != Some(*seg_id),
-                // Die Grenze kennt erst `MANIFEST` v3 (`B-585` Schritt 6).
-                confirmed_to: 0,
+                sealed: unsealed_id != Some(*seg_id) || *seg_id < confirmed_wal.seg_id,
+                confirmed_to: if confirmed_here {
+                    confirmed_wal.offset
+                } else {
+                    0
+                },
                 // Ohne Checkpoint ist nur der Anschluss an ein schon gelesenes Segment bekannt.
-                gapless: wal_checkpoint_v5.is_some() || last_seg_info.is_some(),
+                gapless: wal_checkpoint.is_some() || last_seg_info.is_some(),
             };
             let open_reader = || {
                 Mfw5SegmentReader::open(
@@ -1085,13 +985,13 @@ impl LsmStorage {
 
                     // T-APPLY-1 (`D-90`): Inkrementeller SSTable-Flush bei Budgetüberschreitung während WAL-Replay.
                     if replay_memtable.size() as u64 >= replay_flush_threshold {
-                        let count =
-                            segment_counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let sst_path = config.path.join(format!(
-                            "sst-{:020}-{:06}.sst",
-                            batch.commit_seq.as_u64(),
-                            count % 1_000_000
-                        ));
+                        // `B-588`: Das Segment ist hier schon dauerhaft. Ohne diese Grenze könnte
+                        // es vor den SSTables enden, ohne dass es auffällt.
+                        manifest.confirmed_wal().advance(WalPosition {
+                            seg_id: *seg_id,
+                            offset: reader.offset(),
+                        });
+                        let sst_path = manifest.allocate_sst().await?;
                         let mut builder = SstableBuilder::create_with_vfs(
                             &sst_path,
                             key_manager.clone(),
@@ -1102,14 +1002,11 @@ impl LsmStorage {
                         for (k, v, seq, tx) in replay_memtable.iter() {
                             builder.add(&k, &v, seq, tx).await?;
                         }
-                        if let Err(err) = builder.finish().await {
-                            if crate::io_seam::is_replaced_sync_open(&err) {
+                        let (_metadata, witness) = builder.finish_durable().inspect_err(|err| {
+                            if crate::io_seam::is_replaced_sync_open(err) {
                                 store_io.write_stats().record_replaced_sync_open();
-                                open_report.replaced_sync_open_total =
-                                    open_report.replaced_sync_open_total.saturating_add(1);
                             }
-                            return Err(err);
-                        }
+                        })?;
                         let reader = SstableReader::open_with_vfs(
                             &sst_path,
                             Arc::clone(&block_cache),
@@ -1118,10 +1015,7 @@ impl LsmStorage {
                         )
                         .await?;
                         manifest
-                            .append(&ManifestEntry::Add {
-                                path: sst_path,
-                                max_tx: batch.commit_seq.as_u64(),
-                            })
+                            .publish(ManifestEdit::default().add_sst(witness, 0))
                             .await?;
                         sstables_vec.push(Arc::new(reader));
                         replay_memtable = MemTable::new();
@@ -1153,7 +1047,7 @@ impl LsmStorage {
         }
 
         // I-12: Replay-Ende unter retired_hwm_seq ist immer fail-stop (`WalTruncationDetected`).
-        if let Some(cp) = wal_checkpoint_v5 {
+        if let Some(cp) = wal_checkpoint {
             if highest_seq < cp.retired_hwm_seq {
                 let mut expected = [0u8; 32];
                 expected[0..8].copy_from_slice(&cp.retired_hwm_seq.as_u64().to_le_bytes());
@@ -1173,13 +1067,12 @@ impl LsmStorage {
             .partition(|sst| super::ops::cutover::is_orphan_stage(sst, &initial_state));
         sstables_vec = live;
         if !orphan_stages.is_empty() {
-            let removals: Vec<ManifestEntry> = orphan_stages
+            let removals = orphan_stages
                 .iter()
-                .map(|sst| ManifestEntry::Remove {
-                    path: sst.file_path().to_path_buf(),
-                })
-                .collect();
-            manifest.append_batch(&removals).await?;
+                .try_fold(ManifestEdit::default(), |edit, sst| {
+                    edit.remove_file(sst.file_path())
+                })?;
+            manifest.publish(removals).await?;
             let mut removed_stage = false;
             for sst in orphan_stages {
                 let path = sst.file_path().to_path_buf();
@@ -1265,7 +1158,7 @@ impl LsmStorage {
             Arc::clone(&block_cache),
             key_manager.clone(),
             Arc::clone(&resource_tracker),
-            Some(Arc::clone(&manifest)),
+            Some(manifest.clone()),
         )
         .with_catalog_mutex(Arc::clone(&catalog_mutex))
         .with_spawner(lifetime.spawner())
@@ -1354,6 +1247,7 @@ impl LsmStorage {
             active_seg_offset,
             active_header_written,
             initial_prev_tag,
+            confirmed_wal: manifest.confirmed_wal(),
             initial_catalog_state: initial_state,
             write_deadline: WRITE_DEADLINE,
             spawner: lifetime.spawner(),
@@ -1382,7 +1276,7 @@ impl LsmStorage {
         );
         let wal_anchor = Arc::new(parking_lot::Mutex::new((
             min_replay_seg_id,
-            wal_checkpoint_v5.map_or([0u8; 16], |cp| cp.anchor_tag),
+            wal_checkpoint.map_or([0u8; 16], |cp| cp.anchor_tag),
         )));
 
         let store_deps = crate::erasure::purge_lsm::StoreDeps {
@@ -1393,7 +1287,7 @@ impl LsmStorage {
             sstables: Arc::clone(&sstables),
             pipeline: pipeline.clone(),
             snapshot_registry: Arc::clone(&snapshot_registry),
-            manifest: Arc::clone(&manifest),
+            manifest: manifest.clone(),
             block_cache: Arc::clone(&block_cache),
             budget: Arc::clone(&resource_tracker),
             flush_mutex: Arc::clone(&flush_mutex),
@@ -1525,35 +1419,6 @@ fn may_drop(gate: &crate::erasure::gate::StoreGate, key: &[u8], seq: u64) -> boo
             == contextra_ports::gate::DiscardRule::MayDrop
 }
 
-/// Vergleicht die Katalogzeilen mit `ACT8` und Zeitindex-Datei (`B-585` Schritt 4). Nur in
-/// Debug-Bauten, damit jeder Testlauf jedes Öffnen prüft.
-fn verify_catalog_rows(
-    ssts: &[Arc<SstableReader>],
-    gate: &crate::erasure::gate::StoreGate,
-    snapshot: &super::catalog_state::CatalogState,
-    snapshot_times: &TimeIndex,
-) -> Result<()> {
-    let (catalog, times) = load_catalog_rows(ssts, gate)?;
-    let mut expected = snapshot.clone();
-    expected.forget_hidden_sources(|key| may_drop(gate, key, 0));
-    if catalog != expected {
-        return Err(ContextraError::Internal(
-            format!("Katalogzeilen weichen von ACT8 ab: {catalog:?} statt {expected:?}").into(),
-        ));
-    }
-    if times != *snapshot_times {
-        return Err(ContextraError::Internal(
-            format!(
-                "Zeitindex-Zeilen weichen ab: {} statt {} Einträge",
-                times.len(),
-                snapshot_times.len()
-            )
-            .into(),
-        ));
-    }
-    Ok(())
-}
-
 const ORPHAN_OPEN_GEN_FILE: &str = ".open_gen";
 const ORPHAN_RETENTION_OPENS: u64 = 2;
 
@@ -1665,32 +1530,10 @@ pub(crate) const fn resolve_reserve_fallback(
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_reserve_fallback, verify_catalog_rows};
+    use super::resolve_reserve_fallback;
     use contextra_types::{
         DeploymentProfile, ERASE_RESERVE_MIN_BASE, ERASE_RESERVE_MIN_EDGE, ERASE_RESERVE_MIN_MICRO,
     };
-
-    /// R-12: Der Vergleich beim Öffnen muss fehlende Zeilen auch melden.
-    #[test]
-    fn missing_catalog_rows_are_reported() {
-        use crate::lsm::catalog_state::CatalogState;
-        use contextra_types::{CatalogColId, CollectionName, CommitSeq, TenantId};
-        let gate = crate::erasure::gate::StoreGate::new();
-        let (empty, no_times) = (CatalogState::default(), crate::time_index::TimeIndex::new());
-        assert!(verify_catalog_rows(&[], &gate, &empty, &no_times).is_ok());
-
-        let name = CollectionName::try_new("akten").unwrap();
-        let put = crate::lsm::catalog_state::catalog_put(TenantId(1), &name, CatalogColId(1));
-        let mut state = CatalogState::default();
-        state
-            .apply_batch(CommitSeq::ZERO.next().unwrap(), &[put])
-            .unwrap();
-        assert!(verify_catalog_rows(&[], &gate, &state, &no_times).is_err());
-
-        let mut times = crate::time_index::TimeIndex::new();
-        times.record(5, CommitSeq::ZERO.next().unwrap()).unwrap();
-        assert!(verify_catalog_rows(&[], &gate, &empty, &times).is_err());
-    }
 
     #[test]
     fn reserve_fallback_folgt_dem_profil() {

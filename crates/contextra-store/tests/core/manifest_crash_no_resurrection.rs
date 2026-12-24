@@ -9,10 +9,11 @@
 //! 1. Scenario A: Crash after MANIFEST Replace append but before old SSTable file deletion.
 //!    Restoring old SSTables before reopen must NOT resurrect deleted/overwritten keys.
 //!    Dead SSTables proven by MANIFEST must be removed during startup recovery.
-//! 2. Scenario B: Crash BEFORE Replace append to MANIFEST (output SSTable exists on disk unmanifested).
-//!    Old SSTables remain valid and readable, unmanifested output file is skipped and kept.
-//! 3. Scenario C: Tail-truncated Replace record at MANIFEST end.
-//!    Incomplete Replace record is safely discarded (no Err/panic), input SSTables remain active.
+//! 2. Scenario B: Crash BEFORE the MANIFEST names the output SSTable.
+//!    Old SSTables remain valid and readable. The store's own leftover is removed, a file whose
+//!    name the store never assigned is quarantined.
+//! 3. Scenario C: Crash while writing the next MANIFEST generation.
+//!    The unfinished temp file is ignored and removed, the previous generation stays in force.
 
 use contextra_ports::StorageEngine;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
@@ -132,6 +133,7 @@ async fn test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserv
     let config = create_test_config(tmp.path());
 
     let fake_sst_path = tmp.path().join("sst-compact-99999999999999999999-0000.sst");
+    let own_leftover = tmp.path().join("sst-00000000000000ff.sst");
 
     // Phase 1: Write two SSTables
     {
@@ -150,6 +152,9 @@ async fn test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserv
         // Write an unmanifested dummy SST file (simulating output file written before MANIFEST Replace)
         std::fs::write(&fake_sst_path, b"dummy unmanifested sstable content")
             .expect("write unmanifested file");
+        // Eigener Name, aber nicht im MANIFEST: Rest einer nicht veröffentlichten Änderung.
+        std::fs::write(&own_leftover, b"dummy unmanifested sstable content")
+            .expect("write leftover");
 
         storage.wait_shutdown().await;
     }
@@ -167,6 +172,8 @@ async fn test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserv
             storage.get(b"key-b").await?,
             Some(bytes::Bytes::from_static(b"val-b"))
         );
+
+        assert!(!own_leftover.exists(), "eigener Rest bleibt liegen");
 
         // Verify unmanifested SSTable was quarantined (moved out of root, preserved on disk)
         assert!(
@@ -204,75 +211,35 @@ async fn test_manifest_crash_scenario_b_unmanifested_sstable_skipped_and_preserv
     Ok(())
 }
 
-/// Scenario C: Tail-truncated Replace record at MANIFEST end.
-/// Invariant: Incomplete Replace record is safely ignored (no Err/panic), input SSTables remain active.
+/// Szenario C: Absturz beim Schreiben der neuen Fassung des `MANIFEST`.
+/// Der Rest ist eine Temp-Datei; es gilt die alte Fassung, und der Rest verschwindet.
 #[tokio::test]
-async fn test_manifest_crash_scenario_c_truncated_replace_record_ignored() -> Result<()> {
-    use contextra_store::manifest::{Manifest, ManifestEntry};
-
+async fn test_manifest_crash_scenario_c_unfinished_replacement_is_ignored() -> Result<()> {
     let tmp = TempDir::new().expect("temp dir");
     let config = create_test_config(tmp.path());
-
-    // Phase 1: Write data and create a truncated Replace entry in MANIFEST
     {
         let storage = LsmStorage::new(config.clone()).await?;
-
-        let tx1 = TxId::new(1);
-        storage.put(tx1, b"k-x", b"v-x").await?;
-        storage.commit(tx1).await?;
-        storage.force_flush().await?;
-
-        let tx2 = TxId::new(2);
-        storage.put(tx2, b"k-y", b"v-y").await?;
-        storage.commit(tx2).await?;
-        storage.force_flush().await?;
-
-        let ssts: Vec<PathBuf> = std::fs::read_dir(tmp.path())
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|ext| ext == "sst"))
-            .collect();
-        assert_eq!(ssts.len(), 2);
-
-        // Append a valid Replace entry to MANIFEST and then truncate it mid-payload
-        let manifest_path = tmp.path().join("MANIFEST");
-        let replace_entry = ManifestEntry::Replace {
-            removed: ssts.clone(),
-            added: tmp.path().join("sst-compact-001.sst"),
-            added_max_tx: 2,
-        };
-
-        {
-            let manifest = Manifest::open(&manifest_path).await?;
-            manifest.append(&replace_entry).await?;
+        for (tx, key, value) in [(1, b"k-x", b"v-x"), (2, b"k-y", b"v-y")] {
+            storage.put(TxId::new(tx), key, value).await?;
+            storage.commit(TxId::new(tx)).await?;
+            storage.force_flush().await?;
         }
-
-        // Truncate MANIFEST file to chop off trailing bytes of Replace entry
-        let mut manifest_bytes = std::fs::read(&manifest_path).expect("read manifest");
-        assert!(manifest_bytes.len() > 15, "MANIFEST should contain data");
-        manifest_bytes.truncate(manifest_bytes.len() - 10);
-        std::fs::write(&manifest_path, manifest_bytes).expect("write truncated manifest");
-
         storage.wait_shutdown().await;
     }
+    let manifest = std::fs::read(tmp.path().join("MANIFEST"))?;
+    let leftover = tmp.path().join(".MANIFEST.4711.1.tmp");
+    std::fs::write(&leftover, &manifest[..manifest.len() - 10])?;
 
-    // Phase 2: Reopen storage
-    {
-        let storage = LsmStorage::new(config).await?;
-
-        // Verify startup succeeds and original data is readable
-        assert_eq!(
-            storage.get(b"k-x").await?,
-            Some(bytes::Bytes::from_static(b"v-x"))
-        );
-        assert_eq!(
-            storage.get(b"k-y").await?,
-            Some(bytes::Bytes::from_static(b"v-y"))
-        );
-
-        storage.wait_shutdown().await;
-    }
-
+    let storage = LsmStorage::new(config).await?;
+    assert_eq!(
+        storage.get(b"k-x").await?,
+        Some(bytes::Bytes::from_static(b"v-x"))
+    );
+    assert_eq!(
+        storage.get(b"k-y").await?,
+        Some(bytes::Bytes::from_static(b"v-y"))
+    );
+    assert!(!leftover.exists(), "Rest der abgebrochenen Fassung bleibt");
+    storage.wait_shutdown().await;
     Ok(())
 }

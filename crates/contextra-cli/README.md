@@ -10,15 +10,22 @@ Binary `contextra`: Kommandozeile und Stdio-MCP-Server über der Fassade `contex
 | `search <FRAGE>` | Sucht, mit Embedder hybrid, sonst nur im Text. |
 | `erase <QUELLE>...` | `--stage purged` (Standard) entfernt physisch, `--stage retired` blendet nur aus (die Bytes bleiben auf der Platte), `--stage crypto_erased` wird abgelehnt. `--resume` setzt offene Löschungen fort, `--dry-run` zeigt nur, was betroffen wäre. |
 | `delete <QUELLE>` | 0.x-Schreibweise für `erase --stage purged` mit einer Quelle, entfernt heute also physisch. Vor 1.0 wird der Befehl auf `erase` vereinheitlicht. |
-| `verify-erased <QUELLE>` | Belegt die Löschung aus Löschjournal und Bestand, mit Ausnahmen und behaltenen Ableitungen laut Beleg (`unbekannt` bei älteren Belegen). `--bytes <FOLGE>` sucht nur eine Bytefolge und belegt nichts. |
+| `verify-erased <QUELLE>` | Belegt die Löschung aus Löschjournal und Bestand (`unscanned`, Exit `7`: gelöscht, aber ohne Plattenbeleg, etwa bei Verschlüsselung), mit Ausnahmen und behaltenen Ableitungen laut Beleg (`unbekannt` bei älteren Belegen). `--bytes <FOLGE>` sucht nur eine Bytefolge und belegt nichts. |
+| `purge` | Entfernt alle mit `erase --stage retired` ausgeblendeten Quellen und überschriebenen Fassungen aller Collections physisch; Exit `7` bei Resten. |
 | `doctor` | Prüft Store, WAL, Embedder und offene Löschungen. |
 | `wal inspect` | Befund je WAL-Segment, rein lesend. |
 | `wal repair`, `reembed` | Noch nicht verfügbar, ändern nichts. |
-| `mcp` | Startet den MCP-Server. Schreiben braucht `--allow-write`, Löschen zusätzlich `--allow-erase`. |
+| `mcp` | Startet den MCP-Server; er bereinigt zurückgezogene Daten beim Start und danach stündlich, sobald die halbe Löschfrist (7 Tage) um ist, auch ohne `--allow-write`. Schreiben braucht `--allow-write`, Löschen zusätzlich `--allow-erase`. |
+
+`disk_check=sample_clean` heißt: Der Plattenscan fand keine Stichprobe der gelöschten Texte; er belegt nicht jedes Byte.
 
 `--report <DATEI>` (bei `erase` und `delete`) schreibt einen Bericht ohne Quellen und ohne Hashes; `erase` nennt die Position im Aufruf. Findet der Plattenscan nach einer Löschung Reste, ist die Stufe höchstens `purging`.
 
 Die Löschzusage gilt für die Dateien im Datenverzeichnis, nicht für Sicherungen, Dateisystem-Snapshots oder externe Kopien.
+
+## Verschlüsselung
+
+Ohne Schlüsselquelle speichert Contextra im Klartext. `--key-file <PFAD>` (bei jedem Befehl, der den Store öffnet) oder eine der Variablen unten verschlüsselt. Die Datei darf nur für den Eigentümer lesbar sein (`chmod 600`), muss außerhalb des Datenverzeichnisses liegen und mindestens 32 Bytes enthalten. Die Passphrase selbst ist nie ein Argument. Ein Store bleibt, wie er angelegt wurde. Ein neues Datenverzeichnis wird mit Modus `0700` angelegt.
 
 ## Exit-Codes
 
@@ -44,6 +51,8 @@ Argumente gehen der Umgebung vor.
 | Variable | Wirkung |
 | --- | --- |
 | `CONTEXTRA_DATA_DIR` | Datenverzeichnis ohne `--data-dir` |
+| `CONTEXTRA_KEY_FILE` | Schlüsseldatei ohne `--key-file` |
+| `CONTEXTRA_PASSPHRASE` | Passphrase direkt; schließt `CONTEXTRA_KEY_FILE` aus |
 | `XDG_DATA_HOME`, `HOME`, `LOCALAPPDATA` | Standardpfad des Datenverzeichnisses je Plattform |
 | `CONTEXTRA_LOG`, `RUST_LOG` | Logfilter, Standard `warn`, Ausgabe auf stderr |
 | `CONTEXTRA_EMBEDDER`, `CONTEXTRA_EMBEDDING_PROVIDER` | `ollama`, `openai` oder `none` (Standard); die erste hat Vorrang |

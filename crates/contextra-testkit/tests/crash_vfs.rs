@@ -300,6 +300,27 @@ fn crash_loop_reports_panics_and_samples_deterministically() {
     assert_eq!(run(), run());
 }
 
+/// Ein Ziel, das nur per Temp-Datei und Umbenennen entsteht, ist über seinen Namen erreichbar;
+/// Nachbarn mit ähnlichem Namen nicht.
+#[test]
+fn faults_on_a_target_reach_its_temp_file() {
+    let v = fresh(1);
+    v.fail_write(p("/d/f"), 0, ErrKind::NoSpace);
+    let write = |name: &str| {
+        v.open(p(name), &rw())
+            .and_then(|f| f.write_at(b"a", 0).map_err(Into::into))
+    };
+    assert!(write("/d/.f.17.3.tmp").is_err());
+    for other in [
+        "/d/.f2.17.3.tmp",
+        "/d/.f.17.3",
+        "/d/f.17.3.tmp",
+        "/e.f.1.tmp",
+    ] {
+        assert!(write(other).is_ok(), "{other}");
+    }
+}
+
 #[test]
 fn injected_sync_and_write_faults() {
     let v = fresh(1);

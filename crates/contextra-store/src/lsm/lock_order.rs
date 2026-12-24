@@ -12,7 +12,7 @@
 //! | 400 | [`RANK_STATE_RWLOCK`] | `LsmStorage::state` |
 //! | 600 | [`RANK_SSTABLES_RWLOCK`] | `LsmStorage::sstables` |
 //! | 700 | [`RANK_MEMTABLE_SHARDS`] | `MemTable::shards` |
-//! | 800 | [`RANK_MANIFEST_MUTEX`] | `Manifest::operation_lock` |
+//! | 800 | [`RANK_MANIFEST_MUTEX`] | `Manifest::store` |
 //! | 950 | [`RANK_BLOCK_CACHE`] | `S3FifoCacheBackend::state` |
 //! | 960 | [`RANK_ERASURE_GATE`] | `StoreGate::snap` |
 //! | 970 | [`RANK_SNAPSHOT_REGISTRY`] | `SnapshotRegistry::active` |
@@ -120,7 +120,7 @@ pub const LOCK_INVENTORY: &[LockInventoryEntry] = &[
         notes: "Synchrones Shard-Lock (parking_lot), nie über .await",
     },
     LockInventoryEntry {
-        name: "Manifest::operation_lock",
+        name: "Manifest::store",
         rank: RANK_MANIFEST_MUTEX,
         is_async: true,
         held_across_await: true,

@@ -3,12 +3,17 @@ use crate::prompt_injection::PromptInjectionGuard;
 use crate::protocol::JsonRpcResponse;
 use crate::sandbox::{McpSandbox, SandboxPolicy};
 use crate::validation::is_write_allowed_by_env;
-use contextra::Contextra;
+use contextra::{Contextra, EraseStage, PurgeDeadline, PurgeSchedule};
 use contextra_ports::{Clock, EmbeddingProvider, SystemClock};
 use contextra_types::{ContextraError, TenantId};
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
+
+/// Größter Abstand, in dem der Server nachsieht, ob die Bereinigung fällig ist. Kürzer als
+/// die halbe Löschfrist, weil die monotone Uhr im Ruhezustand des Geräts steht.
+const PURGE_CHECK: Duration = Duration::from_secs(3600);
 
 pub struct McpServer {
     pub db: Arc<Contextra>,
@@ -21,6 +26,8 @@ pub struct McpServer {
     pub(crate) fingerprint: Option<Vec<u8>>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) backfill_state: tokio::sync::Mutex<crate::degraded::BackfillState>,
+    /// Grund, aus dem der letzte Bereinigungslauf nicht vollständig war.
+    pub(crate) purge_failure: tokio::sync::Mutex<Option<String>>,
 }
 
 impl McpServer {
@@ -74,6 +81,7 @@ impl McpServer {
             allow_erase: false,
             clock: Arc::new(SystemClock::new()),
             backfill_state: tokio::sync::Mutex::new(crate::degraded::BackfillState::default()),
+            purge_failure: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -98,6 +106,37 @@ impl McpServer {
     pub fn with_injection_guard(mut self, injection_guard: Arc<PromptInjectionGuard>) -> Self {
         self.injection_guard = injection_guard;
         self
+    }
+
+    /// Hält die Löschfrist (`INV-DELETE-5`), solange der Server läuft: Er hält die
+    /// Verzeichnissperre, also kann nur er bereinigen, auch ohne Schreibfreigabe. Läuft bis
+    /// zum Abbruch der Aufgabe.
+    pub async fn run_purge_schedule(self: Arc<Self>) {
+        // Profil `Regulated` (24 h) ist an den Binaries noch nicht wählbar (`B-812`).
+        let mut schedule = PurgeSchedule::with_clock(PurgeDeadline::Base, self.clock.clone());
+        let pause = schedule.interval().min(PURGE_CHECK);
+        loop {
+            self.purge_tick(&mut schedule).await;
+            tokio::time::sleep(pause).await;
+        }
+    }
+
+    /// Ein Schritt von [`Self::run_purge_schedule`]. Ein Fehlschlag steht im Log und in
+    /// `contextra_erase_status` (`purge_error`); der Lauf bleibt fällig.
+    pub(crate) async fn purge_tick(&self, schedule: &mut PurgeSchedule) {
+        let failure = match schedule.run_if_due(&self.db).await {
+            Ok(None) => return,
+            Ok(Some(report)) if report.stage == Some(EraseStage::Purged) => None,
+            Ok(Some(report)) => Some(format!(
+                "Bereinigung unvollständig: stage={:?} residue_hits={}",
+                report.stage, report.occurrences
+            )),
+            Err(e) => Some(e.to_string()),
+        };
+        if let Some(why) = &failure {
+            tracing::error!(error = %why, "Löschfrist: Bereinigung gescheitert");
+        }
+        *self.purge_failure.lock().await = failure;
     }
 
     /// Startet den MCP stdio-Loop.

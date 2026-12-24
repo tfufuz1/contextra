@@ -9,8 +9,6 @@ use contextra_ports::{
     FrozenViews, StagedOp, StorageEngine, Vfs, VfsFile, VfsOpenOptions,
 };
 use contextra_store::lsm::{LsmConfig, LsmStorage};
-use contextra_store::manifest::{Manifest, ManifestEntry};
-use contextra_store::wal::mfw5::WalCheckpoint;
 use contextra_store::{RealFs, StoreIo};
 use contextra_types::{CommitSeq, ContextraError, Result as CtxResult, TxId};
 use std::collections::BTreeMap;
@@ -90,18 +88,10 @@ async fn i12_wal_checkpoint_truncation_detected_fail_stop() {
     s.flush().await.unwrap();
     drop(s);
 
-    // Füge künstlichen WalCheckpointV5 mit retired_hwm_seq = 999 an -> Replay erreicht nur 1 (< 999).
-    let manifest = Manifest::open(&dir.path().join("MANIFEST")).await.unwrap();
-    manifest
-        .append(&ManifestEntry::WalCheckpointV5(WalCheckpoint {
-            min_replay_seg_id: 2,
-            min_replay_offset: 24,
-            anchor_tag: [0u8; 16],
-            retired_hwm_seq: CommitSeq::from_wire(999),
-        }))
-        .await
-        .unwrap();
-    drop(manifest);
+    // Der Schnitt behauptet Sequenz 999, das Einspielen erreicht nur 1.
+    let mut manifest = crate::manifest_v3::ManifestFile::read(dir.path());
+    manifest.set_retired_hwm_seq(999);
+    manifest.write(dir.path());
 
     let err = LsmStorage::open(cfg)
         .await
@@ -289,21 +279,9 @@ async fn v4_fused_flush_persists_time_index_for_restart_without_wal_replay() {
         .await;
     assert!(matches!(o1, CommitOutcome::Committed(_)));
     s.flush().await.unwrap();
-    let persisted = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(Result::unwrap)
-        .any(|e| {
-            let n = e.file_name();
-            let n = n.to_string_lossy();
-            n.starts_with("time_index-") && n.ends_with(".bin")
-        });
-    assert!(
-        persisted,
-        "Flush muss den TimeIndex als Artefakt persistieren"
-    );
     drop(s);
 
-    // Nach Neustart ohne neue WAL-Einträge steht TimeIndex aus `time_index.bin` wieder bereit.
+    // Nach Neustart ohne neue WAL-Einträge steht der Zeitindex aus den SSTables wieder bereit.
     let reopened = LsmStorage::open(cfg).await.unwrap();
     assert_eq!(reopened.open_report().frames_replayed, 0);
     let future_ts = u64::MAX / 2;

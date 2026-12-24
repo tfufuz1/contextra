@@ -9,13 +9,9 @@ use super::segment_merge_tests::{put_slot, setup_collection, MiniApplier};
 use super::*;
 use tempfile::TempDir;
 
-/// Prüft jede abgeleitete Datei aus `latest_artifacts` und jede `live()`-SSTable auf Existenz.
+/// Dateien, die das `MANIFEST` nennt und die fehlen.
 async fn missing_referenced_files(store: &LsmStorage, dir: &std::path::Path) -> Vec<String> {
-    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
-    let mut names = crate::lsm::ops::compaction::derived_artifact_names(snap.latest_artifacts());
-    for name in snap.live().keys() {
-        names.insert(name.to_path_buf().to_string_lossy().into_owned());
-    }
+    let names = store.flush_ctx.deps.manifest.state().file_names();
     names
         .into_iter()
         .filter(|n| !dir.join(n).exists())

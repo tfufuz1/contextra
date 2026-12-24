@@ -16,6 +16,7 @@ use crate::lsm::catalog_state::{
 };
 use crate::lsm::guard::LsmState;
 use crate::lsm::lock_order::OrderedRwLock;
+use crate::manifest::{ConfirmedWal, WalPosition};
 use crate::memtable::MemTable;
 use crate::time_index::TimeIndex;
 use crate::txn::SnapshotRegistry;
@@ -105,10 +106,6 @@ pub struct FlushBarrierSnapshot {
     pub cut_seq: CommitSeq,
     /// Eingefrorene MemTable (sofern Mutationen vorlagen).
     pub memtable: Option<Arc<MemTable>>,
-    /// Vorab serialisierte `TimeIndex`-Bytes bis `cut_seq`.
-    pub time_index_bytes: Vec<u8>,
-    /// Vorab serialisierte Aktor-Zustands-Bytes bis `cut_seq` (`V4`).
-    pub actor_state_bytes: Vec<u8>,
     /// Eingefrorene Engine-Sichten über [`CommitApplier::freeze_at`].
     pub frozen_views: FrozenViews,
     /// Neuer WAL-Checkpoint auf das frisch rotierte Segment (`I-12`).
@@ -152,6 +149,8 @@ pub struct ActorInit {
     pub active_seg_offset: u64,
     pub active_header_written: bool,
     pub initial_prev_tag: [u8; 16],
+    /// Hier meldet der Writer jede mit `fsync` bestätigte Grenze.
+    pub(crate) confirmed_wal: Arc<ConfirmedWal>,
     /// Katalogzustand aus Snapshot und Replay (ST-05).
     pub initial_catalog_state: CatalogState,
     /// Wie lange [`Mfw5PipelineHandle::submit`] auf freies Schreibbudget wartet (SPEC §9.1).
@@ -240,7 +239,6 @@ enum ApplierMsg {
     FlushBarrier {
         cut_seq: CommitSeq,
         views: ViewFreeze,
-        actor_state_bytes: Vec<u8>,
         /// Geänderte Katalogzeilen (`B-585`).
         catalog_rows: Vec<ChangedRow>,
         wal_checkpoint: WalCheckpoint,
@@ -440,6 +438,7 @@ impl Mfw5PipelineHandle {
             seg_path: init.active_seg_path,
             seg_offset: init.active_seg_offset,
             durable_to: init.active_seg_offset,
+            confirmed_wal: init.confirmed_wal,
             preallocated_len: init.active_seg_offset,
             header_written: init.active_header_written,
             seg_file: None,
@@ -851,6 +850,7 @@ struct WalWriterActorCtx {
     /// Bis hier ist das aktive Segment mit `fsync` bestätigt (`B-551`). Beim Fortsetzen das
     /// ganze Segment: Das Öffnen schreibt es dauerhaft neu.
     durable_to: u64,
+    confirmed_wal: Arc<ConfirmedWal>,
     preallocated_len: u64,
     header_written: bool,
     /// Offenes Schreib-Handle des aktiven Segments (`I-STO-11`): einmal je Segment
@@ -1963,13 +1963,6 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         crate::erasure::gate::scope_contains(&erased, key)
                     });
                 }
-                let actor_state_bytes = match ctx.catalog.encode() {
-                    Ok(b) => b,
-                    Err(e) => {
-                        send_reply(reply, Err(e));
-                        continue;
-                    }
-                };
                 let sealed = if ctx.durability_mode != DurabilityMode::MemoryOnly {
                     ctx.prepare_segment_rotation().await
                 } else {
@@ -2002,7 +1995,6 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     .send(ApplierMsg::FlushBarrier {
                         cut_seq,
                         views,
-                        actor_state_bytes,
                         catalog_rows,
                         wal_checkpoint,
                         sealed_wal_path: sealed,
@@ -2397,6 +2389,10 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     ctx.seg_offset = working_offset;
                     if do_sync {
                         ctx.durable_to = working_offset;
+                        ctx.confirmed_wal.advance(WalPosition {
+                            seg_id: ctx.seg_id,
+                            offset: working_offset,
+                        });
                     }
                     ctx.prev_tag = working_tag;
                     ctx.frame_counter = working_counter;
@@ -2462,7 +2458,6 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, mut ctx: ApplierTa
             ApplierMsg::FlushBarrier {
                 cut_seq,
                 views,
-                actor_state_bytes,
                 mut catalog_rows,
                 wal_checkpoint,
                 sealed_wal_path,
@@ -2508,20 +2503,16 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, mut ctx: ApplierTa
                     ctx.budget
                         .add_memtable_bytes(u64::try_from(added).unwrap_or(u64::MAX));
                 }
-                let res = ctx.time_index.read().encode().and_then(|ti_bytes| {
-                    let frozen = match views {
-                        ViewFreeze::Full => ctx.applier.freeze_at(cut_seq),
-                        ViewFreeze::DeltaSince(since) => ctx.applier.freeze_delta(since, cut_seq),
-                    };
-                    frozen.map(|frozen_views| FlushBarrierSnapshot {
-                        cut_seq,
-                        memtable: frozen_mem,
-                        time_index_bytes: ti_bytes,
-                        actor_state_bytes,
-                        frozen_views,
-                        wal_checkpoint,
-                        sealed_wal_path,
-                    })
+                let frozen = match views {
+                    ViewFreeze::Full => ctx.applier.freeze_at(cut_seq),
+                    ViewFreeze::DeltaSince(since) => ctx.applier.freeze_delta(since, cut_seq),
+                };
+                let res = frozen.map(|frozen_views| FlushBarrierSnapshot {
+                    cut_seq,
+                    memtable: frozen_mem,
+                    frozen_views,
+                    wal_checkpoint,
+                    sealed_wal_path,
                 });
                 if res.is_ok() {
                     bytes_since_flush = 0;
@@ -2690,6 +2681,7 @@ mod tests {
             initial_seq: CommitSeq::ZERO,
             initial_time_index: TimeIndex::new(),
             persisted_time_entries: 0,
+            confirmed_wal: Arc::default(),
             active_seg_id: 1,
             active_seg_path: dir.join("wal_000001.wal"),
             active_seg_offset: 0,

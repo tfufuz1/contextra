@@ -4,6 +4,7 @@
 
 use super::config::CompactionConfig;
 use super::merge_operator::MergeOperator;
+use crate::manifest::v3::DurableFileWitness;
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
 use crate::txn::SnapshotRegistry;
 use crate::wal::KeyManager;
@@ -11,9 +12,6 @@ use contextra_ports::gate::ReadGate;
 use contextra_ports::Vfs;
 use contextra_types::{Result, TOMBSTONE_BIT};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
-
-static COMPACTION_SST_COUNTER: AtomicU64 = AtomicU64::new(1);
 use std::sync::Arc;
 use tracing;
 
@@ -55,26 +53,25 @@ impl OutputGuard {
         self.armed = false;
     }
 
-    /// Trägt die Ausgabedatei per `entries` ins Manifest ein.
+    /// Trägt die Ausgabedatei mit `edit` ins `MANIFEST` ein.
     ///
-    /// Gelöscht wird die Datei danach nur, wenn der Eintrag sicher nicht geschrieben wurde.
-    /// Vergiftet der Aufruf das Manifest (`fsync`-Fehler, Task-Abbruch, Fehler im Rollover
-    /// nach durablem Append), kann der Eintrag auf der Platte stehen und die Eingaben für tot
-    /// erklären. Die Datei bleibt dann liegen; ohne Eintrag behandelt sie die Recovery als
-    /// verwaist (`RecoveryPolicy`).
+    /// Gelöscht wird die Datei danach nur, wenn das `MANIFEST` sie sicher nicht nennt.
+    /// Vergiftet der Aufruf das `MANIFEST`, kann es auf der Platte schon die neue Fassung sein,
+    /// der die Eingaben fehlen. Die Datei bleibt dann liegen; nennt das `MANIFEST` sie beim
+    /// nächsten Öffnen nicht, entfernt die Recovery sie.
     pub(crate) async fn commit_via(
         &mut self,
         manifest: &crate::manifest::Manifest,
-        entries: &[crate::manifest::ManifestEntry],
+        edit: crate::manifest::ManifestEdit,
     ) -> Result<()> {
-        let was_poisoned = manifest.is_poisoned();
+        let was_poisoned = manifest.poison_cause().is_some();
         // Vor dem `await` entschärft: Auch ein verworfenes Future darf nicht löschen.
         self.armed = false;
-        let appended = manifest.append_batch(entries).await;
-        if appended.is_err() && (was_poisoned || !manifest.is_poisoned()) {
+        let published = manifest.publish(edit).await;
+        if published.is_err() && (was_poisoned || manifest.poison_cause().is_none()) {
             self.armed = true;
         }
-        appended
+        published
     }
 }
 
@@ -88,17 +85,25 @@ impl Drop for OutputGuard {
     }
 }
 
+/// Fertige Ausgabe eines Merges.
+struct MergeOutput {
+    /// Höchste verworfene Version (ST-00b).
+    history_floor: u64,
+    witness: DurableFileWitness,
+}
+
 /// Besitz aller Teile, die der Commit-Abschnitt einer Kompaktierung gemeinsam ändert.
 struct CompactionCommit {
     catalog_guard: crate::lsm::lock_order::Ranked<tokio::sync::OwnedMutexGuard<()>>,
-    manifest: Option<Arc<crate::manifest::Manifest>>,
+    /// Ohne Store gibt es kein `MANIFEST` (nur Tests und Messungen).
+    manifest: Option<crate::manifest::Manifest>,
+    witness: DurableFileWitness,
     output_guard: OutputGuard,
     sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     new_reader: Arc<SstableReader>,
     input_ssts: Vec<Arc<SstableReader>>,
     old_paths: Vec<PathBuf>,
     insertion_point: usize,
-    output_path: PathBuf,
     block_cache: Arc<BlockCache>,
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
     vfs: Arc<dyn Vfs>,
@@ -107,14 +112,12 @@ struct CompactionCommit {
 impl CompactionCommit {
     async fn run(mut self) -> Result<()> {
         if let Some(ref manifest) = self.manifest {
-            let entry = crate::manifest::ManifestEntry::Replace {
-                removed: self.old_paths.clone(),
-                added: self.output_path.clone(),
-                added_max_tx: self.new_reader.metadata().max_tx_id,
-            };
-            self.output_guard
-                .commit_via(manifest, std::slice::from_ref(&entry))
-                .await?;
+            // Den Grabsteinstempel liefert `DR1-13`; 0 heißt bis dahin nur „keine Frist“.
+            let mut edit = crate::manifest::ManifestEdit::default().add_sst(self.witness, 0);
+            for path in &self.old_paths {
+                edit = edit.remove_file(path)?;
+            }
+            self.output_guard.commit_via(manifest, edit).await?;
         } else {
             self.output_guard.commit();
         }
@@ -150,12 +153,7 @@ impl CompactionCommit {
 
         // Delete old SSTable files (WP-4.1 PendingDelete wenn konfiguriert)
         if let Some(ref pending) = self.pending_delete {
-            let mut to_remove = Vec::with_capacity(self.old_paths.len() * 2);
-            for path in &self.old_paths {
-                to_remove.push(path.clone());
-                to_remove.push(PathBuf::from(format!("{}.uuid", path.display())));
-            }
-            if let Err(e) = pending.remove_after_commit(&to_remove).await {
+            if let Err(e) = pending.remove_after_commit(&self.old_paths).await {
                 tracing::warn!("Pending-delete for compacted SSTables deferred: {}", e);
             }
         } else {
@@ -167,22 +165,6 @@ impl CompactionCommit {
                     }
                     Err(e) => {
                         tracing::warn!("Failed to delete compacted SSTable {:?}: {}", path, e);
-                    }
-                }
-                let uuid_sidecar = PathBuf::from(format!("{}.uuid", path.display()));
-                if matches!(self.vfs.exists(&uuid_sidecar), Ok(true)) {
-                    match self.vfs.remove_file(&uuid_sidecar) {
-                        Ok(()) => {
-                            parents_to_sync
-                                .insert(crate::io_seam::parent_dir(&uuid_sidecar).to_path_buf());
-                        }
-                        Err(e) => {
-                            tracing::debug!(
-                                "Could not remove SSTable UUID sidecar {:?}: {} (non-critical)",
-                                uuid_sidecar,
-                                e
-                            );
-                        }
                     }
                 }
             }
@@ -204,8 +186,7 @@ pub struct CompactionEngine {
     block_cache: Arc<BlockCache>,
     key_manager: Option<Arc<KeyManager>>,
     budget: Arc<contextra_ports::ResourceTracker>,
-    manifest: Option<Arc<crate::manifest::Manifest>>,
-    compaction_counter: AtomicU64,
+    manifest: Option<crate::manifest::Manifest>,
     pressure_rx: Option<tokio::sync::watch::Receiver<crate::system_pressure::SystemPressure>>,
     merge_operator: Option<Arc<dyn MergeOperator>>,
     clock: Arc<dyn contextra_ports::Clock>,
@@ -227,7 +208,7 @@ impl CompactionEngine {
         block_cache: Arc<BlockCache>,
         key_manager: Option<Arc<KeyManager>>,
         budget: Arc<contextra_ports::ResourceTracker>,
-        manifest: Option<Arc<crate::manifest::Manifest>>,
+        manifest: Option<crate::manifest::Manifest>,
     ) -> Self {
         let clock = Arc::clone(snapshot_registry.clock());
         Self {
@@ -237,7 +218,6 @@ impl CompactionEngine {
             key_manager,
             budget,
             manifest,
-            compaction_counter: AtomicU64::new(0),
             pressure_rx: None,
             merge_operator: None,
             clock,
@@ -493,28 +473,14 @@ impl CompactionEngine {
 
         // Perform the merge
         let min_snapshot_seq = self.snapshot_registry.min_active_seqno();
-        let excluded = match self.pending_delete {
-            Some(ref pending) => pending
-                .snapshot_entries()
-                .await
-                .map_err(|e| contextra_types::ContextraError::Storage(e.to_string().into()))?,
-            None => std::collections::BTreeSet::new(),
+        let output_path = match &self.manifest {
+            Some(manifest) => manifest.allocate_sst().await?,
+            None => self.next_free_sst_path(data_path)?,
         };
-        let output_path = self.generate_sst_path_excluding(data_path, &excluded)?;
-        // Hard guard (F-04): the output must never be one of the inputs. Otherwise the
-        // merge overwrites its own input, and the old-path cleanup later deletes the output.
-        if input_ssts
-            .iter()
-            .any(|sst| sst.file_path() == output_path.as_path())
-        {
-            return Err(contextra_types::ContextraError::invalid_input(
-                "compaction output path collides with an input SSTable",
-            ));
-        }
         // Vor dem Merge: auch ein verworfener Merge lässt keine Teildatei zurück.
         let output_guard = OutputGuard::new(Arc::clone(&self.vfs), output_path.clone());
-        let dropped_floor = self
-            .merge_sstables_with_cancel(
+        let merged = self
+            .merge_to_witness(
                 &input_ssts,
                 &output_path,
                 min_snapshot_seq,
@@ -522,11 +488,6 @@ impl CompactionEngine {
                 cancel_token,
             )
             .await?;
-
-        // Explicit fsync of output file and parent directory
-        if let Some(parent) = output_path.parent() {
-            self.vfs.sync_dir(parent)?;
-        }
 
         // Open the new SSTable reader
         let new_reader = Arc::new(
@@ -542,7 +503,7 @@ impl CompactionEngine {
             input_ssts
                 .iter()
                 .map(|sst| sst.history_floor())
-                .fold(dropped_floor, u64::max),
+                .fold(merged.history_floor, u64::max),
         );
 
         // Catalog mutations serialize publication, while the SSTables write lock covers only RAM work.
@@ -578,13 +539,13 @@ impl CompactionEngine {
         let commit = CompactionCommit {
             catalog_guard,
             manifest: self.manifest.clone(),
+            witness: merged.witness,
             output_guard,
             sstables: Arc::clone(sstables),
             new_reader,
             input_ssts,
             old_paths,
             insertion_point,
-            output_path: output_path.clone(),
             block_cache: Arc::clone(&self.block_cache),
             pending_delete: self.pending_delete.clone(),
             vfs: Arc::clone(&self.vfs),
@@ -690,6 +651,25 @@ impl CompactionEngine {
         is_full_compaction: bool,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<u64> {
+        self.merge_to_witness(
+            inputs,
+            output_path,
+            min_snapshot_seq,
+            is_full_compaction,
+            cancel_token,
+        )
+        .await
+        .map(|merged| merged.history_floor)
+    }
+
+    async fn merge_to_witness(
+        &self,
+        inputs: &[Arc<SstableReader>],
+        output_path: &std::path::Path,
+        min_snapshot_seq: u64,
+        is_full_compaction: bool,
+        cancel_token: Option<&tokio_util::sync::CancellationToken>,
+    ) -> Result<MergeOutput> {
         let merge_res = self
             .merge_sstables_inner(
                 inputs,
@@ -722,7 +702,7 @@ impl CompactionEngine {
         min_snapshot_seq: u64,
         is_full_compaction: bool,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
-    ) -> Result<u64> {
+    ) -> Result<MergeOutput> {
         struct HeapItem {
             key: bytes::Bytes,
             value: bytes::Bytes,
@@ -1051,48 +1031,25 @@ impl CompactionEngine {
                 });
             }
         }
-        builder.finish().await?;
-        Ok(history_floor)
+        let (_metadata, witness) = builder.finish_durable()?;
+        Ok(MergeOutput {
+            history_floor,
+            witness,
+        })
     }
 
-    /// Generates a compaction output path that does not name an existing file.
-    ///
-    /// The process-global counter restarts at 1 on every process start, so a fresh
-    /// process can propose a name that a previous session already wrote. Such a name is
-    /// skipped (never overwritten): each probe consumes one counter value, so the scan
-    /// is amortised over the process lifetime (F-04).
-    pub fn generate_sst_path(&self, data_path: &std::path::Path) -> Result<PathBuf> {
-        let excluded = std::collections::BTreeSet::new();
-        self.generate_sst_path_excluding(data_path, &excluded)
-    }
-
-    /// Wie [`Self::generate_sst_path`], überspringt zusätzlich alle in `excluded`
-    /// genannten Dateinamen (z. B. aus `pending-delete.list`, `B-511`).
-    pub(crate) fn generate_sst_path_excluding(
-        &self,
-        data_path: &std::path::Path,
-        excluded: &std::collections::BTreeSet<String>,
-    ) -> Result<PathBuf> {
-        // Bounded: a directory that answers "exists" for every candidate must not hang compaction.
-        const MAX_NAME_PROBES: usize = 10_000;
-        for _ in 0..MAX_NAME_PROBES {
-            let seq = COMPACTION_SST_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let count = self
-                .compaction_counter
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let name = format!("sst-compact-{:020}-{:04}.sst", seq, count % 10000);
-            let candidate = data_path.join(&name);
-            let uuid_sidecar = PathBuf::from(format!("{}.uuid", candidate.display()));
-            if !excluded.contains(&name)
-                && !self.vfs.exists(&candidate)?
-                && !self.vfs.exists(&uuid_sidecar)?
-            {
-                return Ok(candidate);
-            }
-        }
-        Err(contextra_types::ContextraError::invalid_input(
-            "no free compaction SSTable name found within the probe budget",
-        ))
+    /// Freier Name für eine Engine ohne Store, also ohne Vergabe durch das `MANIFEST`.
+    fn next_free_sst_path(&self, data_path: &std::path::Path) -> Result<PathBuf> {
+        use crate::manifest::v3::{parse_sst_file_name, sst_file_name};
+        let names = self.vfs.list_dir(data_path)?;
+        let highest = names
+            .iter()
+            .filter_map(|name| parse_sst_file_name(name))
+            .max();
+        let next = highest.unwrap_or(0).checked_add(1).ok_or_else(|| {
+            contextra_types::ContextraError::Internal("SSTable-Kennungen erschöpft".into())
+        })?;
+        Ok(data_path.join(sst_file_name(next)))
     }
 
     /// Runs the background compaction loop.

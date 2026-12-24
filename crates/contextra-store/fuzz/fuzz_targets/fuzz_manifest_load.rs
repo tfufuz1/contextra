@@ -1,29 +1,14 @@
 #![no_main]
 
+use contextra_store::manifest::fuzz_load;
 use libfuzzer_sys::fuzz_target;
-use contextra_store::manifest::Manifest;
 use tempfile::tempdir;
 
 fuzz_target!(|data: &[u8]| {
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(_) => return,
-    };
-
-    rt.block_on(async {
-        let dir = match tempdir() {
-            Ok(d) => d,
-            Err(_) => return,
-        };
-        let manifest_path = dir.path().join("MANIFEST");
-
-        if tokio::fs::write(&manifest_path, data).await.is_err() {
-            return;
-        }
-
-        let _ = Manifest::load(&manifest_path).await;
-    });
+    let Ok(dir) = tempdir() else { return };
+    if std::fs::write(dir.path().join("MANIFEST"), data).is_err() {
+        return;
+    }
+    // Beliebige Bytes: Fehler ja, Panik oder übergroße Reservierung nie.
+    drop(fuzz_load(dir.path()));
 });

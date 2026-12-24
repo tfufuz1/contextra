@@ -319,37 +319,8 @@ fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// D-175: Ein Altbestand mit `store_format = 7` wird beim Öffnen mit `UnsupportedStoreVersion`
-/// abgelehnt (keine Migration vor 1.0).
-#[tokio::test]
-async fn format_7_store_is_rejected_on_open() {
-    use contextra_store::manifest::{Manifest, ManifestEntry};
-    let dir = tempfile::tempdir().unwrap();
-    {
-        let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
-        s.close().await.unwrap();
-    }
-    let manifest = Manifest::open(&dir.path().join("MANIFEST")).await.unwrap();
-    manifest
-        .append(&ManifestEntry::StoreFormat { version: 7 })
-        .await
-        .unwrap();
-    drop(manifest);
-    let err = match LsmStorage::open(cfg(dir.path())).await {
-        Ok(_) => panic!("Format 7 darf nicht öffnen"),
-        Err(e) => e,
-    };
-    assert!(
-        matches!(
-            err,
-            contextra_types::ContextraError::UnsupportedStoreVersion { .. }
-        ),
-        "{err:?}"
-    );
-}
-
 // ---------------------------------------------------------------------------------------------
-// Crash-Zeilen B-20: Der Snapshot mit dem Quellenzustand scheitert an jeder Schreibstelle.
+// Crash-Zeilen B-20: Die SSTable mit dem Quellenzustand scheitert an jeder Schreibstelle.
 // Invariante: Nach Absturz und Reopen ist die Quelle nie `Active`/verloren, die Slots bleiben
 // auffindbar (WAL-Replay baut den Zustand deterministisch neu auf).
 // ---------------------------------------------------------------------------------------------
@@ -377,9 +348,9 @@ mod crash {
         hits: Arc<AtomicUsize>,
     }
 
-    fn ist_snapshot(p: &Path) -> bool {
+    fn traegt_katalog(p: &Path) -> bool {
         p.file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with("actor_state"))
+            .is_some_and(|n| n.to_string_lossy().ends_with(".sst"))
     }
 
     impl CrashVfs {
@@ -392,7 +363,7 @@ mod crash {
                         | (Stelle::FileWrite, Stelle::FileWrite)
                         | (Stelle::FileSync, Stelle::FileSync)
                 )
-                && ist_snapshot(p);
+                && traegt_katalog(p);
             if hit {
                 self.hits.fetch_add(1, Ordering::SeqCst);
             }
@@ -445,7 +416,7 @@ mod crash {
     impl Vfs for Wrapper {
         fn open(&self, p: &Path, o: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
             let inner = RealFs.open(p, o)?;
-            if ist_snapshot(p) {
+            if traegt_katalog(p) {
                 return Ok(Box::new(SnapFile {
                     inner,
                     path: p.to_path_buf(),

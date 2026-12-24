@@ -367,7 +367,7 @@ fn hits_in_quarantine_and_tmp_are_classified_separately() {
     let dir = tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("quarantine")).unwrap();
     std::fs::write(dir.path().join("quarantine/x.sst.1"), b"PROBE_NEEDLE_XYZ").unwrap();
-    std::fs::write(dir.path().join("MANIFEST.new.1.2"), b"PROBE_NEEDLE_XYZ").unwrap();
+    std::fs::write(dir.path().join(".MANIFEST.1.2.tmp"), b"PROBE_NEEDLE_XYZ").unwrap();
     let hits = scan_tree(dir.path(), &[b"PROBE_NEEDLE_XYZ"], ScanOpts::default()).unwrap();
     let kinds: Vec<FileKind> = hits
         .iter()

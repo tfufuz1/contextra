@@ -8,7 +8,8 @@ use crate::erasure::journal::JournalRecord;
 use crate::erasure::pending::PendingDelete;
 use crate::io_seam::StoreIo;
 use crate::lsm::guard::LsmState;
-use crate::manifest::{Manifest, ManifestEntry};
+use crate::manifest::v3::DurableFileWitness;
+use crate::manifest::{Manifest, ManifestEdit};
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
 use crate::txn::SnapshotRegistry;
 use crate::wal::KeyManager;
@@ -37,7 +38,7 @@ pub(crate) struct StoreDeps {
     pub sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     pub pipeline: crate::lsm::actor::Mfw5PipelineHandle,
     pub snapshot_registry: Arc<SnapshotRegistry>,
-    pub manifest: Arc<Manifest>,
+    pub manifest: Manifest,
     pub block_cache: Arc<BlockCache>,
     pub budget: Arc<ResourceTracker>,
     pub flush_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
@@ -70,7 +71,7 @@ pub(crate) async fn commit_swap(
     deps: StoreDeps,
     pending: Arc<PendingDelete>,
     old: Arc<SstableReader>,
-    replacement: Option<(PathBuf, Arc<SstableReader>)>,
+    replacement: Option<(DurableFileWitness, Arc<SstableReader>)>,
 ) -> Result<bool, ErasureError> {
     let _catalog = deps.catalog_mutex.lock().await;
     let Some(pos) = deps
@@ -83,24 +84,21 @@ pub(crate) async fn commit_swap(
         return Ok(false);
     };
     let old_path = old.file_path().to_path_buf();
-    let entry = match &replacement {
-        Some((added, _)) => ManifestEntry::Replace {
-            removed: vec![old_path.clone()],
-            added: added.clone(),
-            added_max_tx: old.metadata().max_tx_id,
-        },
-        None => ManifestEntry::Remove {
-            path: old_path.clone(),
-        },
-    };
+    let (added, replacement) = replacement.unzip();
+    let mut edit = ManifestEdit::default()
+        .remove_file(&old_path)
+        .map_err(|e| ErasureError::Io(e.to_string()))?;
+    if let Some(witness) = added {
+        edit = edit.add_sst(witness, 0);
+    }
     deps.manifest
-        .append(&entry)
+        .publish(edit)
         .await
         .map_err(|e| ErasureError::Io(e.to_string()))?;
     {
         let mut ssts = deps.sstables.write().await;
         match replacement {
-            Some((_, reader)) => {
+            Some(reader) => {
                 if let Some(slot) = ssts.get_mut(pos) {
                     *slot = reader;
                 }
@@ -111,10 +109,7 @@ pub(crate) async fn commit_swap(
         }
     }
     deps.block_cache.evict_file(old.file_id());
-    let uuid_sidecar = PathBuf::from(format!("{}.uuid", old_path.display()));
-    pending
-        .remove_after_commit(&[old_path, uuid_sidecar])
-        .await?;
+    pending.remove_after_commit(&[old_path]).await?;
     Ok(true)
 }
 
@@ -210,7 +205,7 @@ pub(crate) async fn erase_compact_tick(
             .filter(|sst| sstable_overlaps_filter(sst, scope, collapse))
             .collect();
 
-        // Deterministische Sortierung nach Dateipfad (bzw. .uuid-Name) für Cursor-Wiederaufnahme (§7.3.2).
+        // Deterministische Sortierung nach Dateipfad für Cursor-Wiederaufnahme (§7.3.2).
         candidates.sort_by(|a, b| a.file_path().cmp(b.file_path()));
 
         // Ungültiger Cursor: Purge beginnt von vorn; das ist idempotent und damit sicher.
@@ -272,24 +267,11 @@ pub(crate) async fn erase_compact_tick(
 
             cx.budget.acquire(IoClass::Erase, old_size).await?;
 
-            // Der Ersatzname trägt die Purge-Folge nicht weiter (sonst wächst er je Durchlauf
-            // um ~18 Bytes bis `ENAMETOOLONG`, scale-100k Erase). Kollisionen nach einem
-            // Neustart (Zähler beginnt bei 0) werden durch Weiterzählen vermieden.
-            let pending_names = pending.snapshot_entries().await?;
-            let final_path = loop {
-                let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-                let name = erase_replacement_name(&old_name, count);
-                let path = deps.data_dir.join(&name);
-                if !pending_names.contains(&name)
-                    && !deps
-                        .io
-                        .exists(&path)
-                        .await
-                        .map_err(|e| ErasureError::Io(e.to_string()))?
-                {
-                    break path;
-                }
-            };
+            let final_path = deps
+                .manifest
+                .allocate_sst()
+                .await
+                .map_err(|e| ErasureError::Io(e.to_string()))?;
             let final_name = final_path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -373,9 +355,8 @@ pub(crate) async fn erase_compact_tick(
 
             // Regulärer 1:1-Ersatz (§7.3.3.6 - 3.7).
             // `SstableBuilder::finish()` benennt atomar nach `final_path` um (inkl. File-Key-Bindung).
-            let meta = builder
-                .finish()
-                .await
+            let (meta, witness) = builder
+                .finish_durable()
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
             let _rm_tmp = deps.io.remove_file(&tmp_path).await;
 
@@ -395,7 +376,7 @@ pub(crate) async fn erase_compact_tick(
                 deps.clone(),
                 Arc::clone(pending),
                 Arc::clone(sst),
-                Some((final_path.clone(), new_reader)),
+                Some((witness, new_reader)),
             )))
             .await?;
 
@@ -487,8 +468,7 @@ async fn erase_wal_cut_inner(
         // müssen deshalb wie bei einem normalen Flush in Segmente (Delta seit dem letzten
         // Segmentstand); gesperrte Slots ohne Nutzdaten (`D-99`). Ohne das fehlten sie nach einem
         // Absturz vor dem nächsten Flush still (`I-STO-8`).
-        let chain_base =
-            crate::lsm::ops::compaction::ChainBase::from_manifest(&deps.manifest).await;
+        let chain_base = crate::lsm::ops::compaction::ChainBase::from_manifest(&deps.manifest);
         let views = chain_base.view_freeze();
         let barrier = match erased {
             Some(erased) => deps.pipeline.flush_barrier_erasing(views, erased).await,
@@ -505,8 +485,7 @@ async fn erase_wal_cut_inner(
             st.immutable_memtables.clone()
         };
 
-        let mut manifest_entries = Vec::new();
-        let mut written_sst: Option<(PathBuf, Arc<SstableReader>)> = None;
+        let mut written: Option<(DurableFileWitness, Arc<SstableReader>)> = None;
 
         if !to_flush.is_empty() {
             let floor_seq = deps.snapshot_registry.min_active_seqno();
@@ -522,25 +501,11 @@ async fn erase_wal_cut_inner(
             }
 
             if !key_map.is_empty() {
-                let pending_names = pending.snapshot_entries().await?;
-                let sst_path = loop {
-                    let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-                    let name = format!(
-                        "sst-{:020}-{:06}.sst",
-                        barrier.cut_seq.as_u64(),
-                        count % 1_000_000
-                    );
-                    let path = deps.data_dir.join(&name);
-                    if !pending_names.contains(&name)
-                        && !deps
-                            .io
-                            .exists(&path)
-                            .await
-                            .map_err(|e| ErasureError::Io(e.to_string()))?
-                    {
-                        break path;
-                    }
-                };
+                let sst_path = deps
+                    .manifest
+                    .allocate_sst()
+                    .await
+                    .map_err(|e| ErasureError::Io(e.to_string()))?;
 
                 let mut builder = SstableBuilder::create_with_vfs(
                     &sst_path,
@@ -566,9 +531,8 @@ async fn erase_wal_cut_inner(
                     }
                 }
 
-                builder
-                    .finish()
-                    .await
+                let (_metadata, witness) = builder
+                    .finish_durable()
                     .map_err(|e| ErasureError::Io(e.to_string()))?;
 
                 let reader = SstableReader::open_with_vfs(
@@ -581,11 +545,7 @@ async fn erase_wal_cut_inner(
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
                 reader.raise_history_floor(history_floor);
 
-                manifest_entries.push(ManifestEntry::Add {
-                    path: sst_path.clone(),
-                    max_tx: barrier.cut_seq.as_u64(),
-                });
-                written_sst = Some((sst_path, Arc::new(reader)));
+                written = Some((witness, Arc::new(reader)));
             }
         }
 
@@ -594,26 +554,25 @@ async fn erase_wal_cut_inner(
             gate,
             pending,
             barrier.cut_seq,
-            &barrier.time_index_bytes,
-            &barrier.actor_state_bytes,
             &barrier.frozen_views,
             &chain_base,
         )
         .await
         .map_err(|e| ErasureError::Io(e.to_string()))?;
 
-        let sst_files: Vec<PathBuf> = written_sst.iter().map(|(p, _)| p.clone()).collect();
-        manifest_entries.push(ManifestEntry::WalCheckpointV5(barrier.wal_checkpoint));
-        manifest_entries.push(ManifestEntry::FusedFlush {
-            applied_seq: barrier.cut_seq,
-            sst_files,
-            artifacts,
-        });
+        let (added, reader) = written.unzip();
+        let mut edit = ManifestEdit::default()
+            .checkpoint(barrier.wal_checkpoint)
+            .artifacts(barrier.cut_seq, &artifacts)
+            .map_err(|e| ErasureError::Io(e.to_string()))?;
+        if let Some(witness) = added {
+            edit = edit.add_sst(witness, 0);
+        }
 
         {
             let _catalog = deps.catalog_mutex.lock().await;
             deps.manifest
-                .append_batch(&manifest_entries)
+                .publish(edit)
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
 
@@ -626,7 +585,7 @@ async fn erase_wal_cut_inner(
             let mut ssts = deps.sstables.write().await;
             st.immutable_memtables
                 .retain(|mt| !to_flush.iter().any(|tf| Arc::ptr_eq(mt, tf)));
-            if let Some((_, reader)) = written_sst {
+            if let Some(reader) = reader {
                 ssts.push(reader);
                 ssts.sort_by_key(|s| s.metadata().max_seq & !TOMBSTONE_BIT);
             }
@@ -641,10 +600,8 @@ async fn erase_wal_cut_inner(
         deps.budget.release_memory(bytes_freed);
         deps.pipeline.budget().release_memtable_bytes(bytes_freed);
 
-        // `B-571`: Ältere Katalog- und Zeitindex-Stände tragen noch gelöschte Schlüssel.
-        let keep = crate::lsm::ops::compaction::derived_artifact_names(
-            deps.manifest.state_snapshot().await.latest_artifacts(),
-        );
+        // `B-571`: Ältere abgeleitete Dateien tragen noch gelöschte Daten.
+        let keep = deps.manifest.state().latest_artifacts().file_names();
         crate::lsm::ops::compaction::cleanup_obsolete_artifacts(
             &deps.io,
             &deps.data_dir,
@@ -1022,28 +979,12 @@ pub(crate) fn collect_temp_file_paths(data_dir: &Path, records: &[JournalRecord]
                 && relative
                     .components()
                     .all(|component| matches!(component, std::path::Component::Normal(_)));
-            // `.erase.tmp` stammt aus Journalen vor `B-571`.
-            let is_temp = path.ends_with(".erase.tmp") || crate::io_seam::is_legacy_temp_name(path);
-            if safe && is_temp && seen.insert(path.clone()) {
+            if safe && crate::io_seam::is_legacy_temp_name(path) && seen.insert(path.clone()) {
                 out.push(data_dir.join(relative));
             }
         }
     }
     out
-}
-
-/// Basisname eines SSTable ohne angehängte Purge-Folge (`<basis>.erase.NNNNNN.sst`).
-fn erase_base_name(name: &str) -> &str {
-    name.split_once(".erase.").map_or(name, |(base, _)| base)
-}
-
-/// Name des 1:1-Ersatzes; Länge bleibt unabhängig von der Zahl früherer Purges beschränkt.
-fn erase_replacement_name(old_name: &str, count: u64) -> String {
-    format!(
-        "{}.erase.{:06}.sst",
-        erase_base_name(old_name),
-        count % 1_000_000
-    )
 }
 
 #[cfg(test)]
@@ -1120,16 +1061,5 @@ mod ka01_tests {
         storage.put(TxId(2), b"other2", b"y").await.unwrap();
         storage.commit(TxId(2)).await.unwrap();
         check("befuellt");
-    }
-    /// Befund scale-100k: Wiederholte Purges dürfen den Dateinamen nicht verlängern.
-    #[test]
-    fn erase_replacement_name_bleibt_beschraenkt() {
-        let mut name = "000004.sst".to_string();
-        for n in 0..1000u64 {
-            name = super::erase_replacement_name(&name, n);
-        }
-        assert!(name.len() < 64, "Name wächst: {} Bytes", name.len());
-        assert_eq!(super::erase_base_name(&name), "000004.sst");
-        assert_eq!(super::erase_base_name("sst-1-2.sst"), "sst-1-2.sst");
     }
 }

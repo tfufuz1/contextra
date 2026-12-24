@@ -1,6 +1,4 @@
 use roaring::RoaringTreemap;
-#[cfg(test)]
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::error::Result;
@@ -23,8 +21,6 @@ pub const DEFAULT_LAYER_SEED: u64 = 100;
 pub enum VectorData {
     /// Standard 32-bit floating point vectors.
     F32(Vec<f32>),
-    /// 8-bit quantized vectors (SQ8).
-    U8(Vec<u8>),
     /// Kein eigener Vektor: die SQ8-Codes dieses Slots in [`HnswColdCore::source`] (`B-350`).
     Shared(ChunkSlot),
 }
@@ -34,7 +30,6 @@ impl Drop for VectorData {
         use zeroize::Zeroize;
         match self {
             Self::F32(v) => v.zeroize(),
-            Self::U8(v) => v.zeroize(),
             Self::Shared(_) => {}
         }
     }
@@ -76,18 +71,6 @@ impl Ord for Candidate {
     }
 }
 
-#[cfg(test)]
-pub struct RebuildGuard<'a>(pub &'a AtomicBool, pub &'a parking_lot::Condvar);
-
-#[cfg(test)]
-impl<'a> Drop for RebuildGuard<'a> {
-    fn drop(&mut self) {
-        // NOTE: SeqCst guarantees all threads observing rebuilding flag observe completed rebuild state.
-        self.0.store(false, Ordering::SeqCst);
-        self.1.notify_all();
-    }
-}
-
 /// HNSW (Hierarchical Navigable Small World) vector index.
 pub struct HnswIndex {
     pub(crate) inner: std::sync::Arc<HnswIndexCore>,
@@ -113,9 +96,7 @@ pub struct HnswIndex {
 /// -> `L3` `hot.nodes`
 /// -> `L4` `hot.doc_to_node`
 /// -> `L5` `cold.deleted_nodes`
-/// -> `L7` `cold.quantizer` (Blatt-Lock)
 /// -> `L8` `hot.arena` (`offsets` -> `capacities` -> `count_offsets` -> `counts` -> `arena`)
-/// -> `L9` `cold.clock` / `cold.metrics_sink` / `cold.traversal_tracker` (Blatt-Locks; vor Callback-Aufruf klonen/droppen)
 #[repr(align(64))]
 pub struct HnswHotCore {
     pub nodes: RwLock<Vec<HnswNode>>,
@@ -127,27 +108,15 @@ pub struct HnswHotCore {
     #[cfg(any(test, feature = "adaptive-ef"))]
     pub deleted_count: AtomicU64,
     pub write_mutex: Mutex<()>,
-    #[cfg(test)]
-    pub last_tx_id: AtomicU64,
-    #[cfg(test)]
-    pub rebuilding: AtomicBool,
-    #[cfg(test)]
-    pub rebuild_condvar: parking_lot::Condvar,
     /// Guards the meaning of node indices (N9-VECTOR-2). Searches hold it shared from entry point
-    /// selection to result assembly; whatever renumbers nodes (rebuild swap)
+    /// selection to result assembly; whatever renumbers slots (`remap_slots`)
     /// holds it exclusively. Rank: after `write_mutex`, before `nodes`. Never acquired recursively.
     pub(crate) layout_lock: RwLock<()>,
-    /// Test seam: runs once between graph traversal and result assembly of a filtered search.
-    #[cfg(test)]
-    pub(crate) after_traversal_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Test seam: runs once while a search holds its read guards, before graph traversal.
     #[cfg(test)]
     pub(crate) before_traversal_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub arena: HnswArena,
 }
-
-#[cfg(test)]
-impl HnswIndexCore {}
 
 impl HnswHotCore {
     #[inline]
@@ -197,37 +166,16 @@ impl HnswHotCore {
         // NOTE: Release synchronizes RAM node initialization with concurrent readers.
         self.ram_entry_point.store(val, Ordering::Release);
     }
-
-    #[cfg(test)]
-    pub(crate) fn get_ram_node_connections(
-        &self,
-        ram_idx: usize,
-        layer: usize,
-        m: usize,
-    ) -> Vec<u32> {
-        self.arena.get_ram_node_connections(ram_idx, layer, m)
-    }
 }
 
 pub struct HnswColdCore {
     pub config: HnswConfig,
     pub validation_error: Option<String>,
-    pub quantizer: RwLock<Option<crate::quantize::ScalarQuantizer>>,
     /// SQ8-only: geteilte Seiten des Flat-Index, aus denen alle Distanzen kommen.
     pub(crate) source: Option<crate::flat::FlatIndex>,
-    #[cfg(test)]
-    pub rebuild_count: AtomicU64,
     pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
     pub rng: std::sync::Arc<dyn crate::types::Rng>,
-    #[cfg(test)]
-    pub clock: RwLock<std::sync::Arc<dyn crate::types::Clock>>,
-    #[cfg(test)]
-    pub metrics_sink: RwLock<std::sync::Arc<dyn crate::types::MetricsSink>>,
-    #[cfg(test)]
-    pub last_rebuild_nanos: AtomicU64,
-    #[cfg(test)]
-    pub consecutive_rapid_rebuilds: AtomicU32,
     #[cfg(test)]
     pub fault_injection_insert_target: AtomicU64,
     #[cfg(test)]
@@ -240,15 +188,6 @@ pub struct HnswIndexCore {
     pub cold: HnswColdCore,
 }
 
-#[cfg(test)]
-#[derive(Debug, Clone, PartialEq)]
-pub enum RebuildStatus {
-    /// Kein Rebuild läuft oder geplant.
-    Idle,
-    /// Rebuild läuft gerade im Hintergrund.
-    Running,
-}
-
 impl HnswIndex {
     /// Erzeugt eine unabhängige Tiefenkopie dieses Index für nicht-mutierendes Remapping (`B-359`).
     ///
@@ -258,7 +197,6 @@ impl HnswIndex {
         let src_nodes = self.inner.hot.nodes.read();
         let src_doc_to_node = self.inner.hot.doc_to_node.read();
         let src_deleted = self.inner.cold.deleted_nodes.read();
-        let src_quantizer = self.inner.cold.quantizer.read();
         let src_offsets = self.inner.hot.arena.offsets.read();
         let src_capacities = self.inner.hot.arena.capacities.read();
         let src_count_offsets = self.inner.hot.arena.count_offsets.read();
@@ -295,15 +233,7 @@ impl HnswIndex {
                         self.inner.hot.deleted_count.load(Ordering::Relaxed),
                     ),
                     write_mutex: Mutex::new(()),
-                    #[cfg(test)]
-                    last_tx_id: AtomicU64::new(self.inner.hot.last_tx_id.load(Ordering::Relaxed)),
-                    #[cfg(test)]
-                    rebuilding: AtomicBool::new(false),
-                    #[cfg(test)]
-                    rebuild_condvar: parking_lot::Condvar::new(),
                     layout_lock: RwLock::new(()),
-                    #[cfg(test)]
-                    after_traversal_hook: Mutex::new(None),
                     #[cfg(test)]
                     before_traversal_hook: Mutex::new(None),
                     arena: HnswArena {
@@ -317,25 +247,10 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config: self.inner.cold.config.clone(),
                     validation_error: self.inner.cold.validation_error.clone(),
-                    quantizer: RwLock::new(src_quantizer.clone()),
                     source: self.inner.cold.source.clone(),
-                    #[cfg(test)]
-                    rebuild_count: AtomicU64::new(
-                        self.inner.cold.rebuild_count.load(Ordering::Relaxed),
-                    ),
                     visited_dead_nodes: AtomicU64::new(visited_dead_nodes),
                     deleted_nodes: RwLock::new(src_deleted.clone()),
                     rng: std::sync::Arc::clone(&self.inner.cold.rng),
-                    #[cfg(test)]
-                    clock: RwLock::new(std::sync::Arc::clone(&self.inner.cold.clock.read())),
-                    #[cfg(test)]
-                    metrics_sink: RwLock::new(std::sync::Arc::clone(
-                        &self.inner.cold.metrics_sink.read(),
-                    )),
-                    #[cfg(test)]
-                    last_rebuild_nanos: AtomicU64::new(0),
-                    #[cfg(test)]
-                    consecutive_rapid_rebuilds: AtomicU32::new(0),
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
                     #[cfg(test)]
@@ -360,13 +275,11 @@ impl HnswIndex {
         self.inner.cold.source.as_ref()
     }
 
-    /// Creates a new HNSW index with explicit random number generator and clock injection for full determinism (B11).
-    pub(crate) fn try_new_with_rng_and_clock(
+    /// Creates a new HNSW index with an explicit random number generator for deterministic testing or custom seeding.
+    pub(crate) fn try_new_with_rng(
         config: HnswConfig,
         rng: std::sync::Arc<dyn crate::types::Rng>,
-        clock: std::sync::Arc<dyn crate::types::Clock>,
     ) -> Result<Self> {
-        let _ = &clock;
         config.validate()?;
         let ml = 1.0 / (config.m as f64).ln();
 
@@ -382,15 +295,7 @@ impl HnswIndex {
                     #[cfg(any(test, feature = "adaptive-ef"))]
                     deleted_count: AtomicU64::new(0),
                     write_mutex: Mutex::new(()),
-                    #[cfg(test)]
-                    last_tx_id: AtomicU64::new(0),
-                    #[cfg(test)]
-                    rebuilding: AtomicBool::new(false),
-                    #[cfg(test)]
-                    rebuild_condvar: parking_lot::Condvar::new(),
                     layout_lock: RwLock::new(()),
-                    #[cfg(test)]
-                    after_traversal_hook: Mutex::new(None),
                     #[cfg(test)]
                     before_traversal_hook: Mutex::new(None),
                     arena: HnswArena::new(),
@@ -398,21 +303,10 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error: None,
-                    quantizer: RwLock::new(None),
                     source: None,
-                    #[cfg(test)]
-                    rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
                     rng,
-                    #[cfg(test)]
-                    clock: RwLock::new(clock),
-                    #[cfg(test)]
-                    metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
-                    #[cfg(test)]
-                    last_rebuild_nanos: AtomicU64::new(0),
-                    #[cfg(test)]
-                    consecutive_rapid_rebuilds: AtomicU32::new(0),
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
                     #[cfg(test)]
@@ -422,21 +316,9 @@ impl HnswIndex {
         })
     }
 
-    /// Creates a new HNSW index with an explicit random number generator for deterministic testing or custom seeding.
-    ///
-    /// Uses [`MonotonicCounterClock`] by default (never `SystemTime`).
-    pub(crate) fn try_new_with_rng(
-        config: HnswConfig,
-        rng: std::sync::Arc<dyn crate::types::Rng>,
-    ) -> Result<Self> {
-        let clock = std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
-        Self::try_new_with_rng_and_clock(config, rng, clock)
-    }
-
     /// Creates a new HNSW index, validating configuration upfront.
     ///
-    /// Uses an internal, non-cryptographic, reproducible default RNG seeded with `DEFAULT_LAYER_SEED`
-    /// and a deterministic [`MonotonicCounterClock`].
+    /// Uses an internal, non-cryptographic, reproducible default RNG seeded with `DEFAULT_LAYER_SEED`.
     pub fn try_new(config: HnswConfig) -> Result<Self> {
         let rng = std::sync::Arc::new(crate::types::layer_rng(DEFAULT_LAYER_SEED));
         Self::try_new_with_rng(config, rng)
@@ -452,10 +334,6 @@ impl HnswIndex {
         let ml = 1.0 / (config.m as f64).ln();
         let rng: std::sync::Arc<dyn crate::types::Rng> =
             std::sync::Arc::new(crate::types::layer_rng(DEFAULT_LAYER_SEED));
-        #[cfg(test)]
-        let clock: std::sync::Arc<dyn crate::types::Clock> =
-            std::sync::Arc::new(super::clock::MonotonicCounterClock::default());
-
         Self {
             inner: std::sync::Arc::new(HnswIndexCore {
                 hot: HnswHotCore {
@@ -468,15 +346,7 @@ impl HnswIndex {
                     #[cfg(any(test, feature = "adaptive-ef"))]
                     deleted_count: AtomicU64::new(0),
                     write_mutex: Mutex::new(()),
-                    #[cfg(test)]
-                    last_tx_id: AtomicU64::new(0),
-                    #[cfg(test)]
-                    rebuilding: AtomicBool::new(false),
-                    #[cfg(test)]
-                    rebuild_condvar: parking_lot::Condvar::new(),
                     layout_lock: RwLock::new(()),
-                    #[cfg(test)]
-                    after_traversal_hook: Mutex::new(None),
                     #[cfg(test)]
                     before_traversal_hook: Mutex::new(None),
                     arena: HnswArena::new(),
@@ -484,21 +354,10 @@ impl HnswIndex {
                 cold: HnswColdCore {
                     config,
                     validation_error,
-                    quantizer: RwLock::new(None),
                     source: None,
-                    #[cfg(test)]
-                    rebuild_count: AtomicU64::new(0),
                     visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
                     rng,
-                    #[cfg(test)]
-                    clock: RwLock::new(clock),
-                    #[cfg(test)]
-                    metrics_sink: RwLock::new(std::sync::Arc::new(crate::types::NoopMetricsSink)),
-                    #[cfg(test)]
-                    last_rebuild_nanos: AtomicU64::new(0),
-                    #[cfg(test)]
-                    consecutive_rapid_rebuilds: AtomicU32::new(0),
                     #[cfg(test)]
                     fault_injection_insert_target: AtomicU64::new(0),
                     #[cfg(test)]
@@ -511,36 +370,6 @@ impl HnswIndex {
 
 #[cfg(test)]
 impl HnswIndex {
-    /// Returns a snapshot clone of the current quantizer if trained.
-    pub(crate) fn quantizer(&self) -> Option<crate::quantize::ScalarQuantizer> {
-        self.inner.cold.quantizer.read().clone()
-    }
-
-    pub(crate) fn with_metrics_sink(
-        self,
-        sink: std::sync::Arc<dyn crate::types::MetricsSink>,
-    ) -> Self {
-        *self.inner.cold.metrics_sink.write() = sink;
-        self
-    }
-
-    pub(crate) fn with_clock(self, clock: std::sync::Arc<dyn crate::types::Clock>) -> Self {
-        *self.inner.cold.clock.write() = clock;
-        self
-    }
-
-    pub(crate) fn rebuild_count(&self) -> u64 {
-        self.inner.rebuild_count()
-    }
-
-    pub(crate) fn is_rebuild_required(&self) -> bool {
-        self.inner.is_rebuild_required()
-    }
-
-    pub(crate) fn rebuild(&self) -> Result<()> {
-        self.inner.rebuild()
-    }
-
     /// Returns all non-deleted document IDs and their assigned HNSW max layers.
     pub(crate) fn all_doc_ids_and_layers(&self) -> Vec<(ChunkSlot, usize)> {
         let nodes = self.inner.hot.nodes.read();
@@ -558,9 +387,5 @@ impl HnswIndex {
             .collect();
         list.sort_by_key(|(id, _)| u64::from(id.as_u32()));
         list
-    }
-
-    pub(crate) fn rebuild_status(&self) -> RebuildStatus {
-        self.inner.rebuild_status()
     }
 }

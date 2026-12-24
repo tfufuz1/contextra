@@ -20,8 +20,10 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use tempfile::tempdir;
 
+/// `MANIFEST` oder die Temp-Datei, aus der es entsteht.
 fn is_manifest(p: &Path) -> bool {
-    p.file_name().and_then(|n| n.to_str()) == Some("MANIFEST")
+    let name = p.file_name().and_then(|n| n.to_str());
+    name.is_some_and(|n| n == "MANIFEST" || n.starts_with(".MANIFEST."))
 }
 
 fn is_keys_hdr(p: &Path) -> bool {
@@ -68,7 +70,7 @@ macro_rules! delegate_vfs_rest {
 // Abbruch während der Neuanlage
 // ---------------------------------------------------------------------------
 
-/// Lässt jeden Schreibzugriff auf ein MANIFEST-Handle nach dem ersten scheitern.
+/// Schreibt die erste Hälfte des MANIFEST und scheitert dann.
 struct SecondManifestWriteFails {
     inner: Box<dyn VfsFile>,
     writes: Arc<AtomicU32>,
@@ -82,7 +84,7 @@ impl VfsFile for SecondManifestWriteFails {
         if self.writes.fetch_add(1, Ordering::SeqCst) >= 1 {
             return Err(std::io::Error::other("injizierter MANIFEST-Schreibfehler"));
         }
-        self.inner.write_at(buf, offset)
+        self.inner.write_at(&buf[..buf.len() / 2], offset)
     }
     fn set_len(&self, len: u64) -> std::io::Result<()> {
         self.inner.set_len(len)
@@ -119,9 +121,7 @@ impl Vfs for ManifestWriteFaultVfs {
     delegate_vfs_rest!();
 }
 
-/// Abbruch zwischen Header/Snapshot und `StoreFormat`: Das Verzeichnis muss danach öffenbar
-/// bleiben. Vor SB-28 blieb ein MANIFEST ohne `store_format` zurück und jeder weitere Open
-/// lehnte mit `UnsupportedStoreVersion` ab.
+/// Bricht das erste MANIFEST mittendrin ab, muss das Verzeichnis danach öffenbar bleiben.
 #[tokio::test]
 async fn neuanlage_manifest_ohne_halbzustand() {
     let dir = tempdir().unwrap();
@@ -132,9 +132,7 @@ async fn neuanlage_manifest_ohne_halbzustand() {
         }))),
         ..Default::default()
     };
-    if let Ok(store) = LsmStorage::new(faulty).await {
-        store.close().await.unwrap();
-    }
+    assert!(LsmStorage::new(faulty).await.is_err());
 
     let plain = LsmConfig {
         path: dir.path().to_path_buf(),
@@ -266,14 +264,14 @@ async fn veraltete_vorpruefung_ueberspringt_keine_open_inventur() {
             .await
             .unwrap();
             a.close().await.unwrap();
-            std::fs::write(a_path.join("time_index-99.bin"), b"verwaist").unwrap();
+            std::fs::write(a_path.join("hnsw-t0-c1-g0-s99.bin"), b"verwaist").unwrap();
         },
     )
     .await
     .expect("Open nach fremder Neuanlage");
     let quarantined = store.open_report().orphan_derived_quarantined;
     let deleted = store.open_report().orphan_derived_deleted;
-    let still_there = path.join("time_index-99.bin").exists();
+    let still_there = path.join("hnsw-t0-c1-g0-s99.bin").exists();
     store.close().await.unwrap();
     assert!(
         !still_there && quarantined == 1 && deleted == 0,

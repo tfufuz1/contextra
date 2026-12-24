@@ -732,94 +732,6 @@ async fn test_compaction_aborts_on_concurrent_modification() {
 
 #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
 #[tokio::test]
-async fn test_compaction_removes_uuid_sidecar_files() {
-    let tmp = TempDir::new().expect("temp dir");
-    let registry = Arc::new(SnapshotRegistry::new());
-    let bc = create_block_cache(1);
-    let config = CompactionConfig {
-        min_sstables_per_tier: 2,
-        ..Default::default()
-    };
-    let engine = CompactionEngine::new(
-        config,
-        registry,
-        Arc::clone(&bc),
-        None,
-        Arc::new(contextra_ports::ResourceTracker::new(
-            contextra_ports::ResourceBudget {
-                memory_limit: 1024 * 1024,
-            },
-        )),
-        None,
-    );
-
-    let sstables = Arc::new(crate::lsm::lock_order::OrderedRwLock::new(
-        crate::lsm::lock_order::RANK_SSTABLES_RWLOCK,
-        Vec::new(),
-    ));
-    let mut old_sst_paths = Vec::new();
-    let mut uuid_paths = Vec::new();
-
-    for i in 0..2u8 {
-        let name = format!("sst-{}.sst", i);
-        let sst = create_test_sstable(
-            tmp.path(),
-            &name,
-            &[(format!("key-{}", i).as_bytes(), b"val", i as u64 + 1)],
-            Arc::clone(&bc),
-        )
-        .await;
-        let sst_path = sst.file_path().to_path_buf();
-        old_sst_paths.push(sst_path.clone());
-
-        let uuid_path = PathBuf::from(format!("{}.uuid", sst_path.display()));
-        tokio::fs::write(&uuid_path, b"dummy-uuid-bytes")
-            .await
-            .expect("write dummy uuid file");
-        uuid_paths.push(uuid_path);
-
-        sstables.write().await.push(sst);
-    }
-
-    for path in &old_sst_paths {
-        assert!(
-            path.exists(),
-            "SSTable file {:?} must exist before compaction",
-            path
-        );
-    }
-    for uuid_path in &uuid_paths {
-        assert!(
-            uuid_path.exists(),
-            "UUID sidecar file {:?} must exist before compaction",
-            uuid_path
-        );
-    }
-
-    let compacted = engine
-        .maybe_compact(&sstables, tmp.path())
-        .await
-        .expect("maybe_compact should succeed");
-    assert!(compacted, "Compaction should have occurred");
-
-    for path in &old_sst_paths {
-        assert!(
-            !path.exists(),
-            "Old SSTable file {:?} should be deleted after compaction",
-            path
-        );
-    }
-    for uuid_path in &uuid_paths {
-        assert!(
-            !uuid_path.exists(),
-            "UUID sidecar file {:?} should be deleted after compaction",
-            uuid_path
-        );
-    }
-}
-
-#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
-#[tokio::test]
 async fn test_compaction_swap_restores_shadowing_order_without_restart() {
     let tmp = TempDir::new().expect("temp dir");
     let registry = Arc::new(SnapshotRegistry::new());
@@ -1007,7 +919,7 @@ async fn test_compaction_aborts_when_peak_memory_exceeds_limit() {
     assert!(
         !file_names
             .iter()
-            .any(|name| name.starts_with("sst-compact-")),
+            .any(|name| crate::manifest::v3::parse_sst_file_name(name).is_some()),
         "No compacted SSTable output file should be written when pre-merge peak limit is exceeded"
     );
 }
@@ -1115,90 +1027,6 @@ async fn test_compaction_backpressure_timeout_exceeded() {
         contextra_types::ContextraError::MemoryBudgetExceeded { .. } => {}
         other => panic!("Expected MemoryBudgetExceeded, got {:?}", other),
     }
-}
-
-#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
-#[test]
-fn test_generate_sst_path_uniqueness() {
-    let tmp = TempDir::new().expect("temp dir"); // expect
-    let engine = CompactionEngine::new(
-        CompactionConfig::default(),
-        Arc::new(SnapshotRegistry::new()),
-        create_block_cache(1),
-        None,
-        Arc::new(contextra_ports::ResourceTracker::new(
-            contextra_ports::ResourceBudget {
-                memory_limit: 1024 * 1024,
-            },
-        )),
-        None,
-    );
-    let path1 = engine.generate_sst_path(tmp.path()).expect("path 1"); // expect
-    let path2 = engine.generate_sst_path(tmp.path()).expect("path 2"); // expect
-    assert_ne!(
-        path1, path2,
-        "Rapid sequential calls must produce distinct SSTable paths"
-    );
-}
-
-#[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]
-#[test]
-fn b511_sstable_name_generator_skips_pending_delete_entries() {
-    let tmp = TempDir::new().expect("temp dir");
-    let engine = CompactionEngine::new(
-        CompactionConfig::default(),
-        Arc::new(SnapshotRegistry::new()),
-        create_block_cache(1),
-        None,
-        Arc::new(contextra_ports::ResourceTracker::new(
-            contextra_ports::ResourceBudget {
-                memory_limit: 1024 * 1024,
-            },
-        )),
-        None,
-    );
-    let first = engine.generate_sst_path(tmp.path()).expect("first");
-    let first_name = first
-        .file_name()
-        .and_then(|n| n.to_str())
-        .expect("file name")
-        .to_owned();
-    let mut excluded = std::collections::BTreeSet::new();
-    // Alle nächsten Kandidaten aus dem direkten Fenster sperren und prüfen,
-    // dass `generate_sst_path_excluding` keinen gesperrten Namen vergibt.
-    excluded.insert(first_name);
-    let probe = engine
-        .generate_sst_path_excluding(tmp.path(), &excluded)
-        .expect("probe");
-    let probe_name = probe
-        .file_name()
-        .and_then(|n| n.to_str())
-        .expect("probe name");
-    assert!(
-        !excluded.contains(probe_name),
-        "B-511: gesperrter Pending-Delete-Name wurde erneut vergeben: {probe_name}"
-    );
-    // Nächsten erwarteten Kandidaten aus dem Dateinamen ableiten (`seq + 1`, `cnt + 1`) und sperren.
-    let stripped = probe_name
-        .strip_prefix("sst-compact-")
-        .and_then(|s| s.strip_suffix(".sst"))
-        .expect("format");
-    let (seq_s, cnt_s) = stripped.split_once('-').expect("dash");
-    let next_seq = seq_s.parse::<u64>().expect("seq").saturating_add(1);
-    let next_cnt = cnt_s.parse::<u64>().expect("cnt").saturating_add(1);
-    let blocked_name = format!("sst-compact-{:020}-{:04}.sst", next_seq, next_cnt % 10000);
-    excluded.insert(blocked_name.clone());
-    let chosen = engine
-        .generate_sst_path_excluding(tmp.path(), &excluded)
-        .expect("chosen");
-    let chosen_name = chosen
-        .file_name()
-        .and_then(|n| n.to_str())
-        .expect("chosen name");
-    assert_ne!(
-        chosen_name, blocked_name,
-        "B-511: explizit in excluded gesetzter nächster Kandidat muss übersprungen werden"
-    );
 }
 
 #[cfg_attr(miri, ignore = "requires OS fsync (D-09)")]

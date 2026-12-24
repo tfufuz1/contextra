@@ -12,6 +12,8 @@
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
+#[path = "../support/manifest_v3.rs"]
+mod manifest_v3;
 #[path = "../support/mod.rs"]
 pub mod support;
 
@@ -74,8 +76,6 @@ mod lsm_storage_merge_operator;
 mod manifest_compaction_audit;
 mod manifest_corruption;
 mod manifest_crash_no_resurrection;
-mod manifest_eintrag_grenzen;
-mod manifest_replace_rank_compat;
 mod memory_only_crash_semantics;
 mod memtable_shard_distribution;
 mod memtable_shard_prefix_distribution;

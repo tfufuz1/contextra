@@ -79,19 +79,13 @@ async fn nach_dem_schnitt_bleibt_ein_katalogstand() {
     // Ungeflushter Commit: Der Schnitt schreibt die Stände unter neuer `cut_seq`.
     put_chunks(&s, VICTIM + 6, 1).await;
     accept_and_purge(&s, id).await;
-    for prefix in ["actor_state-", "time_index-"] {
-        let n = std::fs::read_dir(dir.path())
-            .unwrap()
-            .filter(|e| {
-                e.as_ref()
-                    .unwrap()
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(prefix)
-            })
-            .count();
-        assert_eq!(n, 1, "{prefix}");
-    }
+    // Der Katalog steht nur in den SSTables; eine eigene Datei trüge gelöschte Schlüssel weiter.
+    let leftovers: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".bin"))
+        .collect();
+    assert_eq!(leftovers, Vec::<String>::new());
     assert!(seal(&s, id).await.unwrap().guarantee.purged);
 }
 

@@ -7,16 +7,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use contextra::{
-    CollectionName, Contextra, ContextraError, EraseOptions, ErasureEvidence, ProviderStatus,
-    SourceEraseOptions,
+    CollectionName, Contextra, ContextraError, EraseOptions, EraseStage, ErasureEvidence,
+    ProviderStatus, SourceEraseOptions,
 };
+use contextra_mcp::key_source;
 
 use crate::config;
 use crate::error::{exit_code, CliError};
 use crate::output;
 use crate::{
-    DeleteArgs, DoctorArgs, EmbedderArgs, EraseArgs, EraseStageArg, IngestArgs, ReembedArgs,
-    SearchArgs, VerifyErasedArgs, VerifyTarget, WalInspectArgs, WalRepairArgs,
+    DeleteArgs, DoctorArgs, EmbedderArgs, EraseArgs, EraseStageArg, IngestArgs, PurgeArgs,
+    ReembedArgs, SearchArgs, VerifyErasedArgs, VerifyTarget, WalInspectArgs, WalRepairArgs,
 };
 
 async fn open_db(
@@ -24,7 +25,9 @@ async fn open_db(
     embed: Option<&EmbedderArgs>,
     env: &BTreeMap<String, String>,
 ) -> Result<Contextra, CliError> {
-    let mut builder = contextra::builder(data_dir).with_erase_reserve(true);
+    let builder = contextra::builder(data_dir).with_erase_reserve(true);
+    let mut builder =
+        key_source::with_key_source(builder, env).map_err(|e| CliError::from_contextra(&e))?;
     if let Some(embed) = embed {
         let provider = config::resolve_provider(embed, env)?;
         builder = builder.with_provider(provider);
@@ -32,7 +35,7 @@ async fn open_db(
     let db = builder
         .build()
         .await
-        .map_err(|e| CliError::from_contextra(&e))?;
+        .map_err(|e| CliError::from_contextra(&key_source::explain_open_error(e, env)))?;
     if let ProviderStatus::Unreachable(why) = db.provider() {
         tracing::warn!(error = %why, "Embedder nicht erreichbar, Betrieb im degradierten Modus");
     }
@@ -95,11 +98,11 @@ pub async fn search(
 pub async fn delete(
     data_dir: &Path,
     args: DeleteArgs,
-    _env: &BTreeMap<String, String>,
+    env: &BTreeMap<String, String>,
 ) -> Result<String, CliError> {
     let collection = collection_name(&args.collection)?;
     let json = args.json;
-    let db = open_db(data_dir, None, _env).await?;
+    let db = open_db(data_dir, None, env).await?;
     let options = SourceEraseOptions {
         derived: args.derived,
         ..SourceEraseOptions::default()
@@ -222,6 +225,39 @@ pub async fn erase(
     Ok((out, code))
 }
 
+/// Führt `contextra purge` aus: entfernt alle zurückgezogenen Quellen und überschriebenen
+/// Fassungen aller Collections physisch. Exit `7`, wenn der Plattenscan Reste findet.
+///
+/// # Errors
+/// `NotFound` ohne Datenverzeichnis, sonst Store-Fehler.
+pub async fn purge(
+    data_dir: &Path,
+    args: PurgeArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<(String, u8), CliError> {
+    require_data_dir(data_dir)?;
+    let db = open_db(data_dir, None, env).await?;
+    let result = db.purge().await;
+    let report = finish_db(db, result).await?;
+    // Direkt statt über `PurgeSchedule`: Ein ausdrücklicher Aufruf wartet keine Frist ab.
+    let code = if report.stage != Some(EraseStage::Purged) {
+        EXIT_FINDING
+    } else {
+        0
+    };
+    Ok((output::format_delete(&report, args.json)?, code))
+}
+
+/// Befehle, die nur Bestehendes prüfen oder bereinigen, legen keinen Store an.
+fn require_data_dir(data_dir: &Path) -> Result<(), CliError> {
+    if data_dir.is_dir() {
+        return Ok(());
+    }
+    Err(CliError::from_contextra(&ContextraError::NotFound(
+        format!("Datenverzeichnis fehlt: {}", data_dir.display()).into(),
+    )))
+}
+
 /// Führt `contextra verify-erased` aus. Exit-Code für eine Quelle: `0` nur mit Löschbeleg, `3`
 /// wenn nichts über sie bekannt ist, sonst `7`. Für `--bytes`: `0` ohne Treffer, sonst `7`.
 ///
@@ -247,12 +283,7 @@ pub async fn verify_erased(
         }
         VerifyTarget::Source(source) => source,
     };
-    if !data_dir.is_dir() {
-        // Eine Prüfung legt keinen Store an.
-        return Err(CliError::from_contextra(&ContextraError::NotFound(
-            format!("Datenverzeichnis fehlt: {}", data_dir.display()).into(),
-        )));
-    }
+    require_data_dir(data_dir)?;
     let collection = args
         .collection
         .as_deref()

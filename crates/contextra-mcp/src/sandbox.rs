@@ -125,7 +125,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_delete",
         category: ToolCategory::DatabaseWrite,
-        description: "Logically delete (retire) a single document: it becomes invisible, but its bytes stay on disk. Use contextra_erase with await=purged for physical removal.",
+        description: "Logically delete (retire) a single document: it becomes invisible, but its bytes stay on disk. The response names stage=retired. Use contextra_erase with await=purged for physical removal.",
         input_schema: || json!({
             "type": "object",
             "properties": {
@@ -164,7 +164,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_erase",
         category: ToolCategory::DatabaseErase,
-        description: "Confirmed, durable erase of one (id) or several (ids) documents. await=accepted|gated only hides them; await=purged removes them physically from the data directory (not from backups or filesystem snapshots). state is null unless every document reached it.",
+        description: "Confirmed, durable erase of one (id) or several (ids) documents. await=accepted|gated only hides them; await=purged removes them physically from the data directory (not from backups or filesystem snapshots). state is null unless every document reached it. disk_check=sample_clean means a scan for samples of the erased text found nothing; it is not a proof for every byte.",
         input_schema: || json!({
             "type":"object",
             "properties":{
@@ -181,7 +181,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_erase_status",
         category: ToolCategory::DatabaseRead,
-        description: "Read the erase state of one document: unknown, active, retired, pending or purged. For purged documents it names exceptions and kept derived documents from the receipt (\"unknown\" for older receipts).",
+        description: "Read the erase state of one document: unknown, active, retired, pending, unscanned (erased, but no disk scan proves it, e.g. encrypted stores) or purged. purge_error names why the last scheduled purge failed. For purged documents it names exceptions and kept derived documents from the receipt (\"unknown\" for older receipts).",
         input_schema: || json!({"type":"object","properties":{"collection":{"type":"string"},"id":{"type":"string"}},"required":["id"]}),
     },
     ToolDefinition {

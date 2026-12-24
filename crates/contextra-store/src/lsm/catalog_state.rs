@@ -62,27 +62,6 @@ pub enum SourceState {
     Purged,
 }
 
-impl SourceState {
-    fn to_byte(self) -> u8 {
-        match self {
-            Self::Active => 0,
-            Self::Retired => 1,
-            Self::Purged => 2,
-        }
-    }
-
-    fn from_byte(b: u8) -> Result<Self> {
-        match b {
-            0 => Ok(Self::Active),
-            1 => Ok(Self::Retired),
-            2 => Ok(Self::Purged),
-            _ => Err(ContextraError::Serialization(
-                "actor_state: unbekannter Quellenzustand".into(),
-            )),
-        }
-    }
-}
-
 /// Stand einer Quelle: Zustand, letzte vergebene Version (zählt auch nach einem Delete weiter,
 /// ABA-Schutz `D-83`) sowie alle Slots, die die Quelle seit dem letzten `Purged` in `gen` belegt
 /// hat. Damit findet `erase` auch nach `delete` alle Reste (`D-158`, `B-20`).
@@ -844,221 +823,23 @@ pub(crate) fn manifest_delete(tenant: TenantId, col: CatalogColId, doc_key: &Doc
     }
 }
 
-// ---------------------------------------------------------------------------
-// Persistenter Snapshot (`actor_state-*.bin`, `store_format` 8)
-//
-// `ACT8` ergänzt je Collection `version_floor`. `ACT7` bleibt lesbar; seine `Purged`-Einträge
-// gehen beim Lesen in `version_floor` auf, ihr Dokumentschlüssel steht nie wieder auf der Platte.
-// ---------------------------------------------------------------------------
-
-const MAGIC: &[u8; 4] = b"ACT8";
-const MAGIC_ACT7: &[u8; 4] = b"ACT7";
-
-struct Writer(Vec<u8>);
-
-impl Writer {
-    fn u32(&mut self, v: u32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    fn u64(&mut self, v: u64) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    fn len(&mut self, n: usize) -> Result<()> {
-        let n = u32::try_from(n)
-            .map_err(|_| ContextraError::Serialization("actor_state length exceeds u32".into()))?;
-        self.u32(n);
-        Ok(())
-    }
-    fn bytes(&mut self, b: &[u8]) -> Result<()> {
-        self.len(b.len())?;
-        self.0.extend_from_slice(b);
-        Ok(())
-    }
-}
-
-struct Reader<'a>(&'a [u8]);
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        if self.0.len() < n {
-            return Err(ContextraError::Serialization(
-                "actor_state truncated".into(),
-            ));
-        }
-        let (head, tail) = self.0.split_at(n);
-        self.0 = tail;
-        Ok(head)
-    }
-    fn arr<const N: usize>(&mut self) -> Result<[u8; N]> {
-        <[u8; N]>::try_from(self.take(N)?)
-            .map_err(|_| ContextraError::Serialization("actor_state truncated".into()))
-    }
-    fn u8(&mut self) -> Result<u8> {
-        let [b] = self.arr::<1>()?;
-        Ok(b)
-    }
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.arr()?))
-    }
-    fn u64(&mut self) -> Result<u64> {
-        Ok(u64::from_le_bytes(self.arr()?))
-    }
-    fn len(&mut self) -> Result<usize> {
-        usize::try_from(self.u32()?)
-            .map_err(|_| ContextraError::Serialization("actor_state length".into()))
-    }
-    fn bytes(&mut self) -> Result<&'a [u8]> {
-        let n = self.len()?;
-        self.take(n)
-    }
-}
-
-impl CatalogState {
-    /// Kodiert den Zustand kanonisch mit CRC-32-Prüfsumme.
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut w = Writer(Vec::new());
-        w.len(self.names.len())?;
-        for ((t, name), col) in &self.names {
-            w.u64(t.as_u64());
-            w.bytes(name.as_str().as_bytes())?;
-            w.u32(col.as_u32());
-        }
-        w.len(self.cols.len())?;
-        for ((t, col), meta) in &self.cols {
-            w.u64(t.as_u64());
-            w.u32(col.as_u32());
-            w.u64(meta.generation.as_u64());
-            w.u32(meta.next_slot);
-            w.u64(meta.version_floor);
-            match &meta.fingerprint {
-                Some((dim, fp)) => {
-                    w.u32(*dim);
-                    w.bytes(fp)?;
-                }
-                None => w.u32(0),
-            }
-        }
-        w.len(self.docs.len())?;
-        for ((t, col, dk), d) in &self.docs {
-            w.u64(t.as_u64());
-            w.u32(col.as_u32());
-            w.bytes(dk.as_bytes())?;
-            w.0.push(d.state.to_byte());
-            w.u64(d.version);
-            w.u64(d.gen.as_u64());
-            w.len(d.slots.len())?;
-            for slot in &d.slots {
-                w.u32(slot.as_u32());
-            }
-        }
-        w.len(self.retired.len())?;
-        for (t, col, slot) in &self.retired {
-            w.u64(t.as_u64());
-            w.u32(col.as_u32());
-            w.u32(slot.as_u32());
-        }
-        let body = w.0;
-        let mut out = Vec::with_capacity(8 + body.len());
-        out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&crc32fast::hash(&body).to_le_bytes());
-        out.extend_from_slice(&body);
-        Ok(out)
-    }
-
-    /// Dekodiert und prüft einen gespeicherten Zustand.
-    pub fn decode(data: &[u8]) -> Result<Self> {
-        let mut r = Reader(data);
-        let magic = r.take(4)?;
-        if magic != MAGIC.as_slice() && magic != MAGIC_ACT7.as_slice() {
-            return Err(ContextraError::Serialization(
-                "invalid actor_state magic".into(),
-            ));
-        }
-        let has_floor = magic == MAGIC.as_slice();
-        let crc = r.u32()?;
-        if crc32fast::hash(r.0) != crc {
-            return Err(ContextraError::Serialization(
-                "actor_state crc mismatch".into(),
-            ));
-        }
-        let mut s = Self::default();
-        for _ in 0..r.len()? {
-            let t = TenantId(r.u64()?);
-            let name = std::str::from_utf8(r.bytes()?)
-                .map_err(|_| ContextraError::Serialization("actor_state name utf8".into()))?;
-            let name = CollectionName::try_new(name)?;
-            let col = CatalogColId(r.u32()?);
-            let next = s.next_col_ids.entry(t).or_insert(1);
-            *next = (*next).max(col.as_u32().saturating_add(1));
-            s.names.insert((t, name), col);
-        }
-        for _ in 0..r.len()? {
-            let key = (TenantId(r.u64()?), CatalogColId(r.u32()?));
-            let generation = GenerationId(r.u64()?);
-            let next_slot = r.u32()?;
-            let version_floor = if has_floor { r.u64()? } else { 0 };
-            let dim = r.u32()?;
-            let fingerprint = if dim == 0 {
-                None
-            } else {
-                Some((dim, r.bytes()?.to_vec()))
-            };
-            s.cols.insert(
-                key,
-                ColMeta {
-                    generation,
-                    next_slot,
-                    fingerprint,
-                    version_floor,
-                },
-            );
-        }
-        for _ in 0..r.len()? {
-            let t = TenantId(r.u64()?);
-            let col = CatalogColId(r.u32()?);
-            let dk = DocKey::try_new(r.bytes()?.to_vec())?;
-            let state = SourceState::from_byte(r.u8()?)?;
-            let version = r.u64()?;
-            let gen = GenerationId(r.u64()?);
-            let mut slots = BTreeSet::new();
-            for _ in 0..r.len()? {
-                slots.insert(ChunkSlot(r.u32()?));
-            }
-            let key = (t, col, dk);
-            s.docs.insert(
-                key.clone(),
-                DocState {
-                    state,
-                    version,
-                    gen,
-                    slots,
-                },
-            );
-            if state == SourceState::Purged {
-                s.forget(&key);
-            }
-        }
-        for _ in 0..r.len()? {
-            s.retired.insert((
-                TenantId(r.u64()?),
-                CatalogColId(r.u32()?),
-                ChunkSlot(r.u32()?),
-            ));
-        }
-        if !r.0.is_empty() {
-            return Err(ContextraError::Serialization(
-                "trailing bytes in actor_state".into(),
-            ));
-        }
-        Ok(s)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const SEQ: CommitSeq = CommitSeq::from_wire(1);
+
+    /// Stand, den das Öffnen aus den Katalogzeilen bildet.
+    fn reloaded(s: &CatalogState) -> CatalogState {
+        let mut back = CatalogState::default();
+        for row in s.clone().take_changed_rows().unwrap() {
+            if let Some(value) = row.value {
+                back.insert_row(CatalogRow::decode(&row.key, &value).unwrap())
+                    .unwrap();
+            }
+        }
+        back
+    }
 
     fn t() -> TenantId {
         TenantId(1)
@@ -1158,7 +939,7 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!(CatalogState::decode(&s.encode().unwrap()).unwrap(), s);
+        assert_eq!(reloaded(&s), s);
     }
 
     fn real_manifest(gen: GenerationId, slots: &[u32]) -> Bytes {
@@ -1279,7 +1060,7 @@ mod tests {
         s.forget_hidden_sources(|key| key == wanted.as_ref());
         assert_eq!(s.source(t(), CatalogColId(1), &dk()), None);
         assert_eq!(s.col(t(), CatalogColId(1)).unwrap().version_floor, 3);
-        let back = CatalogState::decode(&s.encode().unwrap()).unwrap();
+        let back = reloaded(&s);
         assert_eq!(back, s);
         assert_eq!(back.next_version(t(), CatalogColId(1), &dk()), 4);
 
@@ -1313,33 +1094,6 @@ mod tests {
     }
 
     #[test]
-    fn act7_snapshot_is_readable_and_purged_entries_become_floor() {
-        let mut w = Writer(Vec::new());
-        w.len(0).unwrap(); // names
-        w.len(1).unwrap(); // cols: tenant, col, gen, next_slot, dim
-        w.u64(1);
-        w.u32(1);
-        w.u64(0);
-        w.u32(2);
-        w.u32(0);
-        w.len(1).unwrap(); // docs
-        w.u64(1);
-        w.u32(1);
-        w.bytes(b"d").unwrap();
-        w.0.push(SourceState::Purged.to_byte());
-        w.u64(7);
-        w.u64(0);
-        w.len(0).unwrap();
-        w.len(0).unwrap(); // retired
-        let mut data = b"ACT7".to_vec();
-        data.extend_from_slice(&crc32fast::hash(&w.0).to_le_bytes());
-        data.extend_from_slice(&w.0);
-        let s = CatalogState::decode(&data).unwrap();
-        assert_eq!(s.source(t(), CatalogColId(1), &dk()), None);
-        assert_eq!(s.col(t(), CatalogColId(1)).unwrap().version_floor, 7);
-    }
-
-    #[test]
     fn source_snapshot_roundtrip_keeps_slots_and_state() {
         let mut s = created();
         s.apply_batch(SEQ, &[put_manifest(&[3, 4], None)]).unwrap();
@@ -1350,7 +1104,7 @@ mod tests {
             }],
         )
         .unwrap();
-        let back = CatalogState::decode(&s.encode().unwrap()).unwrap();
+        let back = reloaded(&s);
         assert_eq!(back, s);
         assert_eq!(
             back.source(t(), CatalogColId(1), &dk()).unwrap().state,

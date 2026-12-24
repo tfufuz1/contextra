@@ -2,7 +2,7 @@
 //!
 //! Prüft zur Test- und Simulationszeit (unter `cfg(any(test, feature = "test-hooks"))`,
 //! im Release-Build vollständig aus), dass:
-//! 1. nach jedem erfolgreichen `Manifest::append_batch` jede im Manifest referenzierte Datei
+//! 1. nach jedem erfolgreichen `Manifest::publish` jede im Manifest referenzierte Datei
 //!    (SSTable und abgeleitetes Artefakt) existiert und für `CSG2`-Segmente `len` sowie
 //!    `blake3_prefix` mit dem Inhalt übereinstimmen;
 //! 2. vor jedem `remove_file` im Store-Verzeichnis der Dateiname in keinem durablen
@@ -20,8 +20,7 @@ use std::sync::Arc;
 #[derive(Debug, Default)]
 struct LedgerInner {
     data_dir: PathBuf,
-    live_sstables: BTreeSet<String>,
-    live_derived: BTreeSet<String>,
+    live: BTreeSet<String>,
     violations: Vec<String>,
 }
 
@@ -60,8 +59,7 @@ impl FileLedger {
         Self {
             inner: Arc::new(parking_lot::Mutex::new(LedgerInner {
                 data_dir,
-                live_sstables: BTreeSet::new(),
-                live_derived: BTreeSet::new(),
+                live: BTreeSet::new(),
                 violations: Vec::new(),
             })),
         }
@@ -70,22 +68,12 @@ impl FileLedger {
     /// Übernimmt den durablen Manifest-Stand ohne Plattenprüfung (z. B. beim Öffnen vor
     /// dem Aufbau oder nach Fail-soft-Bereinigung).
     pub(crate) fn sync_manifest_names(&self, state: &ManifestState) {
-        let live_sstables = state
-            .live()
-            .keys()
-            .filter_map(|p| {
-                let pb = p.to_path_buf();
-                pb.file_name().and_then(|n| n.to_str()).map(str::to_owned)
-            })
-            .collect();
-        let live_derived =
-            crate::lsm::ops::compaction::derived_artifact_names(state.latest_artifacts());
+        let live = state.file_names();
         let mut guard = self.inner.lock();
-        guard.live_sstables = live_sstables;
-        guard.live_derived = live_derived;
+        guard.live = live;
     }
 
-    /// Prüft nach einem durablen `Manifest::append_batch`, dass jede referenzierte Datei
+    /// Prüft nach einem durablen `Manifest::publish`, dass jede referenzierte Datei
     /// existiert und bei `CSG2`-Segmenten Länge und BLAKE3-Präfix stimmen.
     pub(crate) fn record_and_verify_manifest(
         &self,
@@ -94,14 +82,9 @@ impl FileLedger {
     ) -> Result<()> {
         let data_dir = self.inner.lock().data_dir.clone();
 
-        for sst in state.live().keys() {
-            let sst_path = sst.to_path_buf();
-            let full = data_dir.join(&sst_path);
-            if !vfs.exists(&full)? {
-                let msg = format!(
-                    "INV-MANIFEST-FILES: Manifest referenziert fehlende SSTable {}",
-                    sst_path.display()
-                );
+        for name in state.file_names() {
+            if !vfs.exists(&data_dir.join(&name))? {
+                let msg = format!("INV-MANIFEST-FILES: MANIFEST nennt fehlende Datei {name}");
                 return self.record_violation(msg);
             }
         }
@@ -129,29 +112,6 @@ impl FileLedger {
             }
         }
 
-        let singletons = [
-            &artifacts.time_index_file,
-            &artifacts.actor_state_file,
-            &artifacts.vis_table_file,
-        ];
-        for name in singletons.into_iter().flatten() {
-            let full = data_dir.join(name);
-            if !vfs.exists(&full)? {
-                let msg =
-                    format!("INV-MANIFEST-FILES: Manifest referenziert fehlendes Artefakt {name}");
-                return self.record_violation(msg);
-            }
-        }
-        for (_, name) in &artifacts.hnsw_snapshots {
-            let full = data_dir.join(name);
-            if !vfs.exists(&full)? {
-                let msg = format!(
-                    "INV-MANIFEST-FILES: Manifest referenziert fehlenden HNSW-Snapshot {name}"
-                );
-                return self.record_violation(msg);
-            }
-        }
-
         self.sync_manifest_names(state);
         Ok(())
     }
@@ -166,17 +126,10 @@ impl FileLedger {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 return Ok(());
             };
-            if guard.live_sstables.contains(name) {
-                Some(format!(
-                    "INV-MANIFEST-FILES: remove_file auf live Manifest-SSTable {name}"
-                ))
-            } else if guard.live_derived.contains(name) {
-                Some(format!(
-                    "INV-MANIFEST-FILES: remove_file auf live Manifest-Artefakt {name}"
-                ))
-            } else {
-                None
-            }
+            guard
+                .live
+                .contains(name)
+                .then(|| format!("INV-MANIFEST-FILES: remove_file auf lebende Datei {name}"))
         };
         if let Some(msg) = violation {
             return self.record_violation(msg);

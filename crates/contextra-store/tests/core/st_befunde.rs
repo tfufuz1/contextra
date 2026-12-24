@@ -454,10 +454,8 @@ async fn st14_old_artifacts_removed_after_flush() {
         s.commit(TxId::new(round)).await.unwrap();
         s.flush().await.unwrap();
     }
-    for prefix in ["actor_state", "time_index"] {
-        let n = count_files(dir.path(), |n| n.starts_with(prefix));
-        assert!(n <= 1, "{prefix}: {n} Dateien nach drei Flushes");
-    }
+    let n = count_files(dir.path(), |n| n.ends_with(".bin") || n.ends_with(".csg"));
+    assert_eq!(n, 0, "Katalog und Zeitindex stehen in den SSTables");
 }
 
 /// ST-14: Absturz an jeder Stelle eines Flushes (inklusive Aufräumen): Wiederöffnen gelingt,
@@ -467,6 +465,7 @@ async fn st14_crash_during_flush_cleanup_keeps_data() {
     use contextra_ports::Vfs;
     use contextra_store::{StoreEnv, StoreIo};
     use contextra_testkit::crash_vfs::{CrashPolicy, CrashSeed, CrashVfs};
+    use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
@@ -501,12 +500,21 @@ async fn st14_crash_during_flush_cleanup_keeps_data() {
             s
         }
     };
-    let artifacts = |vfs: &CrashVfs, dir: &Path| {
-        vfs.list_dir(dir)
-            .unwrap()
-            .into_iter()
-            .filter(|n| n.starts_with("actor_state-"))
-            .count()
+    // Nichts außer dem, was das `MANIFEST` nennt: keine Temp-Datei, keine verwaiste SSTable.
+    let assert_tidy = |vfs: &CrashVfs, dir: &Path, context: &str| {
+        let manifest = vfs.read(&dir.join("MANIFEST")).unwrap();
+        let live = crate::manifest_v3::ManifestFile::parse(manifest).sst_names();
+        let names = vfs.list_dir(dir).unwrap();
+        let ssts: BTreeSet<_> = names
+            .iter()
+            .filter(|n| n.ends_with(".sst"))
+            .cloned()
+            .collect();
+        assert_eq!(ssts, live, "{context}");
+        assert!(
+            !names.iter().any(|n| n.ends_with(".tmp")),
+            "{context}: {names:?}"
+        );
     };
 
     let (probe, probe_dir) = prepare();
@@ -515,10 +523,7 @@ async fn st14_crash_during_flush_cleanup_keeps_data() {
     s.flush().await.unwrap();
     let total = probe.op_count();
     s.close().await.unwrap();
-    assert!(
-        artifacts(&probe, probe_dir.path()) <= 1,
-        "Vorbedingung: Aufräumen ohne Absturz"
-    );
+    assert_tidy(&probe, probe_dir.path(), "ohne Absturz");
 
     for point in base..=total {
         for policy in [
@@ -550,11 +555,8 @@ async fn st14_crash_during_flush_cleanup_keeps_data() {
             s.commit(TxId::new(3)).await.unwrap();
             s.flush().await.unwrap();
             s.close().await.unwrap();
-            assert!(
-                artifacts(&after, real.path()) <= 1,
-                "Op {point} ({policy_name}, Flush {}): Altartefakte nach Folge-Flush",
-                if flushed.is_ok() { "ok" } else { "abgebrochen" }
-            );
+            let context = format!("Op {point} ({policy_name}, Flush {flushed:?})");
+            assert_tidy(&after, real.path(), &context);
         }
     }
 }
@@ -1189,10 +1191,6 @@ async fn vectors_survive_close_reopen() {
             .iter()
             .any(|r| r.kind == contextra_store::csg2::Csg2Kind::Vector),
         "ST-02: persisted vector segments must survive close/reopen"
-    );
-    assert!(
-        artifacts_after.vis_table_file.is_none(),
-        "WPS-04: kein Voll-vis_table-Schnappschuss mehr; Sichtbarkeit liegt in vis-Segmenten"
     );
     for seg in &artifacts_after.segments {
         let meta = std::fs::metadata(dir.path().join(&seg.file))

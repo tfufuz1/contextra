@@ -33,6 +33,13 @@ struct IngestJson<'a> {
     unchanged: u32,
     removed: u32,
     skipped: Vec<SkippedJson<'a>>,
+    warnings: Vec<WarningJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct WarningJson<'a> {
+    path: &'a str,
+    detail: &'a str,
 }
 
 #[derive(Serialize)]
@@ -75,7 +82,8 @@ fn disk_check_label(check: DiskCheck) -> &'static str {
         DiskCheck::NotPossible(NotCheckable::TextTooShort) => "not_possible:text_too_short",
         DiskCheck::NotPossible(NotCheckable::NotConfirmed) => "not_possible:not_confirmed",
         DiskCheck::NotPossible(NotCheckable::SharedText) => "not_possible:shared_text",
-        DiskCheck::Clean { .. } => "clean",
+        // Der Scan sucht nur Stichproben der gelöschten Texte.
+        DiskCheck::Clean { .. } => "sample_clean",
         DiskCheck::Residue { .. } => "residue",
     }
 }
@@ -183,22 +191,37 @@ pub fn format_ingest(report: &IngestReport, json: bool) -> Result<String, CliErr
                     reason: &s.reason,
                 })
                 .collect(),
+            warnings: report
+                .warnings
+                .iter()
+                .map(|w| WarningJson {
+                    path: &w.path,
+                    detail: &w.detail,
+                })
+                .collect(),
         };
         return to_json(&payload);
     }
 
     let mut out = format!(
-        "added={} updated={} unchanged={} removed={} skipped={}",
+        "added={} updated={} unchanged={} removed={} skipped={} warnings={}",
         report.added,
         report.updated,
         report.unchanged,
         report.removed,
-        report.skipped.len()
+        report.skipped.len(),
+        report.warnings.len()
     );
     for skipped in &report.skipped {
         out.push_str(&format!(
             "\n  skipped: {} ({})",
             skipped.path, skipped.reason
+        ));
+    }
+    for warning in &report.warnings {
+        out.push_str(&format!(
+            "\n  warning: {} ({})",
+            warning.path, warning.detail
         ));
     }
     Ok(out)
@@ -372,6 +395,8 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
         ErasureEvidence::Active => ("active", None, None),
         ErasureEvidence::Retired { records } => ("retired", Some(*records), None),
         ErasureEvidence::Pending => ("pending", None, None),
+        // Gelöscht, aber ohne Plattenbeleg (verschlüsselt oder Scan offen): nie `purged`.
+        ErasureEvidence::Unscanned => ("unscanned", None, None),
         ErasureEvidence::Purged {
             erasure_id,
             completed_at_ms,
@@ -643,7 +668,7 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use contextra::SkippedFile;
+    use contextra::{FileWarning, SkippedFile};
     use serde_json::Value;
 
     fn sample_hit(page: Option<u32>) -> SearchHitJson<'static> {
@@ -730,6 +755,12 @@ mod tests {
         report.unchanged = 3;
         report.removed = 1;
         report.skipped = vec![skip];
+        let mut warning = FileWarning::default();
+        warning.path = "/tmp/b.eml".to_string();
+        warning.detail = "Anhang übersprungen".to_string();
+        report.warnings = vec![warning];
+        let text = format_ingest(&report, false).unwrap();
+        assert!(text.contains("warning: /tmp/b.eml (Anhang übersprungen)"));
         let raw = format_ingest(&report, true).unwrap();
         let v: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(v["added"], 2);
@@ -738,5 +769,7 @@ mod tests {
         assert_eq!(v["removed"], 1);
         assert_eq!(v["skipped"][0]["path"], "/tmp/a.bin");
         assert_eq!(v["skipped"][0]["reason"], "Dateityp wird nicht unterstützt");
+        assert_eq!(v["warnings"][0]["path"], "/tmp/b.eml");
+        assert_eq!(v["warnings"][0]["detail"], "Anhang übersprungen");
     }
 }

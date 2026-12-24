@@ -124,7 +124,7 @@ async fn merge_windows(
         if ctx.erasure.gate_ref().is_active() {
             break;
         }
-        let state = deps.manifest.state_snapshot().await;
+        let state = deps.manifest.state();
         let segments = &state.latest_artifacts().segments;
         let Some(window) =
             pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
@@ -193,7 +193,7 @@ pub(crate) async fn commit_window(
             .snapshot_entries()
             .await
             .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
-        let state = deps.manifest.state_snapshot().await;
+        let state = deps.manifest.state();
         let current = &state.latest_artifacts().segments;
         let positions: Option<Vec<usize>> = inputs
             .iter()
@@ -214,7 +214,7 @@ pub(crate) async fn commit_window(
             crate::csg2::Csg2Kind::Vis => "vis",
         };
         let seq_val = state.artifacts_seq().as_u64();
-        let manifest_names = super::compaction::derived_artifact_names(state.latest_artifacts());
+        let manifest_names = state.latest_artifacts().file_names();
         let final_name = crate::segments::choose_unique_segment_name(
             &deps.io,
             &deps.data_dir,
@@ -268,16 +268,17 @@ pub(crate) async fn commit_window(
                 }
             })
             .collect();
-        let entries = state.replace_artifacts_entries(artifacts);
-        let was_poisoned = deps.manifest.is_poisoned();
+        let edit = crate::manifest::ManifestEdit::default()
+            .artifacts(state.artifacts_seq(), &artifacts)?;
+        let was_poisoned = deps.manifest.poison_cause().is_some();
         let append_res = {
             let _catalog = deps.catalog_mutex.lock().await;
-            deps.manifest.append_batch(&entries).await
+            deps.manifest.publish(edit).await
         };
         if let Err(e) = append_res {
-            // B-511: Vergiftete `append_batch`-Fehler können das Segment bereits durabel
+            // B-511: Vergiftete `publish`-Fehler können das Segment bereits durabel
             // im Manifest referenziert haben; wie `OutputGuard::commit_via` erhalten.
-            if was_poisoned || !deps.manifest.is_poisoned() {
+            if was_poisoned || deps.manifest.poison_cause().is_none() {
                 remove_best_effort(&deps.io, &final_path, "uncommitted Segment").await;
             }
             return Err(e);

@@ -1,7 +1,6 @@
-//! AEAD-Hülle für abgeleitete Einzeldateien (`actor_state-*`, `time_index-*`) und für die
-//! Index- und Bloom-Abschnitte von SSTables (`B-21`), WPS-09 Teil B (E-2).
+//! AEAD-Hülle für die Index- und Bloom-Abschnitte von SSTables (`B-21`), WPS-09 Teil B (E-2).
 //!
-//! In verschlüsselten Stores liegt keine dieser Dateien im Klartext. Aufbau:
+//! In verschlüsselten Stores liegt keiner dieser Abschnitte im Klartext. Aufbau:
 //! `b"CSB1" | class:u8 | nonce[12] | tag[16] | ciphertext`. Schlüssel ist ein HKDF-Teilschlüssel
 //! je Dateiklasse (`KeyManager::derive_file_key`), AAD sind Magic und Klasse; eine vertauschte
 //! Datei (Klasse A unter Name B) scheitert damit an der Prüfung.
@@ -20,10 +19,6 @@ const HEADER_LEN: usize = MAGIC.len() + 1 + NONCE_LEN + TAG_LEN;
 /// Dateiklasse; bestimmt Teilschlüssel und AAD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BlobClass {
-    /// `actor_state-<seq>.bin`
-    ActorState,
-    /// `time_index-<seq>.bin`
-    TimeIndex,
     /// Indexabschnitt einer SSTable (Blockgrenzen = Schlüssel im Klartext, `SB-22`, `B-21`).
     SstIndex,
     /// Bloom-Abschnitt einer SSTable (Mitgliedschafts-Orakel, `SB-22`, `B-21`).
@@ -33,8 +28,7 @@ pub(crate) enum BlobClass {
 impl BlobClass {
     fn id(self) -> u8 {
         match self {
-            Self::ActorState => 1,
-            Self::TimeIndex => 2,
+            // 1 und 2 trugen Katalog- und Zeitindexdateien; nicht neu vergeben.
             Self::SstIndex => 3,
             Self::SstBloom => 4,
         }
@@ -42,8 +36,6 @@ impl BlobClass {
 
     fn info(self) -> &'static [u8] {
         match self {
-            Self::ActorState => b"contextra/blob/actor_state/v1",
-            Self::TimeIndex => b"contextra/blob/time_index/v1",
             Self::SstIndex => b"contextra/blob/sst_index/v1",
             Self::SstBloom => b"contextra/blob/sst_bloom/v1",
         }
@@ -57,11 +49,6 @@ impl BlobClass {
 
 fn corrupt(class: BlobClass, what: &str) -> ContextraError {
     ContextraError::Crypto(format!("{class:?}-Datei: {what}").into())
-}
-
-/// `true`, wenn `stored` mit der Kennung der AEAD-Hülle beginnt.
-pub(crate) fn is_sealed(stored: &[u8]) -> bool {
-    stored.starts_with(&MAGIC)
 }
 
 /// Verschlüsselt `plain`, wenn ein Schlüssel vorliegt; sonst unverändert.
@@ -122,9 +109,9 @@ mod tests {
     fn roundtrip_and_no_plaintext() {
         let k = km();
         let plain = b"GEHEIMER_AKTORZUSTAND".to_vec();
-        let s = seal(Some(&k), BlobClass::ActorState, &plain).unwrap();
+        let s = seal(Some(&k), BlobClass::SstIndex, &plain).unwrap();
         assert!(!s.windows(plain.len()).any(|w| w == plain.as_slice()));
-        assert_eq!(open(Some(&k), BlobClass::ActorState, &s).unwrap(), plain);
+        assert_eq!(open(Some(&k), BlobClass::SstIndex, &s).unwrap(), plain);
     }
 
     #[test]
@@ -132,24 +119,24 @@ mod tests {
         let k = km();
         assert!(open(
             Some(&k),
-            BlobClass::TimeIndex,
+            BlobClass::SstBloom,
             b"klartext-ohne-huelle-xxxxxxxxxxxx"
         )
         .is_err());
-        let s = seal(Some(&k), BlobClass::ActorState, b"abc").unwrap();
-        assert!(open(Some(&k), BlobClass::TimeIndex, &s).is_err());
+        let s = seal(Some(&k), BlobClass::SstIndex, b"abc").unwrap();
+        assert!(open(Some(&k), BlobClass::SstBloom, &s).is_err());
         let mut flip = s.clone();
         if let Some(b) = flip.last_mut() {
             *b ^= 1;
         }
-        assert!(open(Some(&k), BlobClass::ActorState, &flip).is_err());
+        assert!(open(Some(&k), BlobClass::SstIndex, &flip).is_err());
         let other = KeyManager::try_new("anders", &[7u8; 32]).unwrap();
-        assert!(open(Some(&other), BlobClass::ActorState, &s).is_err());
+        assert!(open(Some(&other), BlobClass::SstIndex, &s).is_err());
     }
 
     #[test]
     fn without_key_is_identity() {
-        assert_eq!(seal(None, BlobClass::TimeIndex, b"x").unwrap(), b"x");
-        assert_eq!(open(None, BlobClass::TimeIndex, b"x").unwrap(), b"x");
+        assert_eq!(seal(None, BlobClass::SstBloom, b"x").unwrap(), b"x");
+        assert_eq!(open(None, BlobClass::SstBloom, b"x").unwrap(), b"x");
     }
 }

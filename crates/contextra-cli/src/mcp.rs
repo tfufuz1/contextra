@@ -11,7 +11,7 @@ use crate::error::CliError;
 use crate::McpArgs;
 
 use contextra::ProviderStatus;
-use contextra_mcp::{McpServer, NoEmbedder};
+use contextra_mcp::{key_source, McpServer, NoEmbedder};
 
 /// Startet den Server und blockiert bis zum Ende von stdin.
 ///
@@ -26,12 +26,13 @@ pub async fn serve(
     // Die Dimension bindet jede Collection beim Anlegen selbst (`D-141`). Ein Abgleich
     // gegen bereits gebundene Fingerprints beim Start fehlt, bis die Engine ihn
     // offenlegt (`FA-02`).
-    let db = contextra::builder(data_dir)
-        .with_erase_reserve(true)
+    let builder = contextra::builder(data_dir).with_erase_reserve(true);
+    let db = key_source::with_key_source(builder, &env)
+        .map_err(|e| CliError::from_contextra(&e))?
         .with_provider(provider)
         .build()
         .await
-        .map_err(|e| CliError::from_contextra(&e))?;
+        .map_err(|e| CliError::from_contextra(&key_source::explain_open_error(e, &env)))?;
     let ready = match db.provider() {
         ProviderStatus::Ready {
             embedder,
@@ -61,6 +62,8 @@ pub async fn serve(
             .with_erase_enabled(allow_erase),
     };
     let server = Arc::new(server);
+
+    tokio::spawn(Arc::clone(&server).run_purge_schedule());
 
     if args.allow_write {
         let worker = Arc::clone(&server);

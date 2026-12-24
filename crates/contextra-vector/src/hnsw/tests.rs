@@ -4,7 +4,6 @@ use crate::error::VectorError;
 use crate::hnsw::config::HnswConfigBuilder;
 use crate::types::ChunkSlot;
 use crate::types::DistanceMetric;
-use crate::types::MetricsSink;
 use crate::types::Rng;
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -19,7 +18,6 @@ fn test_config(dim: usize) -> HnswConfig {
 
         distance_metric: DistanceMetric::Euclidean,
         rebuild_threshold: 0.8,
-        quantize: false,
         ..Default::default()
     }
 }
@@ -114,8 +112,6 @@ fn test_hnsw_config_builder_and_validation() {
         .ef_construction(128)
         .ef_search(64)
         .distance_metric(DistanceMetric::Cosine)
-        .quantize(true)
-        .quantizer_recalibration_sample_size(500)
         .build()
         .expect("valid builder config");
 
@@ -125,8 +121,6 @@ fn test_hnsw_config_builder_and_validation() {
     assert_eq!(config.ef_construction, 128);
     assert_eq!(config.ef_search, 64);
     assert_eq!(config.distance_metric, DistanceMetric::Cosine);
-    assert!(config.quantize);
-    assert_eq!(config.quantizer_recalibration_sample_size, 500);
 
     let res_ef_c = HnswConfig {
         m: 16,
@@ -190,157 +184,6 @@ fn test_delete() {
     index.retire_sync(ChunkSlot(1u32)).expect("delete");
 
     assert_eq!(index.live_len(), 0);
-}
-
-type MetricCounterEntry = (String, u64, Vec<(String, String)>);
-type MetricHistogramEntry = (String, f64, Vec<(String, String)>);
-
-#[derive(Default)]
-struct TestMetricsSink {
-    counters: Mutex<Vec<MetricCounterEntry>>,
-    histograms: Mutex<Vec<MetricHistogramEntry>>,
-}
-
-impl crate::types::MetricsSink for TestMetricsSink {
-    fn record_counter(&self, name: &str, value: u64, labels: &[(&str, &str)]) {
-        let label_vec = labels
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        self.counters
-            .lock()
-            .push((name.to_string(), value, label_vec));
-    }
-
-    fn record_gauge(&self, _name: &str, _value: f64, _labels: &[(&str, &str)]) {
-        let _ = &self.counters;
-    }
-
-    fn record_histogram(&self, name: &str, value: f64, labels: &[(&str, &str)]) {
-        let label_vec = labels
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        self.histograms
-            .lock()
-            .push((name.to_string(), value, label_vec));
-    }
-}
-
-#[test]
-fn test_hnsw_rebuild_metrics_duration() {
-    let sink = std::sync::Arc::new(TestMetricsSink::default());
-    sink.record_gauge("test_init", 1.0, &[]);
-    let config = test_config(4);
-    let index = HnswIndex::try_new(config)
-        .expect("valid config")
-        .with_metrics_sink(sink.clone());
-
-    index
-        .insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .expect("insert");
-
-    index.rebuild().expect("rebuild must succeed");
-
-    let hists = sink.histograms.lock();
-    assert!(
-        hists
-            .iter()
-            .any(|(name, _, _)| name == "vector_rebuild_duration_seconds"),
-        "vector_rebuild_duration_seconds histogram must be recorded"
-    );
-
-    let cnts = sink.counters.lock();
-    assert!(
-        cnts.iter()
-            .any(|(name, val, labels)| name == "vector_rebuild_total"
-                && *val == 1
-                && labels.contains(&("status".to_string(), "success".to_string()))),
-        "vector_rebuild_total success counter must be recorded"
-    );
-}
-
-#[test]
-fn test_hnsw_rebuild_exponential_backoff_and_alarm() {
-    let sink = std::sync::Arc::new(TestMetricsSink::default());
-    sink.record_gauge("test_init", 1.0, &[]);
-    let config = HnswConfigBuilder::new(4)
-        .rebuild_threshold(0.9)
-        .backoff_base_delay(std::time::Duration::from_millis(200))
-        .backoff_max_delay(std::time::Duration::from_secs(2))
-        .backoff_alert_threshold(2)
-        .build()
-        .expect("valid config");
-
-    let clock = std::sync::Arc::new(crate::hnsw::clock::MonotonicCounterClock::default());
-    let index = HnswIndex::try_new(config)
-        .expect("valid index")
-        .with_metrics_sink(sink.clone())
-        .with_clock(clock.clone());
-
-    index
-        .insert_sync(ChunkSlot(1u32), &[1.0, 0.0, 0.0, 0.0])
-        .expect("insert 1");
-    index
-        .insert_sync(ChunkSlot(2u32), &[0.0, 1.0, 0.0, 0.0])
-        .expect("insert 2");
-
-    // Artificially induce high deletion rate (> 10%)
-    index.retire_sync(ChunkSlot(1u32)).expect("delete 1");
-
-    assert!(
-        index.is_rebuild_required(),
-        "rebuild must be required due to high deletion ratio"
-    );
-
-    // E-2 (VEC-WP-11): Der Commit startet keinen Rebuild, die Engine plant ihn.
-    // Früher wartete der Test hier auf einen Hintergrund-Rebuild und hing endlos (B-10).
-    assert_eq!(
-        index.rebuild_count(),
-        0,
-        "commit must not start a rebuild (E-2)"
-    );
-    assert_ne!(index.rebuild_status(), RebuildStatus::Running);
-
-    // First rebuild attempt -> succeeds
-    index.rebuild().expect("first rebuild must succeed");
-
-    // Second rapid rebuild attempt -> suppressed by backoff cooldown
-    let res2 = index.rebuild();
-    assert!(res2.is_err(), "rapid rebuild must fail due to backoff");
-    let err_msg2 = format!("{}", res2.unwrap_err());
-    assert!(err_msg2.contains("Rebuild rate limited by backoff cooldown"));
-
-    // Third rapid rebuild attempt -> suppressed and triggers alert threshold alarm
-    let res3 = index.rebuild();
-    assert!(
-        res3.is_err(),
-        "subsequent rapid rebuild must fail due to backoff"
-    );
-
-    let cnts = sink.counters.lock();
-    assert!(
-        cnts.iter()
-            .any(|(name, _, _)| name == "vector_rebuild_backoff_suppressed_total"),
-        "vector_rebuild_backoff_suppressed_total must be incremented"
-    );
-    assert!(
-        cnts.iter()
-            .any(|(name, _, labels)| name == "vector_rebuild_alarm_total"
-                && labels
-                    .contains(&("reason".to_string(), "excessive_rapid_rebuilds".to_string()))),
-        "vector_rebuild_alarm_total alarm metric must be recorded"
-    );
-
-    drop(cnts);
-
-    // Advance clock past exponential backoff cooldown (200ms base * 2 = 400ms)
-    clock.advance_nanos(1_000_000_000);
-
-    // Rebuild after cooldown expires -> succeeds
-    index
-        .rebuild()
-        .expect("rebuild after cooldown must succeed");
 }
 
 #[test]
@@ -418,43 +261,43 @@ fn test_delete_then_insert_keeps_ram_idx_and_doc_id_consistent() {
     assert_eq!(index.inner.hot.arena.offsets.read().len(), nodes.len());
 }
 
-/// N9-VECTOR-2: a rebuild must not renumber nodes while a search still holds node indices.
+/// N9-VECTOR-2: Umnummerieren darf nicht unter eine laufende Suche greifen.
 #[test]
-fn test_rebuild_cannot_renumber_nodes_during_search() {
-    let mut config = test_config(4);
-    config.quantize = false;
-    config.rebuild_threshold = 0.0; // no automatic background rebuild
-    let index = std::sync::Arc::new(HnswIndex::try_new(config).expect("index"));
+fn test_remap_cannot_renumber_slots_during_search() {
+    let index = std::sync::Arc::new(HnswIndex::try_new(test_config(4)).expect("index"));
     for i in 0..64u64 {
         let v = [i as f32, 1.0, 0.0, 0.0];
         index.insert_sync(ChunkSlot(i as u32), &v).expect("insert");
     }
-    for i in 0..48u64 {
-        index.retire_sync(ChunkSlot(i as u32)).expect("delete");
-    }
+    // Ohne wegfallende Slots: deren Knoten sind heute nicht mehr durchsuchbar (`B-374`).
+    let old_to_new: Vec<u32> = (100..164).collect();
 
-    let (rebuild_tx, rebuild_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
     let (handle_tx, handle_rx) = std::sync::mpsc::channel();
-    let rebuilding = std::sync::Arc::clone(&index);
-    *index.inner.hot.after_traversal_hook.lock() = Some(Box::new(move || {
+    let remapping = std::sync::Arc::clone(&index);
+    *index.inner.hot.before_traversal_hook.lock() = Some(Box::new(move || {
         let handle = std::thread::spawn(move || {
-            let result = rebuilding.rebuild();
-            let _ = rebuild_tx.send(());
+            let result = remapping.remap_slots(&old_to_new);
+            let _ = done_tx.send(());
             result
         });
-        // Returns early if the rebuild can swap underneath the search; times out if it waits.
-        let _ = rebuild_rx.recv_timeout(std::time::Duration::from_secs(2));
-        let _ = handle_tx.send(handle);
+        // Endet vorzeitig, falls das Umnummerieren nicht auf die Suche wartet.
+        let waited = done_rx.recv_timeout(std::time::Duration::from_millis(500));
+        let _ = handle_tx.send((handle, waited.is_err()));
     }));
 
-    let hits = index.search_filtered_internal(&[60.0, 1.0, 0.0, 0.0], 3, None, None);
-    let handle = handle_rx.recv().expect("hook ran");
-    handle.join().expect("rebuild thread").expect("rebuild");
+    let hits = index.search_for_test(&[60.0, 1.0, 0.0, 0.0], 3);
+    let (handle, waited) = handle_rx.recv().expect("hook ran");
+    handle.join().expect("remap thread").expect("remap");
 
-    let hits = hits.expect("search overlapping a rebuild");
+    assert!(waited, "remap überholte die Suche");
+    let hits = hits.expect("search overlapping a remap");
     assert_eq!(hits.len(), 3);
-    assert!(hits.iter().all(|h| h.doc_id >= ChunkSlot(48u32)));
-    assert_eq!(index.inner.hot.nodes.read().len(), 16, "rebuild did swap");
+    assert_eq!(hits[0].0, ChunkSlot(60u32), "alte Nummerierung");
+    let after = index
+        .search_for_test(&[60.0, 1.0, 0.0, 0.0], 3)
+        .expect("search");
+    assert_eq!(after[0].0, ChunkSlot(160u32), "neue Nummerierung");
 }
 
 // ── V-04: no read lock may be acquired twice by one search ────────────────────
@@ -621,113 +464,6 @@ fn test_far_slot_rejected_before_mutation() {
     assert!(matches!(res, Err(VectorError::InvalidInput(_))), "{res:?}");
     assert!(index.inner.hot.nodes.read().is_empty());
     assert!(index.inner.hot.doc_to_node.read().is_empty());
-}
-
-/// `VEC-WP-62`: ACORN mit aktivem SQ8 traversiert quantisiert und bewertet exakt nach;
-/// der gefilterte Recall liegt innerhalb von `f32 - 0,005`.
-#[test]
-fn filtered_sq8_recall_within_f32_minus_0005() {
-    use crate::acorn::FilteredIndex;
-    use crate::naive_reference::NaiveReferenceIndex;
-
-    const DIM: usize = 64;
-    const N: usize = 1_500;
-    const CLUSTERS: usize = 20;
-    const K: usize = 10;
-
-    let mut state = 0xAC0_6201u64;
-    let mut next = || -> f32 {
-        state = state
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        ((state >> 32) as u32) as f32 / (u32::MAX as f32) * 2.0 - 1.0
-    };
-    let normalize = |v: &mut Vec<f32>| {
-        let n = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
-        v.iter_mut().for_each(|x| *x /= n);
-    };
-    let centers: Vec<Vec<f32>> = (0..CLUSTERS)
-        .map(|_| {
-            let mut c: Vec<f32> = (0..DIM).map(|_| next()).collect();
-            normalize(&mut c);
-            c
-        })
-        .collect();
-    let vectors: Vec<Vec<f32>> = (0..N)
-        .map(|i| {
-            let mut v: Vec<f32> = centers[i % CLUSTERS]
-                .iter()
-                .map(|c| c + next() * 0.15)
-                .collect();
-            normalize(&mut v);
-            v
-        })
-        .collect();
-
-    let mut naive = NaiveReferenceIndex::new(DistanceMetric::Cosine);
-    let hnsw_f32 = HnswIndex::try_new(HnswConfig {
-        dimension: DIM,
-        distance_metric: DistanceMetric::Cosine,
-        ef_search: 64,
-        quantize: false,
-        ..Default::default()
-    })
-    .expect("f32 hnsw");
-    let hnsw_sq8 = HnswIndex::try_new(HnswConfig {
-        dimension: DIM,
-        distance_metric: DistanceMetric::Cosine,
-        ef_search: 64,
-        quantize: true,
-        ..Default::default()
-    })
-    .expect("sq8 hnsw");
-
-    let samples: Vec<&[f32]> = vectors.iter().map(Vec::as_slice).collect();
-    hnsw_sq8.install_quantizer_for_test(&samples);
-    for (i, v) in vectors.iter().enumerate() {
-        let slot = ChunkSlot(i as u32);
-        naive.insert(slot, v.clone());
-        hnsw_f32.insert_sync(slot, v).expect("ins f32");
-        hnsw_sq8.insert_sync(slot, v).expect("ins sq8");
-    }
-    assert!(hnsw_sq8.quantizer().is_some());
-
-    let allowed: roaring::RoaringBitmap = (0..N as u32)
-        .filter(|s| (s.wrapping_mul(2_654_435_761) >> 7) % 10 == 0)
-        .collect();
-
-    let mut found_f32 = 0usize;
-    let mut found_sq8 = 0usize;
-    let mut total = 0usize;
-    for q in vectors.iter().step_by(37).take(40) {
-        let a_ref = allowed.clone();
-        let truth = naive
-            .search_knn_acorn(q, K, &move |s| a_ref.contains(s.0), 1)
-            .expect("ref");
-        let a_f32 = allowed.clone();
-        let hits_f32 = hnsw_f32
-            .search_knn_acorn(q, K, &move |s| a_f32.contains(s.0), 2)
-            .expect("acorn f32");
-        let a_sq8 = allowed.clone();
-        let hits_sq8 = hnsw_sq8
-            .search_knn_acorn(q, K, &move |s| a_sq8.contains(s.0), 2)
-            .expect("acorn sq8");
-        total += truth.len();
-        found_f32 += truth
-            .iter()
-            .filter(|(s, _)| hits_f32.iter().any(|(h, _)| h == s))
-            .count();
-        found_sq8 += truth
-            .iter()
-            .filter(|(s, _)| hits_sq8.iter().any(|(h, _)| h == s))
-            .count();
-    }
-    let recall_f32 = found_f32 as f64 / total as f64;
-    let recall_sq8 = found_sq8 as f64 / total as f64;
-    assert!(
-        recall_sq8 >= recall_f32 - 0.005,
-        "sq8 recall {recall_sq8:.4} < f32 recall {recall_f32:.4} - 0.005"
-    );
 }
 
 fn adaptive_index(n: u32) -> HnswIndex {

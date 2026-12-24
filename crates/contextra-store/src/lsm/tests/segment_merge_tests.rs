@@ -124,7 +124,7 @@ pub(super) async fn put_slot(store: &LsmStorage, slot: u32) {
 }
 
 async fn assert_all_manifest_segments_exist(store: &LsmStorage, data_dir: &std::path::Path) {
-    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let snap = store.flush_ctx.deps.manifest.state();
     let segments = &snap.latest_artifacts().segments;
     let mut seen = BTreeSet::new();
     for seg in segments {
@@ -166,7 +166,7 @@ async fn p1_flush_sweep_must_not_delete_in_progress_merge_output() {
         store.force_flush().await.unwrap();
     }
 
-    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let snap = store.flush_ctx.deps.manifest.state();
     let segments = &snap.latest_artifacts().segments;
     let window = pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
         .unwrap_or_else(|| {
@@ -247,7 +247,7 @@ async fn p2_restart_segment_counter_must_not_collide_with_merge_input() {
             store.force_flush().await.unwrap();
         }
 
-        let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+        let snap = store.flush_ctx.deps.manifest.state();
         let segments = &snap.latest_artifacts().segments;
         let window = pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
             .expect("erstes Merge-Fenster");
@@ -288,7 +288,7 @@ async fn p2_restart_segment_counter_must_not_collide_with_merge_input() {
             .segment_counter
             .store(n_first_merge, Ordering::Relaxed);
 
-        let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+        let snap = store.flush_ctx.deps.manifest.state();
         let segments = &snap.latest_artifacts().segments;
         let window = pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
             .expect("zweites Merge-Fenster nach Neustart");
@@ -390,7 +390,7 @@ async fn p1_stage2_drain_pending_skips_manifest_referenced_file() {
     put_slot(&store, 0).await;
     store.force_flush().await.unwrap();
 
-    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let snap = store.flush_ctx.deps.manifest.state();
     let referenced = snap
         .latest_artifacts()
         .segments
@@ -456,15 +456,11 @@ async fn boot_drain_keeps_referenced(pick_sstable: bool) {
     put_slot(&store, 0).await;
     store.force_flush().await.unwrap();
 
-    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let snap = store.flush_ctx.deps.manifest.state();
     let referenced = if pick_sstable {
-        let path = snap
-            .live()
-            .keys()
-            .next()
+        snap.sst_names()
+            .pop_first()
             .expect("mindestens eine SSTable im Manifest")
-            .to_path_buf();
-        path.file_name().unwrap().to_str().unwrap().to_owned()
     } else {
         snap.latest_artifacts()
             .segments
@@ -565,7 +561,7 @@ async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
     }
 
     let deps = &store.flush_ctx.deps;
-    let snap = deps.manifest.state_snapshot().await;
+    let snap = deps.manifest.state();
     let segments = &snap.latest_artifacts().segments;
     let window = pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
         .expect("Merge-Fenster");
@@ -627,7 +623,7 @@ async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
     drop(guard);
 
     assert!(commit.await.unwrap());
-    let snap = deps.manifest.state_snapshot().await;
+    let snap = deps.manifest.state();
     assert!(
         snap.latest_artifacts()
             .segments
@@ -672,7 +668,7 @@ async fn b511_commit_window_preserves_segment_on_manifest_poison() {
     }
 
     let deps = &store.flush_ctx.deps;
-    let snap = deps.manifest.state_snapshot().await;
+    let snap = deps.manifest.state();
     let segments = &snap.latest_artifacts().segments;
     let window = pick_merge_window(segments, crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES)
         .expect("Merge-Fenster");
@@ -710,7 +706,7 @@ async fn b511_commit_window_preserves_segment_on_manifest_poison() {
         "commit_window muss bei Manifest-EIO scheitern"
     );
     assert!(
-        deps.manifest.is_poisoned(),
+        deps.manifest.poison_cause().is_some(),
         "Manifest muss nach EIO vergiftet sein"
     );
 
@@ -817,7 +813,7 @@ async fn s01_fail_soft_missing_vis_segment_opens_and_flags_rebuild() {
         put_slot(&store, 0).await;
         put_slot(&store, 1).await;
         store.force_flush().await.unwrap();
-        let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+        let snap = store.flush_ctx.deps.manifest.state();
         let vis = snap
             .latest_artifacts()
             .segments
@@ -951,7 +947,7 @@ async fn s01_file_ledger_positive_control_catches_unlink_of_live_manifest_file()
     put_slot(&store, 0).await;
     store.force_flush().await.unwrap();
 
-    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let snap = store.flush_ctx.deps.manifest.state();
     let live_seg = snap
         .latest_artifacts()
         .segments

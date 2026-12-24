@@ -1133,18 +1133,6 @@ pub const SYNC_AUSNAHMEN: &[SyncAusnahme] = &[
         seit: "2026-12-09",
     },
     SyncAusnahme {
-        pfad: "crates/contextra-store/src/manifest/rollover.rs",
-        max: 1,
-        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
-        seit: "2026-12-09",
-    },
-    SyncAusnahme {
-        pfad: "crates/contextra-store/src/manifest/core.rs",
-        max: 1,
-        grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",
-        seit: "2026-12-09",
-    },
-    SyncAusnahme {
         pfad: "crates/contextra-store/src/wal/mfw5.rs",
         max: 2,
         grund: "Store-Durable-Pfad außerhalb sys; Ablösung mit store V0/V3E (D-109)",

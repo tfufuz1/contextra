@@ -207,3 +207,27 @@ async fn weitere_formate_sind_auffindbar() {
     }
     db.close().await.unwrap();
 }
+
+/// `B-609`: Was die Extraktion auslässt, steht im Bericht.
+#[cfg(feature = "ingest-office")]
+#[tokio::test]
+async fn warnungen_der_extraktion_stehen_im_bericht() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    std::fs::write(
+        docs.path().join("a.eml"),
+        "Subject: t\r\n\r\nOben\r\n--\r\nUnten steht noch mehr\r\n",
+    )
+    .unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    let report = ingest(&db, docs.path()).await;
+    assert_eq!(report.added, 1, "{report:?}");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.path.ends_with("a.eml") && w.detail.contains("Signatur")),
+        "{report:?}"
+    );
+    db.close().await.unwrap();
+}

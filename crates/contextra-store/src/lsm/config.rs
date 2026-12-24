@@ -85,7 +85,11 @@ pub struct LsmConfig {
     pub profile: Option<contextra_types::DeploymentProfile>,
 }
 
-/// Startup handling for SSTables that are absent from an otherwise valid manifest.
+/// Umgang mit `.sst`-Dateien, deren Namen der Store nicht vergeben hat.
+///
+/// Eigene, im `MANIFEST` nicht genannte SSTables entfernt das Öffnen immer: Sie sind Reste einer
+/// nicht veröffentlichten Änderung, ihr Inhalt steht noch im WAL oder in den Eingaben. Übernommen
+/// wird keine Datei, denn ins `MANIFEST` führt nur ein selbst geschriebener Beleg (`INV-PUB-1`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RecoveryPolicy {
     /// Move unknown SSTables into a durable quarantine directory.
@@ -93,8 +97,6 @@ pub enum RecoveryPolicy {
     Quarantine,
     /// Abort startup and preserve the unknown files in place.
     Fail,
-    /// Validate unknown SSTables with the reader and add them to the manifest.
-    Adopt,
 }
 
 impl LsmConfig {

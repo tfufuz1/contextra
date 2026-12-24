@@ -133,14 +133,7 @@ pub fn resolve_provider(
 /// # Errors
 /// Exit 1 (Internal), wenn das Anlegen scheitert; der Fehler wird nicht verschluckt.
 pub fn ensure_data_dir(path: &Path) -> Result<(), CliError> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(path).map_err(|e| {
+    contextra_mcp::key_source::create_data_dir(path).map_err(|e| {
         CliError::internal(
             format!("Datenverzeichnis `{}` nicht anlegbar: {e}", path.display()),
             "Pfad und Schreibrechte prüfen oder --data-dir angeben".to_string(),

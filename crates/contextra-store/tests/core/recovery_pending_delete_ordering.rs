@@ -14,7 +14,7 @@ use std::sync::Arc;
 use tempfile::TempDir;
 
 /// VFS wrapper that simulates a crash between `write_atomic(pending-delete.list)`
-/// and `remove_file(wal-*.log[.uuid])` by failing `remove_file` on WAL files.
+/// and `remove_file(wal-*.log)` by failing `remove_file` on WAL files.
 struct BlockWalUnlinkVfs {
     inner: RealFs,
     block_wal_unlink: Arc<AtomicBool>,
@@ -41,12 +41,7 @@ impl Vfs for BlockWalUnlinkVfs {
         if self.block_wal_unlink.load(Ordering::Acquire) {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let is_wal = name == "wal.log"
-                || name == "wal.log.uuid"
-                || (name.starts_with("wal")
-                    && (name.ends_with(".wal")
-                        || name.ends_with(".wal.uuid")
-                        || name.ends_with(".log")
-                        || name.ends_with(".log.uuid")));
+                || (name.starts_with("wal") && (name.ends_with(".wal") || name.ends_with(".log")));
             if is_wal {
                 return Err(ContextraError::Io(std::io::Error::other(
                     "simulated kill before WAL unlink",
@@ -108,7 +103,7 @@ async fn open_succeeds_when_old_wal_is_in_pending_delete_list() {
         storage.commit(tx1).await.expect("commit tx1");
 
         // Flush rotates WAL (wal.log -> wal-000...000.log), commits SSTable + MANIFEST,
-        // writes old WAL + .uuid to pending-delete.list, and fails remove_file.
+        // writes old WAL to pending-delete.list, and fails remove_file.
         storage.force_flush().await.expect("force_flush 1");
 
         let tx2 = TxId::new(2);
@@ -192,12 +187,7 @@ impl StartupCleanupFaultVfs {
     fn is_wal_file(path: &Path) -> bool {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         name == "wal.log"
-            || name == "wal.log.uuid"
-            || (name.starts_with("wal")
-                && (name.ends_with(".wal")
-                    || name.ends_with(".wal.uuid")
-                    || name.ends_with(".log")
-                    || name.ends_with(".log.uuid")))
+            || (name.starts_with("wal") && (name.ends_with(".wal") || name.ends_with(".log")))
     }
 }
 

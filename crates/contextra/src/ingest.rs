@@ -6,7 +6,7 @@
 //! Verweise und das eigene Datenverzeichnis), je Datei den BLAKE3-Hash vergleichen,
 //! geänderte Dateien extrahieren, in Abschnitte zerlegen und als **ein** Dokument
 //! committen. Quellen unter der Wurzel, deren Datei fehlt, werden zurückgezogen (Retire).
-//! Was nicht aufgenommen wird, steht im Bericht. Hat sich eine solche Datei geändert (zu groß,
+//! Was nicht oder nur eingeschränkt aufgenommen wird, steht im Bericht. Hat sich eine solche Datei geändert (zu groß,
 //! nicht zerlegbar, zu groß für einen Commit), wird ihr alter Stand ausgeblendet; bei Lese- und
 //! Provider-Fehlern, die vorübergehen können, bleibt er stehen.
 
@@ -65,6 +65,17 @@ pub struct IngestReport {
     pub removed: u32,
     /// Nicht aufgenommene Dateien mit Grund.
     pub skipped: Vec<SkippedFile>,
+    /// Was beim Lesen einer neuen oder geänderten Datei ausgelassen oder geraten wurde
+    /// (etwa ein übersprungener Anhang). Unveränderte Quellen melden nichts erneut.
+    pub warnings: Vec<FileWarning>,
+}
+
+/// Eine Warnung der Extraktion zu einer Datei.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FileWarning {
+    pub path: String,
+    pub detail: String,
 }
 
 /// Eine nicht aufgenommene Datei.
@@ -86,6 +97,7 @@ struct Listing {
 struct Extracted {
     sections: Vec<Section>,
     mime: &'static str,
+    warnings: Vec<String>,
 }
 
 pub(crate) async fn run(
@@ -162,6 +174,14 @@ pub(crate) async fn run(
                 continue;
             }
         };
+        // Vor allen weiteren Ausstiegen: Auch eine leere oder abgewiesene Datei behält
+        // ihre Warnungen.
+        report
+            .warnings
+            .extend(extracted.warnings.iter().map(|detail| FileWarning {
+                path: uri.clone(),
+                detail: detail.clone(),
+            }));
         if extracted.sections.is_empty() {
             report.skipped.push(skipped(&path, "kein Text gefunden"));
             if let Some(key) = &previous {
@@ -349,7 +369,16 @@ fn extract(registry: &ExtractorRegistry, path: &Path, bytes: &[u8]) -> Result<Ex
     if sections.len() > MAX_SECTIONS_PER_DOCUMENT {
         return Err(format!("mehr als {MAX_SECTIONS_PER_DOCUMENT} Abschnitte"));
     }
-    Ok(Extracted { sections, mime })
+    let warnings = ir
+        .warnings
+        .iter()
+        .map(|w| format!("{:?}: {}", w.code, w.detail))
+        .collect();
+    Ok(Extracted {
+        sections,
+        mime,
+        warnings,
+    })
 }
 
 pub(crate) fn doc_key(uri: &str) -> Result<DocKey, ContextraError> {
@@ -646,6 +675,7 @@ mod tests {
         let extracted = Extracted {
             sections: chunk_text(inhalt),
             mime: "text/plain",
+            warnings: Vec::new(),
         };
         let write = document(&handle, &db.provider, key, source.uri, extracted, &alt)
             .await

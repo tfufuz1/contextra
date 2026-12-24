@@ -33,6 +33,7 @@ pub mod builder;
 mod erase;
 mod ingest;
 pub mod provider;
+mod purge_schedule;
 mod wal;
 
 use std::collections::BTreeSet;
@@ -42,8 +43,8 @@ use std::time::Duration;
 pub use builder::ContextraBuilder;
 use contextra_engine::Engine;
 pub use contextra_engine::{
-    BatchEraseItem, DerivedPolicy, EraseOptions, ErasePreview, ErasureBacklog, ErasureEvidence,
-    ErasureReceipt, QuiesceReport, MAX_ERASE_BATCH_DOCS,
+    BatchEraseItem, DerivedPolicy, DiskFinding, EraseOptions, ErasePreview, ErasureBacklog,
+    ErasureEvidence, ErasureReceipt, QuiesceReport, MAX_ERASE_BATCH_DOCS,
 };
 pub use contextra_engine::{
     BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,
@@ -59,6 +60,7 @@ pub use contextra_engine::{
     TimeScope, RELATIONS_KEY,
 };
 pub use contextra_ingest::sections::Section;
+pub use contextra_ports::clock::Clock;
 pub use contextra_store::{OpenReport, WalTailLossReport, WalTailPolicy};
 pub use contextra_types::{
     AwaitLevel, CollectionName, ContextraError, DocKey, ErasureException, ErasurePolicy,
@@ -69,8 +71,9 @@ pub use erase::{
     ByteScanReport, DiskCheck, EraseReport, EraseSelection, NotCheckable, SourceEraseOptions,
     SourceErasure, VerifyReport,
 };
-pub use ingest::{chunk_text, IngestReport, SkippedFile, CHUNKER_VERSION};
+pub use ingest::{chunk_text, FileWarning, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
+pub use purge_schedule::{PurgeDeadline, PurgeSchedule};
 pub use wal::{wal_inspect, wal_repair, WalSegment};
 
 /// Ergebnis von [`Contextra::doctor`].
@@ -369,7 +372,8 @@ impl Contextra {
         self.engine.quiesce(timeout).await
     }
 
-    /// Entfernt alle weich gelöschten Quellen und überschriebenen Fassungen physisch.
+    /// Entfernt alle weich gelöschten Quellen und überschriebenen Fassungen physisch. Die
+    /// Löschfrist (`INV-DELETE-5`) hält [`PurgeSchedule`] ein; von selbst läuft nichts.
     pub async fn purge(&self) -> Result<EraseReport, ContextraError> {
         erase::purge(self.scan_context().await?).await
     }

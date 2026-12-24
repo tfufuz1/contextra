@@ -35,6 +35,9 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 (`contextra_forget` wurde entfernt; vgl. `test_contextra_forget_removed_and_rejected`.)
 
 ## Konfiguration & Umgebungsvariablen
+- `contextra-mcp-server --key-file <PFAD>`, `CONTEXTRA_KEY_FILE` oder `CONTEXTRA_PASSPHRASE`: verschlüsselter Store (Datei nur für den Eigentümer lesbar, außerhalb des Datenverzeichnisses, mindestens 32 Bytes). Ohne Schlüsselquelle wird im Klartext gespeichert.
+- Der Server bereinigt zurückgezogene Daten von selbst im Abstand der halben Löschfrist (7 Tage), auch ohne Schreibfreigabe; `contextra_erase_status` nennt unter `purge_error` einen gescheiterten Lauf.
+- `contextra_delete` antwortet mit `stage: "retired"`; `contextra_erase` nennt `disk_check` (`sample_clean` = Stichprobe ohne Fund).
 - `CONTEXTRA_MCP_ALLOW_WRITE`: Steuert Schreibberechtigungen (`1`, `true`, `yes`). Standardmäßig `false` (Nur-Lese-Modus).
 - `CONTEXTRA_MCP_QUARANTINE_POLICY`: `strict` (Standard), `flag_only`, `escalate`; unbekannte Werte gelten als `strict`.
 - `CONTEXTRA_MCP_INJECTION_CONFIG` (JSON), `CONTEXTRA_MCP_PATTERNS_FILE` (JSON-Liste), `CONTEXTRA_MCP_SECURITY_LOG`: Ist eine benannte Datei nicht lesbar oder ungültig, startet der Server nicht.

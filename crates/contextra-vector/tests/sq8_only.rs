@@ -267,8 +267,9 @@ impl RescoreReader for Originals {
     }
 }
 
-/// Recall@10 des HNSW-Graphen nach Nachbewertung mit Vollpräzision.
-fn graph_recall(metric: DistanceMetric, store_raw: bool) -> f64 {
+/// Recall@10 des HNSW-Graphen nach Nachbewertung mit Vollpräzision; bei `every > 1` ist etwa
+/// jeder `every`-te Slot zugelassen.
+fn graph_recall(metric: DistanceMetric, store_raw: bool, every: u32) -> f64 {
     let mut w = VectorWriter::new(VectorConfig {
         store_raw,
         flat_threshold: 100,
@@ -292,7 +293,10 @@ fn graph_recall(metric: DistanceMetric, store_raw: bool) -> f64 {
     let graph = job.run(&std::sync::atomic::AtomicBool::new(false)).unwrap();
     let _ = w.publish_build(graph).unwrap();
     assert_eq!(w.stats().covered, RECALL_N);
-    let allowed: RoaringBitmap = (0..RECALL_N).collect();
+    // Gestreut, damit der Filter nicht mit den Häufungen (`i % 40`) zusammenfällt.
+    let allowed: RoaringBitmap = (0..RECALL_N)
+        .filter(|s| (s.wrapping_mul(2_654_435_761) >> 7) % every == 0)
+        .collect();
     let (mut found, mut total) = (0usize, 0usize);
     for q in 0..100u32 {
         let query = recall_vector(1_000_000 + q);
@@ -310,9 +314,14 @@ fn graph_recall(metric: DistanceMetric, store_raw: bool) -> f64 {
 #[test]
 fn der_sq8_graph_verliert_hoechstens_ein_hundertstel_recall() {
     for metric in [DistanceMetric::Cosine, DistanceMetric::Euclidean] {
-        let raw = graph_recall(metric, true);
-        let sq8 = graph_recall(metric, false);
-        println!("Recall@10 {metric:?}: f32 {raw:.4}, sq8 {sq8:.4}");
-        assert!(sq8 >= raw - 0.01, "{metric:?}: f32 {raw}, sq8 {sq8}");
+        for every in [1, 4] {
+            let raw = graph_recall(metric, true, every);
+            let sq8 = graph_recall(metric, false, every);
+            println!("Recall@10 {metric:?} /{every}: f32 {raw:.4}, sq8 {sq8:.4}");
+            assert!(
+                sq8 >= raw - 0.01,
+                "{metric:?} /{every}: f32 {raw}, sq8 {sq8}"
+            );
+        }
     }
 }

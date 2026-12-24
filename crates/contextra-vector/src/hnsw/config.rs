@@ -20,18 +20,6 @@ pub struct HnswConfig {
     pub distance_metric: DistanceMetric,
     /// Rebuild threshold.
     pub rebuild_threshold: f64,
-    /// Base delay for rebuild exponential backoff cooldown.
-    pub backoff_base_delay: std::time::Duration,
-    /// Maximum cap for rebuild exponential backoff cooldown.
-    pub backoff_max_delay: std::time::Duration,
-    /// Consecutive rapid rebuild threshold triggering warning alerts.
-    pub backoff_alert_threshold: u32,
-    /// Whether to apply SQ8 Scalar Quantization to the index vectors to reduce RAM.
-    pub quantize: bool,
-    /// Sample size used for ScalarQuantizer recalibration during rebuilds.
-    pub quantizer_recalibration_sample_size: usize,
-    /// Quantizer drift ratio threshold above which an index rebuild is recommended.
-    pub quantizer_drift_threshold: f32,
 }
 
 impl Default for HnswConfig {
@@ -44,12 +32,6 @@ impl Default for HnswConfig {
             ef_search: 64,
             distance_metric: DistanceMetric::Cosine,
             rebuild_threshold: 1.0 - HNSW_REBUILD_DELETION_RATIO,
-            backoff_base_delay: std::time::Duration::from_secs(1),
-            backoff_max_delay: std::time::Duration::from_secs(60),
-            backoff_alert_threshold: 3,
-            quantize: false,
-            quantizer_recalibration_sample_size: 10_000,
-            quantizer_drift_threshold: 0.10,
         }
     }
 }
@@ -94,12 +76,6 @@ impl HnswConfig {
             return Err(VectorError::InvalidInput(format!(
                 "rebuild_threshold ({}) must be between 0.0 and 1.0",
                 self.rebuild_threshold
-            )));
-        }
-        if !(0.0..=1.0).contains(&self.quantizer_drift_threshold) {
-            return Err(VectorError::InvalidInput(format!(
-                "quantizer_drift_threshold ({}) must be between 0.0 and 1.0",
-                self.quantizer_drift_threshold
             )));
         }
         Ok(())
@@ -152,42 +128,6 @@ impl HnswConfigBuilder {
     /// Use a specific distance metric.
     pub(crate) fn distance_metric(mut self, metric: DistanceMetric) -> Self {
         self.config.distance_metric = metric;
-        self
-    }
-
-    /// Enable or disable scalar quantization (SQ8) to reduce footprint.
-    pub(crate) fn quantize(mut self, quantize: bool) -> Self {
-        self.config.quantize = quantize;
-        self
-    }
-
-    /// Sets the sample size used for ScalarQuantizer recalibration during rebuilds.
-    pub(crate) fn quantizer_recalibration_sample_size(mut self, size: usize) -> Self {
-        self.config.quantizer_recalibration_sample_size = size;
-        self
-    }
-
-    /// Sets the rebuild threshold.
-    pub(crate) fn rebuild_threshold(mut self, threshold: f64) -> Self {
-        self.config.rebuild_threshold = threshold.clamp(0.0, 1.0);
-        self
-    }
-
-    /// Sets the base delay for rebuild exponential backoff cooldown.
-    pub(crate) fn backoff_base_delay(mut self, delay: std::time::Duration) -> Self {
-        self.config.backoff_base_delay = delay;
-        self
-    }
-
-    /// Sets the maximum cap for rebuild exponential backoff cooldown.
-    pub(crate) fn backoff_max_delay(mut self, delay: std::time::Duration) -> Self {
-        self.config.backoff_max_delay = delay;
-        self
-    }
-
-    /// Sets the threshold of consecutive rapid rebuilds that trigger warning alerts.
-    pub(crate) fn backoff_alert_threshold(mut self, threshold: u32) -> Self {
-        self.config.backoff_alert_threshold = threshold;
         self
     }
 

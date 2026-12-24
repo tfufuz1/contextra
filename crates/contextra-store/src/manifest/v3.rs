@@ -24,9 +24,10 @@
 //! | 88 | 8 | Offset der bestätigten WAL-Grenze |
 //! | 96 | 16 | `checkpoint.anchor_tag` |
 //! | 112 | 8 | `epoch_kek_id`, 0 = kein Schlüsselregister |
-//! | 120 | 4 | Zahl der SSTables |
-//! | 124 | 4 | Zahl der Erweiterungen |
-//! | 128 | 48 je Datei | `sst_id u64`, `file_len u64`, BLAKE3-Digest |
+//! | 120 | 8 | `clock_hwm_unix_ms`: höchste je veröffentlichte Uhrzeit |
+//! | 128 | 4 | Zahl der SSTables |
+//! | 132 | 4 | Zahl der Erweiterungen |
+//! | 136 | 56 je Datei | `sst_id u64`, `file_len u64`, `oldest_tombstone_unix_ms u64`, BLAKE3-Digest |
 //! | … | 8 + n je Erweiterung | `tag u16`, `flags u16`, `len u32`, Wert |
 //! | Ende − 64 | 32 | MAC über alles davor, ohne Schlüssel null |
 //! | Ende − 32 | 32 | BLAKE3 über alles davor |
@@ -42,16 +43,16 @@ use contextra_types::{
     CommitSeq, ContextraError, PoisonCauseKind, ProfileId, Result, SegmentCorruptDetail,
 };
 
-use crate::io_seam::{IoWriteCategory, StoreIo, COPY_CHUNK_BYTES};
+use crate::io_seam::{IoWriteCategory, StoreIo};
 use crate::wal::mfw5::{WalCheckpoint, MFW5_HEADER_LEN};
 
 const MAGIC: [u8; 8] = *b"CMAN0003";
 const STORE_FORMAT: u32 = 8;
 const MANIFEST_VERSION: u32 = 3;
-const FILE_NAME: &str = "MANIFEST";
+pub(crate) const FILE_NAME: &str = "MANIFEST";
 
-const FIXED_LEN: usize = 128;
-const SST_ENTRY_LEN: usize = 48;
+const FIXED_LEN: usize = 136;
+const SST_ENTRY_LEN: usize = 56;
 const EXT_HEADER_LEN: usize = 8;
 const MAC_LEN: usize = 32;
 const TRAILER_LEN: usize = 64;
@@ -72,7 +73,7 @@ pub(crate) const EXT_DERIVED_FILES: u16 = 0x0001;
 /// Erweiterungen, die dieser Stand schreibt und versteht. Alle sind zwingend.
 const KNOWN_EXTENSIONS: &[u16] = &[EXT_DERIVED_FILES];
 
-fn corrupt(reason: impl Into<Box<str>>) -> ContextraError {
+pub(super) fn corrupt(reason: impl Into<Box<str>>) -> ContextraError {
     ContextraError::SegmentCorrupt(Box::new(SegmentCorruptDetail {
         file: FILE_NAME.into(),
         block: 0,
@@ -80,7 +81,7 @@ fn corrupt(reason: impl Into<Box<str>>) -> ContextraError {
     }))
 }
 
-fn unsupported(found: impl Into<Box<str>>) -> ContextraError {
+pub(super) fn unsupported(found: impl Into<Box<str>>) -> ContextraError {
     ContextraError::UnsupportedStoreVersion {
         found: found.into(),
     }
@@ -268,16 +269,6 @@ pub(crate) struct DurableFileWitness {
     digest: [u8; 32],
 }
 
-impl DurableFileWitness {
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
-
-    pub(crate) fn len(&self) -> u64 {
-        self.len
-    }
-}
-
 // ───────────────────────────── Inhalt ─────────────────────────────
 
 /// Dateiname einer SSTable.
@@ -306,18 +297,13 @@ pub(crate) fn parse_sst_file_name(name: &str) -> Option<u64> {
 pub(crate) struct SstEntry {
     sst_id: u64,
     file_len: u64,
+    /// Frühester Zeitpunkt, zu dem ein Grabstein dieser Datei entstanden sein kann; 0 ohne
+    /// Grabstein. Daraus folgt die Löschfrist (`DR1-13`).
+    oldest_tombstone_unix_ms: u64,
     digest: [u8; 32],
 }
 
 impl SstEntry {
-    pub(crate) fn sst_id(&self) -> u64 {
-        self.sst_id
-    }
-
-    pub(crate) fn file_len(&self) -> u64 {
-        self.file_len
-    }
-
     pub(crate) fn file_name(&self) -> String {
         sst_file_name(self.sst_id)
     }
@@ -358,31 +344,17 @@ pub(crate) struct ManifestV3 {
     checkpoint: WalCheckpoint,
     confirmed: WalPosition,
     epoch_kek_id: Option<NonZeroU64>,
+    /// Höchste je veröffentlichte Uhrzeit. Fristen laufen damit auch auf Geräten weiter, deren
+    /// Uhr nach dem Einschalten bei null beginnt (`INV-CLOCK-1`).
+    clock_hwm_unix_ms: u64,
     ssts: Vec<SstEntry>,
     extensions: Vec<Extension>,
 }
 
 impl ManifestV3 {
-    pub(crate) fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    pub(crate) fn store_id(&self) -> &[u8; 16] {
-        &self.store_id
-    }
-
-    pub(crate) fn profile(&self) -> ProfileId {
-        self.profile
-    }
-
     /// Ab hier spielt die Recovery das WAL ein; `retired_hwm_seq` steht vollständig in SSTables.
     pub(crate) fn checkpoint(&self) -> WalCheckpoint {
         self.checkpoint
-    }
-
-    /// Epoche des Schlüsselregisters; `None`, solange der Store keines führt (`D-215`).
-    pub(crate) fn epoch_kek_id(&self) -> Option<NonZeroU64> {
-        self.epoch_kek_id
     }
 
     /// Lebende SSTables, aufsteigend nach Kennung.
@@ -398,31 +370,30 @@ impl ManifestV3 {
             .map(|e| e.value.as_slice())
     }
 
-    /// `true`, wenn an `pos` nachweislich ein bestätigter Frame begann (`B-551`).
+    /// Bis hierhin war das WAL mit `fsync` bestätigt, als diese Generation entstand (`B-551`).
     ///
-    /// Ein defekter Frame dort ist Schaden, nie ein abgerissenes Ende. Endet das Einspielen
-    /// dort, fehlt ein Stück WAL. `false` sagt nichts: Was nach dieser Generation bestätigt
-    /// wurde, weiß nur das WAL selbst.
-    pub(crate) fn confirms_frame_at(&self, pos: WalPosition) -> bool {
-        let start = checkpoint_position(&self.checkpoint);
-        let below = if pos.seg_id == self.confirmed.seg_id {
-            // Eine Grenze am Kopfende behauptet nichts: Das Segment ist dann vielleicht noch
-            // gar nicht angelegt.
-            self.confirmed.offset > MFW5_HEADER_LEN as u64 && pos.offset < self.confirmed.offset
-        } else {
-            pos.seg_id < self.confirmed.seg_id
-        };
-        pos >= start && below
+    /// Ein defekter Frame davor ist Schaden, nie ein abgerissenes Ende; endet das WAL davor,
+    /// fehlt ein Stück. Offset 0 heißt, dass in diesem Segment noch nichts bestätigt war: Es ist
+    /// dann vielleicht noch gar nicht angelegt. Was nach dieser Generation bestätigt wurde, weiß
+    /// nur das WAL selbst.
+    pub(crate) fn confirmed_wal(&self) -> WalPosition {
+        let WalPosition { seg_id, offset } = self.confirmed;
+        let holds_frames = offset > MFW5_HEADER_LEN as u64;
+        WalPosition {
+            seg_id,
+            offset: if holds_frames { offset } else { 0 },
+        }
     }
 
-    /// Prüft Vorhandensein und Länge aller SSTables, mit `digests` auch den Inhalt.
+    /// Prüft Vorhandensein und Länge aller SSTables. Den Inhalt prüft der Leser je Block; den
+    /// Digest braucht erst die Vollprüfung (`B-504`).
     ///
     /// # Errors
     /// `SegmentCorrupt` nennt die erste Datei, die fehlt oder abweicht.
-    pub(crate) fn verify_ssts(&self, vfs: &dyn Vfs, dir: &Path, digests: bool) -> Result<()> {
+    pub(crate) fn verify_ssts(&self, vfs: &dyn Vfs, dir: &Path) -> Result<()> {
         self.ssts
             .iter()
-            .try_for_each(|entry| verify_sst(entry, vfs, dir, digests))
+            .try_for_each(|entry| verify_sst(entry, vfs, dir))
     }
 
     fn validate(&self) -> std::result::Result<(), &'static str> {
@@ -446,6 +417,14 @@ impl ManifestV3 {
                     .iter()
                     .all(|e| e.sst_id >= 1 && e.sst_id < self.next_sst_id && e.file_len > 0),
                 "SSTable mit unzulässiger Kennung oder Länge",
+            ),
+            // Bei 0 fiele ein Stempel mit „kein Grabstein“ zusammen.
+            (self.clock_hwm_unix_ms >= 1, "Uhrzeit fehlt"),
+            (
+                self.ssts
+                    .iter()
+                    .all(|e| e.oldest_tombstone_unix_ms <= self.clock_hwm_unix_ms),
+                "Grabstein aus der Zukunft",
             ),
             (self.next_sst_id >= 1, "next_sst_id ist 0"),
             (ascending(&ids), "SSTables nicht streng aufsteigend"),
@@ -511,11 +490,13 @@ impl ManifestV3 {
         out.extend_from_slice(&self.confirmed.offset.to_le_bytes());
         out.extend_from_slice(&self.checkpoint.anchor_tag);
         out.extend_from_slice(&self.epoch_kek_id.map_or(0, NonZeroU64::get).to_le_bytes());
+        out.extend_from_slice(&self.clock_hwm_unix_ms.to_le_bytes());
         out.extend_from_slice(&count(self.ssts.len())?.to_le_bytes());
         out.extend_from_slice(&count(self.extensions.len())?.to_le_bytes());
         for entry in &self.ssts {
             out.extend_from_slice(&entry.sst_id.to_le_bytes());
             out.extend_from_slice(&entry.file_len.to_le_bytes());
+            out.extend_from_slice(&entry.oldest_tombstone_unix_ms.to_le_bytes());
             out.extend_from_slice(&entry.digest);
         }
         for ext in &self.extensions {
@@ -586,6 +567,7 @@ impl ManifestV3 {
         let confirmed_offset = r.u64()?;
         let anchor_tag = r.array()?;
         let epoch_kek_id = NonZeroU64::new(r.u64()?);
+        let clock_hwm_unix_ms = r.u64()?;
         let sst_count = r.count(MAX_SST_ENTRIES)?;
         let ext_count = r.count(MAX_EXTENSIONS)?;
         let least = sst_count
@@ -621,6 +603,7 @@ impl ManifestV3 {
                 offset: confirmed_offset,
             },
             epoch_kek_id,
+            clock_hwm_unix_ms,
             ssts,
             extensions,
         };
@@ -672,7 +655,7 @@ fn check_magic(bytes: &[u8]) -> Result<()> {
     }
 }
 
-fn verify_sst(entry: &SstEntry, vfs: &dyn Vfs, dir: &Path, digest: bool) -> Result<()> {
+fn verify_sst(entry: &SstEntry, vfs: &dyn Vfs, dir: &Path) -> Result<()> {
     let name = entry.file_name();
     let fail = |reason: String| {
         ContextraError::SegmentCorrupt(Box::new(SegmentCorruptDetail {
@@ -689,31 +672,17 @@ fn verify_sst(entry: &SstEntry, vfs: &dyn Vfs, dir: &Path, digest: bool) -> Resu
     if len != entry.file_len {
         return Err(fail(format!("Länge {len}, im MANIFEST {}", entry.file_len)));
     }
-    if !digest {
-        return Ok(());
-    }
-    let file = vfs.open(&path, &VfsOpenOptions::read_only())?;
-    let mut hasher = blake3::Hasher::new();
-    let mut buf = vec![0u8; COPY_CHUNK_BYTES];
-    let mut offset = 0u64;
-    while offset < len {
-        let n = file.read_at(&mut buf, offset).map_err(ContextraError::Io)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(buf.get(..n).unwrap_or_default());
-        offset = offset.saturating_add(n as u64);
-    }
-    if hasher.finalize() != blake3::Hash::from(entry.digest) {
-        return Err(fail("Digest stimmt nicht mit dem MANIFEST überein".into()));
-    }
     Ok(())
 }
 
-struct Reader<'a>(&'a [u8]);
+pub(super) struct Reader<'a>(pub(super) &'a [u8]);
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+    pub(super) fn remaining(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(super) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let (head, tail) = self
             .0
             .split_at_checked(n)
@@ -722,7 +691,7 @@ impl<'a> Reader<'a> {
         Ok(head)
     }
 
-    fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
+    pub(super) fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
         let (head, tail) = self
             .0
             .split_first_chunk::<N>()
@@ -731,15 +700,15 @@ impl<'a> Reader<'a> {
         Ok(*head)
     }
 
-    fn u16(&mut self) -> Result<u16> {
+    pub(super) fn u16(&mut self) -> Result<u16> {
         Ok(u16::from_le_bytes(self.array()?))
     }
 
-    fn u32(&mut self) -> Result<u32> {
+    pub(super) fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.array()?))
     }
 
-    fn u64(&mut self) -> Result<u64> {
+    pub(super) fn u64(&mut self) -> Result<u64> {
         Ok(u64::from_le_bytes(self.array()?))
     }
 
@@ -747,6 +716,7 @@ impl<'a> Reader<'a> {
         Ok(SstEntry {
             sst_id: self.u64()?,
             file_len: self.u64()?,
+            oldest_tombstone_unix_ms: self.u64()?,
             digest: self.array()?,
         })
     }
@@ -767,7 +737,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn count(&mut self, max: usize) -> Result<usize> {
+    pub(super) fn count(&mut self, max: usize) -> Result<usize> {
         match usize::try_from(self.u32()?) {
             Ok(n) if n <= max => Ok(n),
             _ => Err(corrupt("Anzahl über der Obergrenze")),
@@ -780,18 +750,24 @@ impl<'a> Reader<'a> {
 /// Änderungen, die gemeinsam oder gar nicht gelten.
 #[derive(Debug, Default)]
 pub(crate) struct ManifestEdit {
-    added: Vec<DurableFileWitness>,
+    added: Vec<(DurableFileWitness, u64)>,
     removed: BTreeSet<u64>,
     checkpoint: Option<WalCheckpoint>,
     confirmed: Option<WalPosition>,
+    /// Epoche des Schlüsselregisters (`D-215`: nach `keys.hdr`, vor dem Nullen). Setzen wird sie
+    /// der Store, sobald er das Register führt (`B-300`).
     epoch_kek_id: Option<NonZeroU64>,
     extensions: Vec<(u16, Option<Vec<u8>>)>,
 }
 
 impl ManifestEdit {
-    /// Nimmt eine versiegelte SSTable auf.
-    pub(crate) fn add_sst(mut self, witness: DurableFileWitness) -> Self {
-        self.added.push(witness);
+    /// Nimmt eine versiegelte SSTable auf; `oldest_tombstone_unix_ms` ist 0 ohne Grabstein.
+    pub(crate) fn add_sst(
+        mut self,
+        witness: DurableFileWitness,
+        oldest_tombstone_unix_ms: u64,
+    ) -> Self {
+        self.added.push((witness, oldest_tombstone_unix_ms));
         self
     }
 
@@ -799,6 +775,17 @@ impl ManifestEdit {
     pub(crate) fn remove_sst(mut self, sst_id: u64) -> Self {
         self.removed.insert(sst_id);
         self
+    }
+
+    /// Wie [`Self::remove_sst`] für den Pfad einer lebenden SSTable.
+    pub(crate) fn remove_file(self, path: &Path) -> Result<Self> {
+        let name = path.file_name().and_then(|name| name.to_str());
+        match name.and_then(parse_sst_file_name) {
+            Some(sst_id) => Ok(self.remove_sst(sst_id)),
+            None => Err(ContextraError::Internal(
+                format!("MANIFEST: {} ist keine SSTable", path.display()).into(),
+            )),
+        }
     }
 
     /// Setzt den WAL-Schnitt; alles bis `retired_hwm_seq` muss in SSTables stehen.
@@ -814,14 +801,19 @@ impl ManifestEdit {
         self
     }
 
-    /// Verankert die Epoche des Schlüsselregisters (`D-215`: nach `keys.hdr`, vor dem Nullen).
-    pub(crate) fn epoch_kek_id(mut self, epoch: NonZeroU64) -> Self {
-        self.epoch_kek_id = Some(epoch);
-        self
+    /// Ersetzt die Verweise auf Segmente und HNSW-Snapshots; `seq` ist der Stand, bis zu dem
+    /// sie vollständig sind.
+    pub(crate) fn artifacts(
+        self,
+        seq: CommitSeq,
+        artifacts: &super::FusedFlushArtifacts,
+    ) -> Result<Self> {
+        let bytes = super::artifacts::encode(seq, artifacts)?;
+        Ok(self.extension(EXT_DERIVED_FILES, Some(bytes)))
     }
 
     /// Setzt eine Erweiterung aus [`KNOWN_EXTENSIONS`]; `None` entfernt sie.
-    pub(crate) fn extension(mut self, tag: u16, value: Option<Vec<u8>>) -> Self {
+    fn extension(mut self, tag: u16, value: Option<Vec<u8>>) -> Self {
         self.extensions.push((tag, value));
         self
     }
@@ -868,12 +860,10 @@ pub(crate) fn load(
     if !vfs.exists(&path)? {
         return Ok(None);
     }
+    // Kennung vor der Größe: Ein altes Manifest soll nicht als beschädigt gelten.
+    check_format(vfs, dir)?;
     let file = vfs.open(&path, &VfsOpenOptions::read_only())?;
     let len = file.len().map_err(ContextraError::Io)?;
-    // Kennung vor der Größe: Ein altes Manifest soll nicht als beschädigt gelten.
-    let mut magic = [0u8; MAGIC.len()];
-    let got = read_full(file.as_ref(), &mut magic)?;
-    check_magic(magic.get(..got).unwrap_or_default())?;
     let len = match usize::try_from(len) {
         Ok(len) if (MIN_LEN..=MAX_LEN).contains(&len) => len,
         _ => return Err(corrupt(format!("unzulässige Länge {len}"))),
@@ -883,6 +873,17 @@ pub(crate) fn load(
         return Err(corrupt("Datei kürzer als ihre gemeldete Länge"));
     }
     ManifestV3::decode(&bytes, mac_key).map(Some)
+}
+
+/// Prüft nur die Kennung des `MANIFEST` in `dir`; dafür braucht es keinen Schlüssel.
+///
+/// # Errors
+/// `UnsupportedStoreVersion` für andere Stände, `SegmentCorrupt` für fremde Inhalte.
+pub(crate) fn check_format(vfs: &dyn Vfs, dir: &Path) -> Result<()> {
+    let file = vfs.open(&dir.join(FILE_NAME), &VfsOpenOptions::read_only())?;
+    let mut magic = [0u8; MAGIC.len()];
+    let got = read_full(file.as_ref(), &mut magic)?;
+    check_magic(magic.get(..got).unwrap_or_default())
 }
 
 /// Füllt `buf` ab Offset 0 und liefert die gelesene Länge; weniger nur am Dateiende.
@@ -911,6 +912,7 @@ impl ManifestStore {
         store_id: [u8; 16],
         profile: ProfileId,
         mac_key: Option<ManifestMacKey>,
+        now_unix_ms: u64,
     ) -> Result<Self> {
         if io.vfs().exists(&dir.join(FILE_NAME))? {
             return Err(ContextraError::invalid_input("MANIFEST existiert bereits"));
@@ -933,6 +935,7 @@ impl ManifestStore {
             },
             confirmed: start,
             epoch_kek_id: None,
+            clock_hwm_unix_ms: now_unix_ms.max(1),
             ssts: Vec::new(),
             extensions: Vec::new(),
         };
@@ -963,6 +966,7 @@ impl ManifestStore {
         loaded: ManifestV3,
         mac_key: Option<ManifestMacKey>,
         highest_sst_on_disk: Option<u64>,
+        now_unix_ms: u64,
     ) -> Result<Self> {
         let after_disk = match highest_sst_on_disk {
             Some(id) => next_id(id)?,
@@ -977,7 +981,7 @@ impl ManifestStore {
             current: loaded,
             poison: None,
         };
-        match store.publish(ManifestEdit::default()) {
+        match store.publish(ManifestEdit::default(), now_unix_ms) {
             // Eine volle Platte darf das Öffnen und damit das Löschen nicht verhindern. Der
             // Inhalt war vor dem `rename` dauerhaft, offen ist höchstens der Name.
             Err(error) if store.poison.is_none() && is_no_space(&error) => {
@@ -1006,20 +1010,21 @@ impl ManifestStore {
         Ok(id)
     }
 
-    /// Veröffentlicht `edit` als neue Generation. `Ok` heißt dauerhaft.
+    /// Veröffentlicht `edit` als neue Generation. `Ok` heißt dauerhaft. Läuft die Uhr hinter
+    /// der zuletzt veröffentlichten Zeit, gilt diese weiter.
     ///
     /// # Errors
     /// Bei unzulässiger Änderung oder voller Platte bleibt der bisherige Stand gültig. Jeder
     /// andere Fehler vergiftet; `is_replaced_sync_open` erkennt den mehrdeutigen Ausgang.
-    pub(crate) fn publish(&mut self, edit: ManifestEdit) -> Result<()> {
+    pub(crate) fn publish(&mut self, edit: ManifestEdit, now_unix_ms: u64) -> Result<()> {
         if let Some(cause) = self.poison {
             return Err(ContextraError::Poisoned { cause });
         }
-        let next = self.apply(edit)?;
+        let next = self.apply(edit, now_unix_ms)?;
         self.replace(next)
     }
 
-    fn apply(&self, edit: ManifestEdit) -> Result<ManifestV3> {
+    fn apply(&self, edit: ManifestEdit, now_unix_ms: u64) -> Result<ManifestV3> {
         let refuse = |reason: String| Err(ContextraError::Internal(reason.into()));
         let mut next = self.current.clone();
         next.generation = next
@@ -1027,13 +1032,14 @@ impl ManifestStore {
             .checked_add(1)
             .ok_or_else(|| ContextraError::Internal("MANIFEST: Generation erschöpft".into()))?;
         next.next_sst_id = self.next_sst_id;
+        next.clock_hwm_unix_ms = next.clock_hwm_unix_ms.max(now_unix_ms);
 
         let before = next.ssts.len();
         next.ssts.retain(|e| !edit.removed.contains(&e.sst_id));
         if before.saturating_sub(next.ssts.len()) != edit.removed.len() {
             return refuse("MANIFEST: zu entfernende SSTable ist nicht bekannt".into());
         }
-        for witness in edit.added {
+        for (witness, oldest_tombstone_unix_ms) in edit.added {
             let id = witness
                 .path
                 .file_name()
@@ -1044,6 +1050,8 @@ impl ManifestStore {
                 Some(sst_id) => next.ssts.push(SstEntry {
                     sst_id,
                     file_len: witness.len,
+                    // Ein Stempel aus der Zukunft verlängerte die Löschfrist.
+                    oldest_tombstone_unix_ms: oldest_tombstone_unix_ms.min(next.clock_hwm_unix_ms),
                     digest: witness.digest,
                 }),
                 None => {

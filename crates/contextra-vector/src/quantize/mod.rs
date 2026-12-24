@@ -288,18 +288,6 @@ impl ScalarQuantizer {
         out as f32 / total as f32
     }
 
-    /// Checks if recalibration / index rebuild is required based on cumulative quantization drift ratio.
-    ///
-    /// Requires at least 20 queries to avoid false positives on small initial samples.
-    #[cfg(test)]
-    pub(crate) fn is_rebuild_required(&self, threshold: f32) -> bool {
-        let total = self.total_queries.load(Ordering::Relaxed);
-        if total < 20 {
-            return false;
-        }
-        self.drift_ratio() >= threshold
-    }
-
     /// Quantizes an `f32` vector to `u8`.
     pub fn quantize(&self, vector: &[f32]) -> crate::error::Result<Vec<u8>> {
         let mut quantized = Vec::with_capacity(self.dimension);

@@ -205,13 +205,11 @@ async fn s07_deterministic_sim_positive_control_catches_injected_bug() {
     assert!(matches!(out, CommitOutcome::Committed(_)));
     store.force_flush().await.unwrap();
 
-    let snap = store.flush_ctx.deps.manifest.state_snapshot().await;
+    let snap = store.flush_ctx.deps.manifest.state();
     let live_sst = snap
-        .live()
-        .keys()
-        .next()
-        .expect("mindestens eine live SSTable")
-        .to_path_buf();
+        .sst_names()
+        .pop_first()
+        .expect("mindestens eine live SSTable");
     // Absichtlicher Fehler: Unlink einer live SSTable vor Manifest-Update.
     let _ = store
         .flush_ctx

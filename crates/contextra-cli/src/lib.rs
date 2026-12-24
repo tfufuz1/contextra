@@ -26,6 +26,7 @@ Nutzung:
   contextra erase <QUELLE>... [--stage purged|retired] [--reason <GRUND>] [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra erase <QUELLE>... --dry-run [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--json]
   contextra erase --resume [--data-dir <PFAD>] [--json]
+  contextra purge [--data-dir <PFAD>] [--json]
   contextra delete <QUELLE> [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra verify-erased <QUELLE> [--collection <NAME>] [--data-dir <PFAD>] [--json]
   contextra verify-erased --bytes <BYTEFOLGE> [--data-dir <PFAD>] [--json]
@@ -34,6 +35,11 @@ Nutzung:
   contextra wal repair [--data-dir <PFAD>] [--confirm]
   contextra reembed [--data-dir <PFAD>] [--collection <NAME>] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra mcp [--data-dir <PFAD>] [--allow-write] [--allow-erase] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
+
+Verschlüsselung: Alle Befehle, die den Store öffnen, nehmen --key-file <PFAD> (Datei nur für
+den Eigentümer lesbar, außerhalb des Datenverzeichnisses, mindestens 32 Bytes) oder die
+Umgebungsvariable CONTEXTRA_KEY_FILE bzw. CONTEXTRA_PASSPHRASE. Ein Store bleibt, wie er
+angelegt wurde: verschlüsselt ohne Schlüssel und unverschlüsselt mit Schlüssel werden abgewiesen.
 
 Exit-Codes von doctor und wal inspect: 0 gesund, 6 Embedder nicht erreichbar (degradiert),
 7 WAL-Befund (Fehler oder auffälliger Tail). wal repair und reembed sind noch nicht
@@ -47,6 +53,10 @@ Hinweis zum Löschen:
   mitlöscht oder --keep-derived sie ausdrücklich behält. GRUND: user_request (Standard),
   legal_request, retention_expiry, operator_action, tenant_offboarding.
   erase --resume setzt angenommene, noch offene Löschungen fort.
+  purge entfernt alle mit --stage retired ausgeblendeten Quellen und überschriebenen
+  Fassungen aller Collections physisch. Ein laufender mcp-Server tut das von selbst im Abstand
+  der halben Löschfrist (7 Tage).
+  disk_check=sample_clean heißt: Der Plattenscan fand keine Stichprobe der gelöschten Texte.
   verify-erased belegt die Löschung einer Quelle aus Löschjournal und Bestand: 0 belegt
   gelöscht, 3 unbekannt, 7 nicht (vollständig) gelöscht. --bytes sucht nur eine Bytefolge und
   belegt keine Löschung: 0 kein Treffer, 7 Treffer oder nicht prüfbar (verschlüsselt).
@@ -183,6 +193,15 @@ pub struct VerifyErasedArgs {
     pub json: bool,
 }
 
+/// Argumente von `contextra purge`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PurgeArgs {
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+}
+
 /// Argumente von `contextra doctor`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DoctorArgs {
@@ -236,6 +255,8 @@ pub enum Command {
     Delete(DeleteArgs),
     /// `contextra erase`.
     Erase(EraseArgs),
+    /// `contextra purge`.
+    Purge(PurgeArgs),
     /// `contextra verify-erased`.
     VerifyErased(VerifyErasedArgs),
     /// `contextra doctor`.
@@ -252,6 +273,34 @@ pub enum Command {
     Version,
 }
 
+/// Trennt das globale `--key-file <PFAD>` von den übrigen Argumenten. Der Wert hinter
+/// `--bytes` bleibt unangetastet.
+///
+/// # Errors
+/// [`USAGE`], wenn der Pfad fehlt oder das Argument doppelt steht.
+pub fn take_key_file(
+    args: impl Iterator<Item = OsString>,
+) -> Result<(Vec<OsString>, Option<OsString>), &'static str> {
+    let mut args = args;
+    let mut rest = Vec::new();
+    let mut key_file = None;
+    while let Some(arg) = args.next() {
+        if arg.as_os_str() == "--key-file" {
+            let path = args.next().ok_or(USAGE)?;
+            if key_file.replace(path).is_some() {
+                return Err(USAGE);
+            }
+            continue;
+        }
+        let takes_raw_value = arg.as_os_str() == "--bytes";
+        rest.push(arg);
+        if takes_raw_value {
+            rest.extend(args.next());
+        }
+    }
+    Ok((rest, key_file))
+}
+
 /// Liest die Argumente ohne Programmnamen.
 ///
 /// # Errors
@@ -265,12 +314,28 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'stat
         Some("search") => parse_search(args).map(Command::Search),
         Some("delete") => parse_delete(args).map(Command::Delete),
         Some("erase") => parse_erase(args).map(Command::Erase),
+        Some("purge") => parse_purge(args).map(Command::Purge),
         Some("verify-erased") => parse_verify_erased(args).map(Command::VerifyErased),
         Some("doctor") => parse_doctor(args).map(Command::Doctor),
         Some("wal") => parse_wal(args),
         Some("reembed") => parse_reembed(args).map(Command::Reembed),
         _ => Err(USAGE),
     }
+}
+
+fn parse_purge(mut args: impl Iterator<Item = OsString>) -> Result<PurgeArgs, &'static str> {
+    let mut parsed = PurgeArgs {
+        data_dir: None,
+        json: false,
+    };
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--data-dir") => parsed.data_dir = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--json") => parsed.json = true,
+            _ => return Err(USAGE),
+        }
+    }
+    Ok(parsed)
 }
 
 fn parse_doctor(mut args: impl Iterator<Item = OsString>) -> Result<DoctorArgs, &'static str> {
@@ -875,6 +940,43 @@ mod tests {
         assert_eq!(run(&["verify-erased", "a", "--bytes", "x"]), Err(USAGE));
         assert_eq!(
             run(&["verify-erased", "--bytes", "x", "--collection", "c"]),
+            Err(USAGE)
+        );
+    }
+
+    #[test]
+    fn parses_purge_and_key_file() {
+        assert_eq!(
+            run(&["purge", "--data-dir", "/d", "--json"]),
+            Ok(Command::Purge(PurgeArgs {
+                data_dir: Some(PathBuf::from("/d")),
+                json: true,
+            }))
+        );
+        assert_eq!(run(&["purge", "quelle"]), Err(USAGE));
+
+        let take = |args: &[&str]| take_key_file(args.iter().map(OsString::from));
+        assert_eq!(
+            take(&["search", "--key-file", "/k", "frage"]),
+            Ok((
+                vec!["search".into(), "frage".into()],
+                Some(OsString::from("/k"))
+            ))
+        );
+        assert_eq!(
+            take(&["verify-erased", "--bytes", "--key-file"]),
+            Ok((
+                vec![
+                    "verify-erased".into(),
+                    "--bytes".into(),
+                    "--key-file".into()
+                ],
+                None
+            ))
+        );
+        assert_eq!(take(&["purge", "--key-file"]), Err(USAGE));
+        assert_eq!(
+            take(&["purge", "--key-file", "a", "--key-file", "b"]),
             Err(USAGE)
         );
     }

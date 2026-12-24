@@ -17,13 +17,6 @@ use crate::types::ChunkSlot;
 #[cfg(any(test, feature = "adaptive-ef"))]
 use crate::types::SlotHit;
 
-/// Anfragevektor für [`HnswIndexCore::traverse`]: Rohwerte und optional die SQ8-Codes derselben Anfrage.
-#[derive(Clone, Copy)]
-pub(super) struct SearchQuery<'a> {
-    pub(super) f32: &'a [f32],
-    pub(super) sq8: Option<&'a [u8]>,
-}
-
 #[derive(Clone, Copy, Default)]
 pub(super) struct LayerSearchBatch<'a> {
     pub(super) prior_prepared: &'a [PreparedInsert],
@@ -47,7 +40,6 @@ impl HnswIndexCore {
     pub(super) fn search_layer_with_scratch(
         &self,
         query: &[f32],
-        query_quantized: Option<&[u8]>,
         entry_points: &[usize],
         (ef, layer): (usize, usize),
         batch: LayerSearchBatch<'_>,
@@ -60,10 +52,7 @@ impl HnswIndexCore {
         self.traverse_with_scratch(
             &ctx,
             view.deleted(),
-            SearchQuery {
-                f32: query,
-                sq8: query_quantized,
-            },
+            query,
             entry_points,
             (ef, layer),
             scratch,
@@ -76,7 +65,7 @@ impl HnswIndexCore {
         &self,
         ctx: &SearchContext<'_>,
         deleted: &RoaringTreemap,
-        query: SearchQuery<'_>,
+        query: &[f32],
         entry_points: &[usize],
         ef: usize,
         layer: usize,
@@ -90,15 +79,11 @@ impl HnswIndexCore {
         &self,
         ctx: &SearchContext<'_>,
         deleted: &RoaringTreemap,
-        query: SearchQuery<'_>,
+        query: &[f32],
         entry_points: &[usize],
         (ef, layer): (usize, usize),
         scratch: &mut TraverseScratch,
     ) -> Result<Vec<Candidate>> {
-        let SearchQuery {
-            f32: query,
-            sq8: query_quantized,
-        } = query;
         let node_cap = ctx.nodes.len().saturating_add(ctx.prior_prepared.len());
         scratch.visited.reset(node_cap);
         scratch.candidates.clear();
@@ -111,7 +96,7 @@ impl HnswIndexCore {
 
         for &ep in entry_points {
             if visited.insert(ep) {
-                let dist = self.resolve_dist(ep, query, query_quantized, ctx)?;
+                let dist = self.resolve_dist(ep, query, ctx)?;
                 let cand = Candidate {
                     index: ep,
                     distance: dist,
@@ -136,7 +121,7 @@ impl HnswIndexCore {
                     self.cold.visited_dead_nodes.fetch_add(1, Ordering::Relaxed);
                 }
                 if visited.insert(neighbor) {
-                    let dist = self.resolve_dist(neighbor, query, query_quantized, ctx)?;
+                    let dist = self.resolve_dist(neighbor, query, ctx)?;
                     let is_better = match results.peek() {
                         Some(worst) => dist < worst.distance,
                         None => true,
@@ -235,19 +220,13 @@ impl HnswIndex {
         let score = self.inner.connectivity_score();
         let view = self.inner.read_view();
         let ctx = view.ctx();
-        let query_quantized = view.quantizer().map(|q| q.quantize(query)).transpose()?;
         let mut ep = view.entry_points();
         let nodes = view.nodes();
         let deleted = view.deleted();
 
         let mut filter_eps = Vec::new();
         if let Some(f) = filter {
-            let factor = if self.inner.cold.config.quantize {
-                4
-            } else {
-                2
-            };
-            let max_filter_eps = policy.max_ef.max(k) * factor;
+            let max_filter_eps = policy.max_ef.max(k) * 2;
 
             for i in (0..view.total_nodes()).rev() {
                 if !ep.contains(&(i as _)) {
@@ -282,17 +261,7 @@ impl HnswIndex {
             crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
 
         for layer in (1..=max_layer).rev() {
-            let best = self.inner.traverse(
-                &ctx,
-                deleted,
-                SearchQuery {
-                    f32: query,
-                    sq8: query_quantized.as_deref(),
-                },
-                &ep,
-                1,
-                layer,
-            )?;
+            let best = self.inner.traverse(&ctx, deleted, query, &ep, 1, layer)?;
             if let Some(closest) = best.first() {
                 ep = vec![closest.index];
             }
@@ -313,24 +282,9 @@ impl HnswIndex {
         let mut state_machine = AdaptiveEfStateMachine::new(policy.clone(), k);
 
         let final_results = loop {
-            let current_ef = state_machine.current_ef();
-            let ef = if self.inner.cold.config.quantize {
-                current_ef.max(k) * 4
-            } else {
-                current_ef.max(k)
-            };
+            let ef = state_machine.current_ef().max(k);
 
-            let candidates = self.inner.traverse(
-                &ctx,
-                deleted,
-                SearchQuery {
-                    f32: query,
-                    sq8: query_quantized.as_deref(),
-                },
-                &ep,
-                ef,
-                0,
-            )?;
+            let candidates = self.inner.traverse(&ctx, deleted, query, &ep, ef, 0)?;
 
             let mut results = Vec::with_capacity(k);
 
@@ -352,12 +306,7 @@ impl HnswIndex {
                     }
                 }
 
-                let final_dist = if self.inner.cold.config.quantize {
-                    self.inner.resolve_dist(c.index, query, None, &ctx)?
-                } else {
-                    c.distance
-                };
-
+                let final_dist = c.distance;
                 let score =
                     match crate::distance::kernel_metric(self.inner.cold.config.distance_metric)? {
                         contextra_simd::KernelMetric::Cosine => 1.0 - final_dist,
@@ -395,7 +344,7 @@ impl HnswIndex {
                 error = %err,
                 connectivity_score = score,
                 rebuild_threshold = self.inner.cold.config.rebuild_threshold,
-                "HNSW index degraded — consider calling rebuild()"
+                "HNSW index degraded — Graph neu aufbauen"
             );
         }
 
@@ -581,7 +530,6 @@ impl HnswIndex {
             if mapped == u32::MAX {
                 match &mut node.vector {
                     super::types::VectorData::F32(v) => v.zeroize(),
-                    super::types::VectorData::U8(v) => v.zeroize(),
                     super::types::VectorData::Shared(slot) => *slot = ChunkSlot(u32::MAX),
                 }
                 node.doc_id = ChunkSlot(u32::MAX);
@@ -709,224 +657,5 @@ impl HnswIndex {
             req.should_stop,
             (scratch, out),
         )
-    }
-}
-
-// Nur noch von `tests.rs` genutzt; Entfernen mit dem Altpfad in VEC-WP-11.
-#[cfg(test)]
-impl HnswIndex {
-    pub(super) fn search_filtered_internal(
-        &self,
-        query: &[f32],
-        k: usize,
-        filter: Option<&(dyn Fn(ChunkSlot) -> bool + Send + Sync)>,
-        _snapshot_seq: Option<u64>,
-    ) -> Result<Vec<SlotHit>> {
-        if let Some(ref err) = self.inner.cold.validation_error {
-            return Err(VectorError::InvalidInput(format!(
-                "Invalid index configuration: {}",
-                err
-            )));
-        }
-        if query.len() != self.inner.cold.config.dimension {
-            return Err(VectorError::InvalidInput(format!(
-                "Expected dimension {}, got {}",
-                self.inner.cold.config.dimension,
-                query.len()
-            )));
-        }
-
-        if k == 0 {
-            return Ok(Vec::new());
-        }
-        if k > crate::types::LOCAL_MAX_SEARCH_K {
-            return Err(VectorError::InvalidInput(format!(
-                "Requested k ({k}) exceeds maximum allowed search limit ({}). \
-                 Use Collection::query() with appropriate k bounds.",
-                crate::types::LOCAL_MAX_SEARCH_K
-            )));
-        }
-        for (i, &val) in query.iter().enumerate() {
-            if !val.is_finite() {
-                return Err(VectorError::InvalidInput(format!(
-                    "Query vector element at index {i} is not finite (value: {val}). \
-                     NaN/Inf values corrupt HNSW distance computation and heap ordering. \
-                     Validate embedding outputs before search."
-                )));
-            }
-        }
-
-        let _layout = self.inner.hot.layout_lock.read();
-        // Locks `nodes` and `deleted_nodes` itself, so it runs before the view.
-        let score = self.inner.connectivity_score();
-        let view = self.inner.read_view();
-        let ctx = view.ctx();
-        let query_quantized = view.quantizer().map(|q| q.quantize(query)).transpose()?;
-        let mut ep = view.entry_points();
-
-        let mut filter_eps = Vec::new();
-        if let Some(f) = filter {
-            let factor = if self.inner.cold.config.quantize {
-                4
-            } else {
-                2
-            };
-            let max_filter_eps = self.inner.cold.config.ef_search.max(k) * factor;
-
-            for i in (0..view.total_nodes()).rev() {
-                if !ep.contains(&(i as _)) {
-                    if view.deleted().contains(i as u64) {
-                        continue;
-                    }
-                    if let Ok(doc_id) = self.inner.resolve_doc_id(i, &ctx) {
-                        if f(doc_id) {
-                            ep.push(i);
-                            filter_eps.push(i);
-                            if filter_eps.len() >= max_filter_eps {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if ep.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let max_layer =
-            crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
-
-        for layer in (1..=max_layer).rev() {
-            let best = self.inner.traverse(
-                &ctx,
-                view.deleted(),
-                SearchQuery {
-                    f32: query,
-                    sq8: query_quantized.as_deref(),
-                },
-                &ep,
-                1,
-                layer,
-            )?;
-            if let Some(closest) = best.first() {
-                ep = vec![closest.index];
-            }
-        }
-
-        if let Some(ram_ep) = self.inner.hot.get_ram_entry_point() {
-            if !ep.contains(&ram_ep) {
-                ep.push(ram_ep);
-            }
-        }
-
-        for f_ep in filter_eps {
-            if !ep.contains(&f_ep) {
-                ep.push(f_ep);
-            }
-        }
-
-        let factor = if self.inner.cold.config.quantize {
-            4
-        } else {
-            2
-        };
-        let ef = self.inner.cold.config.ef_search.max(k) * factor;
-        let candidates = self.inner.traverse(
-            &ctx,
-            view.deleted(),
-            SearchQuery {
-                f32: query,
-                sq8: query_quantized.as_deref(),
-            },
-            &ep,
-            ef,
-            0,
-        )?;
-
-        #[cfg(test)]
-        {
-            let hook = self.inner.hot.after_traversal_hook.lock().take();
-            if let Some(hook) = hook {
-                hook();
-            }
-        }
-
-        if score < self.inner.cold.config.rebuild_threshold {
-            let deleted_ratio = (1.0 - score) * 100.0;
-            let err = crate::error::VectorError::ConnectivityDegraded { deleted_ratio };
-            tracing::warn!(
-                error = %err,
-                connectivity_score = score,
-                rebuild_threshold = self.inner.cold.config.rebuild_threshold,
-                "HNSW index degraded — consider calling rebuild()"
-            );
-        }
-
-        let mut results = Vec::with_capacity(k);
-
-        let nodes = view.nodes();
-        let deleted = view.deleted();
-
-        for c in candidates.iter() {
-            let node = nodes.get(c.index).ok_or_else(|| {
-                VectorError::Index(format!("HNSW candidate node missing at index {}", c.index))
-            })?;
-            if node.committed_tx == 0 {
-                continue;
-            }
-            let doc_id = node.doc_id;
-
-            if deleted.contains(c.index as u64) {
-                continue;
-            }
-
-            if let Some(f) = filter {
-                if !f(doc_id) {
-                    continue;
-                }
-            }
-
-            let final_dist = if self.inner.cold.config.quantize {
-                match &node.vector {
-                    super::types::VectorData::U8(v) => {
-                        let q = ctx.quantizer.as_deref().ok_or_else(|| {
-                            crate::error::VectorError::Index("Quantizer not trained".into())
-                        })?;
-                        q.asymmetric_dist(query, v, self.inner.cold.config.distance_metric)?
-                    }
-                    super::types::VectorData::F32(_) | super::types::VectorData::Shared(_) => {
-                        c.distance
-                    }
-                }
-            } else {
-                c.distance
-            };
-
-            let score =
-                match crate::distance::kernel_metric(self.inner.cold.config.distance_metric)? {
-                    contextra_simd::KernelMetric::Cosine => 1.0 - final_dist,
-                    contextra_simd::KernelMetric::Euclidean => 1.0 / (1.0 + final_dist),
-                    contextra_simd::KernelMetric::DotProduct => -final_dist,
-                };
-            results.push(SlotHit::new(doc_id, score, final_dist));
-        }
-
-        if results.len() > k {
-            results.select_nth_unstable_by(k - 1, |a, b| {
-                b.score
-                    .total_cmp(&a.score)
-                    .then_with(|| a.doc_id.cmp(&b.doc_id))
-            });
-            results.truncate(k);
-        }
-        results.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.doc_id.cmp(&b.doc_id))
-        });
-
-        Ok(results)
     }
 }

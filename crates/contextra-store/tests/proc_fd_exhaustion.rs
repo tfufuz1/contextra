@@ -10,13 +10,17 @@
     clippy::cast_sign_loss
 )]
 
+#[path = "support/manifest_v3.rs"]
+#[allow(dead_code)] // Gemeinsame Hilfe, hier nur zum Teil gebraucht.
+mod manifest_v3;
+
 use bytes::Bytes;
 use contextra_ports::{DurableBatch, StorageEngine, WalOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
-use contextra_store::manifest::{Manifest, ManifestEntry};
 use contextra_store::sstable::SstableBuilder;
 use contextra_store::wal::mfw5::{encode_frame, FrameSite, Mfw5Header, MFW5_FORMAT_VERSION};
 use contextra_types::CommitSeq;
+use manifest_v3::ManifestFile;
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -28,33 +32,30 @@ async fn test_recovery_fd_exhaustion_regression() {
         .await
         .unwrap();
 
-    let manifest = Manifest::open(&db_path.join("MANIFEST")).await.unwrap();
-    manifest
-        .append(&ManifestEntry::StoreFormat { version: 8 })
-        .await
-        .unwrap();
-
     // 30 SSTables mit kleineren Sequenzen (`1..=30`) vor den aktiven WAL-Segmenten anlegen.
     let sst_count = 30u64;
+    LsmStorage::open(LsmConfig {
+        path: db_path.clone(),
+        ..Default::default()
+    })
+    .await
+    .unwrap()
+    .close()
+    .await
+    .unwrap();
+    let mut manifest = ManifestFile::read(&db_path);
     for i in 1..=sst_count {
-        let sst_name = format!("sst-{:020}-{:06}.sst", i, 0);
-        let sst_path = db_path.join(&sst_name);
-        let mut builder = SstableBuilder::create_with_key_manager(&sst_path, None)
+        let path = db_path.join(manifest_v3::sst_name(manifest.next_sst_id()));
+        let mut builder = SstableBuilder::create(&path).await.unwrap();
+        let (key, value) = (format!("sst_key{i:05}"), format!("sst_value{i:05}"));
+        builder
+            .add(key.as_bytes(), value.as_bytes(), i, i)
             .await
             .unwrap();
-        let key = format!("sst_key{:05}", i).into_bytes();
-        let val = format!("sst_value{:05}", i).into_bytes();
-        builder.add(&key, &val, i, i).await.unwrap();
         builder.finish().await.unwrap();
-        manifest
-            .append(&ManifestEntry::Add {
-                path: sst_name.into(),
-                max_tx: i,
-            })
-            .await
-            .unwrap();
+        manifest.add_sst(&std::fs::read(&path).unwrap());
     }
-    drop(manifest);
+    manifest.write(&db_path);
 
     // Erzeuge 100 kleine MFW5-WAL-Segmente mit strikt monotonen CommitSeqs oberhalb der SSTables (`I-WAL-1`).
     let wal_count = 100u64;

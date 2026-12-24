@@ -3,12 +3,14 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use contextra_cli::error::CliError;
-use contextra_cli::{commands, config, mcp, parse, Command, USAGE};
+use contextra_cli::{commands, config, mcp, parse, take_key_file, Command, USAGE};
+use contextra_mcp::key_source;
 use tracing_subscriber::EnvFilter;
 
 /// Umgebung ohne Nicht-UTF-8-Einträge. `std::env::vars()` würde dort paniken (CL-4).
@@ -124,6 +126,12 @@ fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliEr
             println!("{out}");
             finding_exit(code, "erase nicht vollständig (siehe Ausgabe)")
         }
+        Command::Purge(args) => {
+            let dir = resolve_existing_data_dir(args.data_dir.clone(), env)?;
+            let (out, code) = build_runtime()?.block_on(commands::purge(&dir, args, env))?;
+            println!("{out}");
+            finding_exit(code, "purge nicht vollständig (siehe Ausgabe)")
+        }
         Command::VerifyErased(args) => {
             let dir = resolve_existing_data_dir(args.data_dir.clone(), env)?;
             let (out, code) =
@@ -171,22 +179,40 @@ fn report(e: &CliError) -> ExitCode {
     ExitCode::from(e.exit_code())
 }
 
+/// Ergänzt die Schlüsselquellen; ein nicht lesbarer Wert bricht ab, statt still
+/// unverschlüsselt zu arbeiten.
+fn add_key_sources(
+    env: &mut BTreeMap<String, String>,
+    key_file: Option<OsString>,
+) -> Result<(), CliError> {
+    let keys = key_source::process_key_env().map_err(|e| CliError::from_contextra(&e))?;
+    env.extend(keys);
+    if let Some(path) = key_file {
+        key_source::apply_key_file_arg(env, path).map_err(|e| CliError::from_contextra(&e))?;
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
-    let env = environment();
+    let mut env = environment();
     init_logging(&env);
-    match parse(std::env::args_os().skip(1)) {
-        Ok(Command::Help) => {
+    let parsed = take_key_file(std::env::args_os().skip(1))
+        .and_then(|(args, key_file)| Ok((parse(args.into_iter())?, key_file)));
+    match parsed {
+        Ok((Command::Help, _)) => {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
-        Ok(Command::Version) => {
+        Ok((Command::Version, _)) => {
             println!("contextra {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Ok(cmd) => match run_command(cmd, &env) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => report(&e),
-        },
+        Ok((cmd, key_file)) => {
+            match add_key_sources(&mut env, key_file).and_then(|()| run_command(cmd, &env)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => report(&e),
+            }
+        }
         Err(usage) => {
             eprintln!("{usage}");
             ExitCode::from(2)

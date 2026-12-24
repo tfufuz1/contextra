@@ -34,7 +34,7 @@ pub(crate) struct PendingDelete {
     /// Sicherungs-Leases (`W-90`): geleaste Pfade bleiben ausstehend.
     leases: Arc<FileLeaseRegistry>,
     /// P1 Stufe 2: Manifest-Referenz, um noch referenzierte Dateien vor `remove_file` zu schützen.
-    manifest: Arc<OnceLock<Arc<crate::manifest::Manifest>>>,
+    manifest: Arc<OnceLock<crate::manifest::Manifest>>,
     /// Seit dem Öffnen entfernte Dateien, die weitere Namen (Hardlinks) hatten. Nur im
     /// Speicher: Nach einem Absturz ist die Zahl nicht mehr feststellbar.
     hardlinked: Arc<AtomicU32>,
@@ -52,17 +52,6 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| ErasureError::Io(format!("pending-delete task: {e}")))?
-}
-
-fn referenced_names(state: &crate::manifest::ManifestState) -> BTreeSet<String> {
-    let mut refs = crate::lsm::ops::compaction::derived_artifact_names(state.latest_artifacts());
-    for name in state.live().keys() {
-        let path = name.to_path_buf();
-        if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-            refs.insert(file_name.to_owned());
-        }
-    }
-    refs
 }
 
 struct PendingState {
@@ -146,7 +135,7 @@ impl PendingDelete {
     /// Ein zweites Manifest wird abgewiesen: Sonst prüfte der Abbau weiter gegen das erste.
     pub(crate) fn attach_manifest(
         &self,
-        manifest: Arc<crate::manifest::Manifest>,
+        manifest: crate::manifest::Manifest,
     ) -> contextra_types::Result<()> {
         self.manifest.set(manifest).map_err(|_| {
             ContextraError::Internal("pending-delete: Manifest bereits gesetzt".into())
@@ -399,10 +388,7 @@ impl PendingDelete {
         if candidates.is_empty() {
             return Ok(0);
         }
-        let referenced = match self.manifest.get() {
-            Some(manifest) => Some(referenced_names(&manifest.state_snapshot().await)),
-            None => None,
-        };
+        let referenced = self.manifest.get().map(|m| m.state().file_names());
         let this = self.clone();
         blocking(move || this.drain_candidates(&candidates, referenced.as_ref())).await
     }
@@ -412,10 +398,7 @@ impl PendingDelete {
         if candidates.is_empty() {
             return Ok(0);
         }
-        let referenced = self
-            .manifest
-            .get()
-            .map(|manifest| referenced_names(&manifest.state_snapshot_blocking()));
+        let referenced = self.manifest.get().map(|m| m.state().file_names());
         self.drain_candidates(&candidates, referenced.as_ref())
     }
 

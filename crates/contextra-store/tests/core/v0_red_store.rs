@@ -173,16 +173,8 @@ async fn restart_without_rebuild() {
     let reopened = LsmStorage::open_with_applier(config, Arc::new(NoopCommitApplier))
         .await
         .expect("reopen");
-    let artifacts = reopened.latest_fused_artifacts().await;
-    assert!(
-        artifacts.actor_state_file.is_some(),
-        "V4: actor_state_file muss für O(1)-Kaltstart im Manifest stehen"
-    );
-    assert!(
-        artifacts.time_index_file.is_some(),
-        "V4: time_index_file muss für O(1)-Kaltstart im Manifest stehen"
-    );
-    // Folge-Commit muss direkt bei ChunkSlot(2) fortsetzen (Katalog ohne SST-Scan geladen):
+    assert_eq!(reopened.open_report().frames_replayed, 0);
+    // Folge-Commit muss direkt bei ChunkSlot(2) fortsetzen (Katalog aus den Zeilen der SSTables):
     let next = reopened
         .submit_commit(CommitRequest::SubmitBatch {
             ops: vec![StagedOp::PutChunk {

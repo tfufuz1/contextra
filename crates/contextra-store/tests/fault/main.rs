@@ -12,6 +12,9 @@
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
+#[path = "../support/manifest_v3.rs"]
+mod manifest_v3;
+
 mod b514_manifest_poison;
 mod b528_absturzzyklen;
 mod b55c_hardening;
@@ -28,5 +31,6 @@ mod st_befunde_fault;
 mod t_apply_1_replay_over_budget;
 mod t_out_1_flusher_drop;
 mod v3_actor_faults;
+mod wal_boundary;
 mod wal_groups;
 mod wal_write_failure_recovery;

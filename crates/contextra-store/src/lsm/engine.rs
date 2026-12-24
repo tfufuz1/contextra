@@ -57,7 +57,7 @@ pub struct LsmStorage {
     pub(super) pins: Arc<super::pins::DurablePins>,
     /// Persistent CompactionEngine instance.
     pub(super) compaction_engine: Arc<CompactionEngine>,
-    pub(super) manifest: Arc<crate::manifest::Manifest>,
+    pub(super) manifest: crate::manifest::Manifest,
     pub(super) flush_notify: Arc<tokio::sync::Notify>,
     pub(super) health: Arc<super::health::HealthState>,
     /// Verzeichnissperre, Task-Tracker und Abbruch-Token.
@@ -132,11 +132,7 @@ impl LsmStorage {
 
     /// Liefert die zuletzt im Manifest festgeschriebenen V4-Flush-Artefakte (`D-69`).
     pub async fn latest_fused_artifacts(&self) -> crate::manifest::FusedFlushArtifacts {
-        self.manifest
-            .state_snapshot()
-            .await
-            .latest_artifacts()
-            .clone()
+        self.manifest.state().latest_artifacts().clone()
     }
 
     /// Übergibt einen slot-losen [`CommitRequest`] direkt an den WAL-Writer-Aktor (`SPEC §6.9`, `D-89`).
@@ -313,10 +309,8 @@ impl LsmStorage {
         if let Some(cause) = self.pipeline.poison_cause() {
             return Err(ContextraError::Poisoned { cause });
         }
-        if self.manifest.is_poisoned() {
-            return Err(ContextraError::Poisoned {
-                cause: contextra_types::PoisonCauseKind::WriteFailed,
-            });
+        if let Some(cause) = self.manifest.poison_cause() {
+            return Err(ContextraError::Poisoned { cause });
         }
         Ok(())
     }
@@ -368,14 +362,12 @@ impl LsmStorage {
                 self.lifetime.release_lock();
                 return Err(ContextraError::Poisoned { cause });
             }
-            if self.manifest.is_poisoned() {
+            if let Some(cause) = self.manifest.poison_cause() {
                 #[expect(clippy::let_underscore_must_use, reason = "D-93/none-is-meaning: Manifest ist vergiftet; Poisoned wird unten gemeldet und überlagert jeden Shutdown-Fehler")]
                 let _ = self.pipeline.shutdown().await;
                 self.wait_shutdown().await;
                 self.lifetime.release_lock();
-                return Err(ContextraError::Poisoned {
-                    cause: contextra_types::PoisonCauseKind::WriteFailed,
-                });
+                return Err(ContextraError::Poisoned { cause });
             }
             let flush_res = self.flush().await;
             let shut_res = self.pipeline.shutdown().await;
@@ -482,7 +474,7 @@ impl LsmStorage {
     pub fn health(&self) -> StorageHealth {
         if self.pipeline.is_poisoned()
             || self.health.is_journal_poisoned()
-            || self.manifest.is_poisoned()
+            || self.manifest.poison_cause().is_some()
             || self.replaced_sync_open_total() > 0
         {
             StorageHealth::JournalPoisoned
@@ -560,8 +552,8 @@ impl LsmStorage {
 
     #[doc(hidden)]
     #[cfg(any(test, feature = "test-utils", feature = "test-hooks"))]
-    pub fn manifest_for_test(&self) -> Arc<crate::manifest::Manifest> {
-        Arc::clone(&self.manifest)
+    pub fn manifest_for_test(&self) -> crate::manifest::Manifest {
+        self.manifest.clone()
     }
 
     #[doc(hidden)]

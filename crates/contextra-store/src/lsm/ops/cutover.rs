@@ -5,7 +5,7 @@
 //!
 //! - **Phase A:** Die von Manifesten referenzierten Datensätze werden am Snapshot `P` gelesen
 //!   und dicht nummeriert unter Schlüsseln der Generation `g + 1` in eine SST geschrieben
-//!   (`*.stage.sst`, `fsync`ed). Danach meldet `ManifestEntry::Add` sie an.
+//!   (mit `fsync`). Danach nimmt das `MANIFEST` sie auf.
 //! - **Phase B:** Ein einziger `CompactCutover`-Frame schreibt die umgeschlüsselten Manifeste
 //!   und den Generationsschlüssel. Der Aktor lässt ihn nur zu, wenn sich die Collection seit
 //!   dem Stand von Phase A nicht geändert hat und kein Erasure-Auftrag sie berührt.
@@ -21,7 +21,7 @@
 use super::super::engine::LsmStorage;
 use crate::erasure::purge_lsm::{commit_swap, StoreDeps};
 use crate::lsm::catalog_state::CatalogState;
-use crate::manifest::ManifestEntry;
+use crate::manifest::ManifestEdit;
 use crate::record::{
     decode_manifest_key, decode_record_key, decode_vector_key, manifest_prefix, record_key,
     record_prefix, vector_key, DocumentManifest,
@@ -36,7 +36,6 @@ use contextra_types::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// Seq aller Einträge einer Stage-SST. Die Recovery überspringt WAL-Frames bis zur höchsten
@@ -179,21 +178,7 @@ impl LsmStorage {
         let sst = if moves.is_empty() {
             None
         } else {
-            let pending_names = self
-                .flush_ctx
-                .erasure
-                .pending_ref()
-                .snapshot_entries()
-                .await
-                .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
-            let path = loop {
-                let count = deps.segment_counter.fetch_add(1, Ordering::Relaxed);
-                let name = format!("sst-{snapshot_seq:020}-{:06}.stage.sst", count % 1_000_000);
-                let candidate = deps.data_dir.join(&name);
-                if !pending_names.contains(&name) && !deps.io.exists(&candidate).await? {
-                    break candidate;
-                }
-            };
+            let path = deps.manifest.allocate_sst().await?;
             let mut builder = SstableBuilder::create_with_vfs(
                 &path,
                 deps.key_manager.clone(),
@@ -380,12 +365,11 @@ impl CutoverJob {
     /// Schließt die Stage-SST ab und meldet sie an (Manifest `Add`, dann Reader-Liste).
     async fn register(&self, path: PathBuf, builder: SstableBuilder) -> Result<Arc<SstableReader>> {
         let deps = &self.deps;
-        if let Err(err) = builder.finish().await {
-            if crate::io_seam::is_replaced_sync_open(&err) {
+        let (_metadata, witness) = builder.finish_durable().inspect_err(|err| {
+            if crate::io_seam::is_replaced_sync_open(err) {
                 deps.io.write_stats().record_replaced_sync_open();
             }
-            return Err(err);
-        }
+        })?;
         let reader = Arc::new(
             SstableReader::open_with_vfs(
                 &path,
@@ -398,15 +382,9 @@ impl CutoverJob {
         // Vor dem Einhängen vermerken: Keine Compaction-Runde darf sie als Eingabe sehen.
         self.staged.lock().insert(path.clone());
         let _catalog = deps.catalog_mutex.lock().await;
-        if let Err(e) = deps
-            .manifest
-            .append(&ManifestEntry::Add {
-                path: path.clone(),
-                max_tx: STAGE_SEQ,
-            })
-            .await
-        {
-            // Nicht angemeldet: Die `.stage.`-Datei entfernt spätestens das nächste Öffnen.
+        let edit = ManifestEdit::default().add_sst(witness, 0);
+        if let Err(e) = deps.manifest.publish(edit).await {
+            // Nicht angemeldet: Die Datei entfernt spätestens das nächste Öffnen.
             self.staged.lock().remove(&path);
             return Err(e);
         }

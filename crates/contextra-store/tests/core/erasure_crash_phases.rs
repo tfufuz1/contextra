@@ -9,6 +9,7 @@
 //! * `erase` lässt sich fortsetzen und erreicht `Sealed`/`Completed`;
 //! * am Ende liegen die Canary-Bytes in keiner Datei des Datenverzeichnisses (rekursiv).
 
+use crate::manifest_v3::ManifestFile;
 use bytes::Bytes;
 use contextra_ports::clock::SystemClock;
 use contextra_ports::erasure::{
@@ -18,7 +19,6 @@ use contextra_ports::erasure::{
 use contextra_ports::scanner::ScanTechnique;
 use contextra_ports::vfs::{Vfs, VfsFile, VfsOpenOptions};
 use contextra_ports::{BoxFuture, StorageEngine};
-use contextra_store::manifest::Manifest;
 use contextra_store::sstable::{BlockCache, SstableReader};
 use contextra_store::tenant_codec::TenantKeyCodec;
 use contextra_store::{LsmConfig, LsmStorage, RealFs, StoreIo};
@@ -75,10 +75,10 @@ impl ProgressSink for KernelProgress<'_> {
 /// Fault-Stellen innerhalb der Erase-Compaction (fail-stop, danach „Crash“ per `drop`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum PurgeFault {
-    /// `rename(tmp → *.erase.NNNNNN.sst)` scheitert: Ersatz-SSTable entsteht nie.
+    /// Das Umbenennen der fertigen Ersatz-SSTable scheitert: Sie entsteht nie.
     BeforeEraseSstRename,
-    /// Ersatz-SSTable ist umbenannt, aber das Öffnen zum Manifest-`Replace` scheitert:
-    /// verwaiste Ersatzdatei, Manifest zeigt weiter auf die alte SSTable.
+    /// Ersatz-SSTable ist umbenannt, lässt sich aber nicht öffnen: verwaiste Ersatzdatei, das
+    /// `MANIFEST` nennt weiter die alte SSTable.
     AfterEraseSstRename,
 }
 
@@ -87,6 +87,8 @@ struct PhaseFaultVfs {
     inner: RealFs,
     fail_erase_rename: AtomicBool,
     fail_erase_open: AtomicBool,
+    /// Seit `arm` entstandene SSTables.
+    renamed: std::sync::Mutex<Vec<PathBuf>>,
     /// Abbruch-Tests: Haltepunkte beim `write_atomic` der Pending-Delete-Liste bzw.
     /// beim `sync` des MANIFEST.
     pending_list: Arc<Hold>,
@@ -155,6 +157,7 @@ impl VfsFile for HoldingManifest {
     }
     fn sync_all(&self) -> std::io::Result<()> {
         self.hold.pause();
+        self.hold.injected_sync_error()?;
         self.inner.sync_all()
     }
 }
@@ -165,6 +168,7 @@ impl PhaseFaultVfs {
             inner: RealFs,
             fail_erase_rename: AtomicBool::new(false),
             fail_erase_open: AtomicBool::new(false),
+            renamed: Default::default(),
             pending_list: Arc::default(),
             manifest_sync: Arc::default(),
             removals: Default::default(),
@@ -183,12 +187,11 @@ impl PhaseFaultVfs {
     fn disarm(&self) {
         self.fail_erase_rename.store(false, Ordering::SeqCst);
         self.fail_erase_open.store(false, Ordering::SeqCst);
+        self.renamed.lock().unwrap().clear();
     }
 
-    fn is_erase_sst(path: &Path) -> bool {
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.contains(".erase.") && n.ends_with(".sst"))
+    fn is_sst(path: &Path) -> bool {
+        path.extension().is_some_and(|e| e == "sst")
     }
 
     fn injected(what: &str) -> ContextraError {
@@ -198,11 +201,13 @@ impl PhaseFaultVfs {
 
 impl Vfs for PhaseFaultVfs {
     fn open(&self, path: &Path, opts: &VfsOpenOptions) -> Result<Box<dyn VfsFile>> {
-        if !opts.write && Self::is_erase_sst(path) && self.fail_erase_open.load(Ordering::SeqCst) {
+        if !opts.write && self.renamed.lock().unwrap().iter().any(|p| p == path) {
             return Err(Self::injected("open erase sst"));
         }
         let file = self.inner.open(path, opts)?;
-        if path.ends_with("MANIFEST") {
+        // Geschrieben wird eine Temp-Datei, die danach `MANIFEST` heißt.
+        let name = path.file_name().and_then(|n| n.to_str());
+        if opts.write && name.is_some_and(|n| n.contains("MANIFEST")) {
             return Ok(Box::new(HoldingManifest {
                 inner: file,
                 hold: Arc::clone(&self.manifest_sync),
@@ -223,7 +228,7 @@ impl Vfs for PhaseFaultVfs {
         self.inner.create_dir_all(path)
     }
     fn remove_file(&self, path: &Path) -> Result<()> {
-        if path.extension().is_some_and(|e| e == "sst") {
+        if Self::is_sst(path) {
             if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
                 if let Ok(manifest) = self.inner.read(&dir.join("MANIFEST")) {
                     self.removals
@@ -236,10 +241,14 @@ impl Vfs for PhaseFaultVfs {
         self.inner.remove_file(path)
     }
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
-        if Self::is_erase_sst(to) && self.fail_erase_rename.load(Ordering::SeqCst) {
+        if Self::is_sst(to) && self.fail_erase_rename.load(Ordering::SeqCst) {
             return Err(Self::injected("rename erase sst"));
         }
-        self.inner.rename(from, to)
+        self.inner.rename(from, to)?;
+        if Self::is_sst(to) && self.fail_erase_open.load(Ordering::SeqCst) {
+            self.renamed.lock().unwrap().push(to.to_path_buf());
+        }
+        Ok(())
     }
     fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
         self.inner.read_dir(path)
@@ -717,11 +726,9 @@ async fn cancelled_purge_in_wal_cut_finishes_on_its_own() {
     // laufende Store nicht kennt: sie wäre für jede Kompaktierung unerreichbar und könnte
     // alte Werte nach einem Neustart wiederbeleben.
     resume_to_completion(&fx, &storage).await;
-    let manifest = fx.dir.path().join("MANIFEST");
-    let entries = Manifest::load(&manifest).await.expect("load manifest");
+    let live_ssts = ManifestFile::read(fx.dir.path()).sst_names();
     let mut copies = Vec::new();
-    for (path, _) in Manifest::reconstruct_valid_sstables(&entries) {
-        // Manifest-Pfade sind relativ zum Datenverzeichnis.
+    for path in live_ssts {
         let path = fx.dir.path().join(path);
         let reader = SstableReader::open(&path, Arc::new(BlockCache::new(10)))
             .await
@@ -774,11 +781,9 @@ async fn cancelled_flush_in_manifest_commit_leaves_no_unknown_sstable() {
 
     storage.flush().await.expect("flush nach Abbruch");
     storage.close().await.expect("close");
-    let entries = Manifest::load(&fx.dir.path().join("MANIFEST"))
-        .await
-        .expect("load manifest");
+    let live_ssts = ManifestFile::read(fx.dir.path()).sst_names();
     let mut copies = Vec::new();
-    for (path, _) in Manifest::reconstruct_valid_sstables(&entries) {
+    for path in live_ssts {
         let path = fx.dir.path().join(path);
         let reader = SstableReader::open(&path, Arc::new(BlockCache::new(10)))
             .await
@@ -853,10 +858,8 @@ async fn put_flushed_neighbors(storage: &LsmStorage) {
 }
 
 async fn assert_manifest_files_exist(dir: &Path) {
-    let entries = Manifest::load(&dir.join("MANIFEST"))
-        .await
-        .expect("load manifest");
-    for (path, _) in Manifest::reconstruct_valid_sstables(&entries) {
+    let live_ssts = ManifestFile::read(dir).sst_names();
+    for path in live_ssts {
         assert!(
             dir.join(&path).exists(),
             "Manifest führt {path:?}, die Datei fehlt"
@@ -864,8 +867,8 @@ async fn assert_manifest_files_exist(dir: &Path) {
     }
 }
 
-/// WP-T2: Scheitert der `fsync` des Manifests, ist offen, ob der Eintrag durabel ist. Die
-/// Ausgabedatei darf dann nicht gelöscht werden: Der Eintrag erklärt die Eingaben für tot.
+/// WP-T2: Scheitert der `fsync` des `MANIFEST`, ist der Store vergiftet. Eingaben und Ausgabe
+/// der Verdichtung bleiben liegen, bis das nächste Öffnen entscheidet.
 #[tokio::test]
 async fn failed_manifest_sync_in_compaction_loses_no_data() {
     let (fx, storage) = setup().await;
@@ -921,14 +924,9 @@ async fn open_fails_when_manifest_listed_sstable_is_missing() {
     storage.close().await.expect("close");
     drop(storage);
 
-    let entries = Manifest::load(&fx.dir.path().join("MANIFEST"))
-        .await
-        .expect("load manifest");
-    let (victim, _) = Manifest::reconstruct_valid_sstables(&entries)
-        .into_iter()
-        .next()
-        .expect("lebende SSTable");
-    std::fs::remove_file(fx.dir.path().join(&victim)).unwrap();
+    let live_ssts = ManifestFile::read(fx.dir.path()).sst_names();
+    let victim = live_ssts.first().expect("lebende SSTable");
+    std::fs::remove_file(fx.dir.path().join(victim)).unwrap();
 
     let reopened = LsmStorage::open(LsmConfig {
         path: fx.dir.path().to_path_buf(),
@@ -936,7 +934,11 @@ async fn open_fails_when_manifest_listed_sstable_is_missing() {
     })
     .await;
     let error = reopened.err().expect("Open trotz fehlender SSTable");
-    assert!(error.to_string().contains("MissingSstable"), "{error}");
+    assert!(
+        matches!(error, ContextraError::SegmentCorrupt(_)),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains(victim.as_str()), "{error}");
 }
 
 /// WP-T2: Crash zwischen Manifest-Commit des Tauschs und Vormerkung der Löschung. Die aus
@@ -972,12 +974,10 @@ async fn crash_between_swap_commit_and_pending_entry_leaves_no_orphan() {
     task.await.expect("join").expect("tick");
 
     // Vorbedingung: das Abbild enthält eine ausgetragene SSTable mit Opferdaten.
-    let entries = Manifest::load(&image.path().join("MANIFEST"))
-        .await
-        .expect("load manifest");
-    let live: Vec<PathBuf> = Manifest::reconstruct_valid_sstables(&entries)
-        .into_iter()
-        .map(|(path, _)| image.path().join(path))
+    let live_ssts = ManifestFile::read(image.path()).sst_names();
+    let live: Vec<PathBuf> = live_ssts
+        .iter()
+        .map(|name| image.path().join(name))
         .collect();
     let orphaned = canary_hits(image.path())
         .iter()

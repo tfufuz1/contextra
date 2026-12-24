@@ -61,7 +61,7 @@ impl StoreDirLock {
     }
 }
 
-/// Prozessweiter Zaehler fuer eindeutige Temp-Dateinamen (`MANIFEST.new.*`, `.wal_integrity_key.tmp.*`).
+/// Prozessweiter Zaehler fuer eindeutige Temp-Dateinamen (`.MANIFEST.*.tmp`, `.wal_integrity_key.tmp.*`).
 ///
 /// Liegt bewusst in `util` und nicht hinter einem `cfg(not(contextra_loom))`-Modul, weil produktiver Code
 /// in `wal` darauf zugreift. Ein `std`-Atomic ist hier beabsichtigt: der Zaehler ist kein

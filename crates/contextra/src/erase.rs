@@ -4,8 +4,9 @@
 //!
 //! Weich (`soft`) heißt Retire: unsichtbar, die Bytes bleiben bis [`Contextra::purge`]
 //! (crate::Contextra::purge). Sonst wird bis `Purged` gewartet und der Datenordner nach
-//! Marken aus den gelöschten Texten durchsucht. Externe Kopien, Auslagerungsdateien und die
-//! interne Verwaltung von SSDs deckt das nicht ab.
+//! Marken aus den gelöschten Texten durchsucht. Das ist eine Stichprobe (`B-760`): je Text nur
+//! sein Ende (höchstens 64 Byte), Groß-/Kleinschreibung zählt, Vektorbytes fehlen. Externe
+//! Kopien, Auslagerungsdateien und die interne Verwaltung von SSDs deckt das auch nicht ab.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read};
@@ -13,8 +14,9 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use contextra_engine::{
-    BatchEraseItem, CollectionHandle, DerivedPolicy, EraseOptions, EraseOutcome, ErasePreview,
-    EraseStage, ErasureEvidence, ErasureMarks, ExpectedVersion, Principal, MAX_ERASE_BATCH_DOCS,
+    BatchEraseItem, CollectionHandle, DerivedPolicy, DiskFinding, EraseOptions, EraseOutcome,
+    ErasePreview, EraseStage, ErasureEvidence, ErasureMarks, ExpectedVersion, Principal,
+    MAX_ERASE_BATCH_DOCS,
 };
 use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::{
@@ -45,7 +47,9 @@ pub enum NotCheckable {
 pub enum DiskCheck {
     /// Der Plattenscan war nicht möglich (kein Beweis für Sauberkeit).
     NotPossible(NotCheckable),
-    /// Der Plattenscan hat alle Marken gesucht und keine Reste gefunden.
+    /// Stichprobe ohne Fund: Keine der `marks` Marken steht mehr in den `files` Dateien. Die
+    /// Marken decken die gelöschten Inhalte nicht vollständig ab (`B-760`), das Ergebnis
+    /// belegt also nicht, dass nichts davon übrig ist.
     Clean { files: usize, marks: NonZeroUsize },
     /// Der Plattenscan hat noch Vorkommen gelöschter Marken gefunden.
     Residue { occurrences: NonZeroUsize },
@@ -257,9 +261,10 @@ fn evidence_rank(evidence: &ErasureEvidence) -> u8 {
     match evidence {
         ErasureEvidence::Unknown => 0,
         ErasureEvidence::Purged { .. } => 1,
-        ErasureEvidence::Pending => 2,
-        ErasureEvidence::Retired { .. } => 3,
-        _ => 4,
+        ErasureEvidence::Unscanned => 2,
+        ErasureEvidence::Pending => 3,
+        ErasureEvidence::Retired { .. } => 4,
+        _ => 5,
     }
 }
 
@@ -287,7 +292,8 @@ pub(crate) async fn verify_erased(
     }
     let stage = match &evidence {
         ErasureEvidence::Purged { .. } => Some(EraseStage::Purged),
-        ErasureEvidence::Pending => Some(EraseStage::Purging),
+        // Ohne Plattenscan nie `Purged` (`B-747`).
+        ErasureEvidence::Pending | ErasureEvidence::Unscanned => Some(EraseStage::Purging),
         ErasureEvidence::Retired { .. } => Some(EraseStage::Retired),
         _ => None,
     };
@@ -628,22 +634,20 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
     Ok(report)
 }
 
-/// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`). Ohne Scan bleibt der
-/// frühere Befund stehen.
+/// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`, `B-747`). Bis dahin,
+/// auch wenn der Ablauf vorher abbricht, steht der Beleg auf „Scan offen“.
 async fn record_check(
     col: &CollectionHandle,
     keys: &[DocKey],
     report: &EraseReport,
 ) -> Result<(), ContextraError> {
-    if matches!(
-        report.disk_check,
-        Some(DiskCheck::NotPossible(
-            NotCheckable::Encrypted | NotCheckable::NotConfirmed
-        ))
-    ) {
-        return Ok(());
-    }
-    col.record_disk_check(keys, report.occurrences > 0).await
+    let finding = match report.disk_check {
+        Some(DiskCheck::Clean { .. }) => DiskFinding::Clean,
+        Some(DiskCheck::Residue { .. }) => DiskFinding::Residue,
+        Some(DiskCheck::NotPossible(_)) => DiskFinding::NotCheckable,
+        None => return Ok(()),
+    };
+    col.record_disk_check(keys, finding).await
 }
 
 /// Findet den Dokumentschlüssel zu einer Quelle, auch wenn sie schon weich gelöscht ist.

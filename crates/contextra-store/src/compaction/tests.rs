@@ -7,7 +7,6 @@ use crate::sstable::{create_block_cache, BlockCache, SstableBuilder, SstableRead
 use crate::txn::SnapshotRegistry;
 use contextra_ports::StorageEngine;
 use contextra_types::TOMBSTONE_BIT;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;

@@ -7,6 +7,7 @@ use super::super::{MemTable, SstableBuilder, SstableReader};
 use crate::compaction::{retain_key_versions_with_horizon, OutputGuard};
 use crate::erasure::pending::PendingDelete;
 use crate::lsm::actor::ViewFreeze;
+use crate::manifest::ManifestEdit;
 use crate::wal::mfw5::WalCheckpoint;
 use bytes::Bytes;
 use contextra_ports::gate::ReadGate;
@@ -14,7 +15,6 @@ use contextra_ports::ResourceTracker;
 use contextra_types::{CommitSeq, ContextraError, Result, TOMBSTONE_BIT};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 pub(crate) use crate::io_seam::{is_enospc_error, is_enospc_io};
@@ -65,7 +65,7 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
         // WPS-04: Liegt ein vollständiger Segmentstand `S` vor, friert der Applier nur `(S, cut]`
         // ein und die neuen Segmente werden an die Kette gehängt. Sonst beginnt eine neue Kette
         // mit dem Vollstand (erster Flush, oder ein Purge hat `applied_seq` vorgeschoben).
-        let chain_base = ChainBase::from_manifest(&storage.manifest).await;
+        let chain_base = ChainBase::from_manifest(&storage.manifest);
         let barrier = storage
             .pipeline
             .flush_barrier(chain_base.view_freeze())
@@ -85,8 +85,6 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
 
         let cut_seq = barrier.cut_seq;
         let wal_checkpoint = barrier.wal_checkpoint;
-        let time_index_bytes = barrier.time_index_bytes;
-        let actor_state_bytes = barrier.actor_state_bytes;
         let frozen_views = barrier.frozen_views;
 
         if to_flush.is_empty() {
@@ -95,52 +93,22 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
                 ctx.erasure.gate_ref(),
                 ctx.erasure.pending_ref(),
                 cut_seq,
-                &time_index_bytes,
-                &actor_state_bytes,
                 &frozen_views,
                 &chain_base,
             )
             .await?;
             let _catalog_lock = storage.catalog_mutex.lock().await;
-            let manifest_entries = vec![
-                crate::manifest::ManifestEntry::WalCheckpointV5(wal_checkpoint),
-                crate::manifest::ManifestEntry::FusedFlush {
-                    applied_seq: cut_seq,
-                    sst_files: Vec::new(),
-                    artifacts,
-                },
-            ];
-            storage.manifest.append_batch(&manifest_entries).await?;
+            let edit = ManifestEdit::default()
+                .checkpoint(wal_checkpoint)
+                .artifacts(cut_seq, &artifacts)?;
+            storage.manifest.publish(edit).await?;
             *storage.wal_anchor.lock() =
                 (wal_checkpoint.min_replay_seg_id, wal_checkpoint.anchor_tag);
             cleanup_sealed_wals(&storage.sealed_wal_paths, ctx.erasure.pending_ref()).await;
             return Ok(());
         }
 
-        let pending_names = ctx
-            .erasure
-            .pending_ref()
-            .snapshot_entries()
-            .await
-            .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
-        let sst_path = {
-            const MAX_NAME_PROBES: usize = 10_000;
-            let mut chosen = None;
-            for _ in 0..MAX_NAME_PROBES {
-                let count = storage.segment_counter.fetch_add(1, Ordering::Relaxed);
-                let name = format!("sst-{:020}-{:06}.sst", cut_seq.as_u64(), count % 1_000_000);
-                let candidate = storage.data_dir.join(&name);
-                if !pending_names.contains(&name) && !storage.io.exists(&candidate).await? {
-                    chosen = Some(candidate);
-                    break;
-                }
-            }
-            chosen.ok_or_else(|| {
-                ContextraError::invalid_input(
-                    "no free flush SSTable name found within the probe budget",
-                )
-            })?
-        };
+        let sst_path = storage.manifest.allocate_sst().await?;
 
         let phase3_res: Result<()> = build_and_commit_flush_sstable(
             ctx,
@@ -149,8 +117,6 @@ async fn flush_inner(ctx: &FlushCtx) -> Result<()> {
             sst_path,
             cut_seq,
             wal_checkpoint,
-            time_index_bytes,
-            actor_state_bytes,
             frozen_views,
             chain_base,
         )
@@ -189,8 +155,8 @@ pub(crate) struct ChainBase {
 
 impl ChainBase {
     /// Segmentstand des Manifests, an den der nächste Flush anknüpft.
-    pub(crate) async fn from_manifest(manifest: &crate::manifest::Manifest) -> Self {
-        let st = manifest.state_snapshot().await;
+    pub(crate) fn from_manifest(manifest: &crate::manifest::Manifest) -> Self {
+        let st = manifest.state();
         match st.restorable_views_seq() {
             Some(s) => Self {
                 artifacts: st.latest_artifacts().clone(),
@@ -206,7 +172,7 @@ impl ChainBase {
     }
 }
 
-/// Schreibt die Neben-Artefakte (Segmente, Zeitindex, Aktorzustand) eines Flushs. Auch der
+/// Schreibt die Segmente eines Flushs. Auch der
 /// Purge-Flush (`erase_wal_cut`) nutzt das: Er schneidet das WAL, also müssen die Sichten bis
 /// `cut_seq` in Segmenten liegen, sonst fehlen sie nach einem Absturz (Q2, `I-STO-8`).
 #[allow(clippy::too_many_arguments)]
@@ -215,8 +181,6 @@ pub(crate) async fn write_fused_artifacts(
     gate: &crate::erasure::gate::StoreGate,
     pending_delete: &PendingDelete,
     cut_seq: CommitSeq,
-    time_index_bytes: &[u8],
-    actor_state_bytes: &[u8],
     frozen_views: &contextra_ports::FrozenViews,
     chain_base: &ChainBase,
 ) -> Result<crate::manifest::FusedFlushArtifacts> {
@@ -225,37 +189,12 @@ pub(crate) async fn write_fused_artifacts(
     let mut artifacts = crate::manifest::FusedFlushArtifacts {
         segments: chain_base.artifacts.segments.clone(),
         hnsw_snapshots: chain_base.artifacts.hnsw_snapshots.clone(),
-        ..Default::default()
     };
-    let mut manifest_names = derived_artifact_names(&artifacts);
+    let mut manifest_names = artifacts.file_names();
     let pending_names = pending_delete
         .snapshot_entries()
         .await
         .map_err(|e| ContextraError::Storage(e.to_string().into()))?;
-
-    if !time_index_bytes.is_empty() {
-        let name = format!("time_index-{seq_val:020}.bin");
-        let sealed = crate::sealed_blob::seal(
-            storage.key_manager.as_deref(),
-            crate::sealed_blob::BlobClass::TimeIndex,
-            time_index_bytes,
-        )?;
-        io.write_atomic(&storage.data_dir.join(&name), sealed)
-            .await?;
-        artifacts.time_index_file = Some(name);
-    }
-
-    if !actor_state_bytes.is_empty() {
-        let name = format!("actor_state-{seq_val:020}.bin");
-        let sealed = crate::sealed_blob::seal(
-            storage.key_manager.as_deref(),
-            crate::sealed_blob::BlobClass::ActorState,
-            actor_state_bytes,
-        )?;
-        io.write_atomic(&storage.data_dir.join(&name), sealed)
-            .await?;
-        artifacts.actor_state_file = Some(name);
-    }
 
     let max_part = crate::segments::DEFAULT_MAX_REWRITE_FILE_BYTES;
     let km = storage.key_manager.as_deref();
@@ -555,8 +494,6 @@ async fn build_and_commit_flush_sstable(
     sst_path: PathBuf,
     cut_seq: CommitSeq,
     wal_checkpoint: WalCheckpoint,
-    time_index_bytes: Vec<u8>,
-    actor_state_bytes: Vec<u8>,
     frozen_views: contextra_ports::FrozenViews,
     chain_base: ChainBase,
 ) -> Result<()> {
@@ -614,12 +551,11 @@ async fn build_and_commit_flush_sstable(
         }
     }
 
-    if let Err(err) = builder.finish().await {
-        if crate::io_seam::is_replaced_sync_open(&err) {
+    let (_metadata, witness) = builder.finish_durable().inspect_err(|err| {
+        if crate::io_seam::is_replaced_sync_open(err) {
             storage.io.write_stats().record_replaced_sync_open();
         }
-        return Err(err);
-    }
+    })?;
 
     let reader = SstableReader::open_with_vfs(
         &sst_path,
@@ -635,33 +571,24 @@ async fn build_and_commit_flush_sstable(
         ctx.erasure.gate_ref(),
         ctx.erasure.pending_ref(),
         cut_seq,
-        &time_index_bytes,
-        &actor_state_bytes,
         &frozen_views,
         &chain_base,
     )
     .await?;
 
-    let manifest_entries = vec![
-        crate::manifest::ManifestEntry::Add {
-            path: sst_path.clone(),
-            max_tx: cut_seq.as_u64(),
-        },
-        crate::manifest::ManifestEntry::WalCheckpointV5(wal_checkpoint),
-        crate::manifest::ManifestEntry::FusedFlush {
-            applied_seq: cut_seq,
-            sst_files: vec![sst_path],
-            artifacts,
-        },
-    ];
+    // Den Grabsteinstempel liefert `DR1-13`.
+    let edit = ManifestEdit::default()
+        .add_sst(witness, 0)
+        .checkpoint(wal_checkpoint)
+        .artifacts(cut_seq, &artifacts)?;
 
     let commit = FlushCommit {
         io: storage.io.clone(),
         data_dir: storage.data_dir.clone(),
         _flush_lock: flush_lock,
         catalog_lock: Arc::clone(&storage.catalog_mutex).lock_owned().await,
-        manifest: Arc::clone(&storage.manifest),
-        manifest_entries,
+        manifest: storage.manifest.clone(),
+        edit,
         output_guard,
         state: Arc::clone(&storage.state),
         sstables: Arc::clone(&storage.sstables),
@@ -699,9 +626,6 @@ async fn cleanup_sealed_wals(
     }
 }
 
-/// Präfixe der Einzeldatei-Artefakte, von denen nach einem Flush nur die jüngste gilt (ST-14).
-const SINGLETON_ARTIFACT_PREFIXES: [&str; 3] = ["time_index-", "actor_state-", "vis_table-"];
-
 /// Slots einer Collection, die zum Freeze-Zeitpunkt ein Löschauftrag sperrt (`D-99`).
 ///
 /// Geprüft wird der Datensatzschlüssel des Slots mit seiner Einfüge-Sequenz gegen den
@@ -727,35 +651,14 @@ fn gated_slots_at_freeze(
         .collect()
 }
 
-/// Alle abgeleiteten Dateien, die das Manifest über `artifacts` referenziert (Keep-Menge, WPS-05).
-pub(crate) fn derived_artifact_names(
-    artifacts: &crate::manifest::FusedFlushArtifacts,
-) -> std::collections::BTreeSet<String> {
-    let singletons = [
-        &artifacts.time_index_file,
-        &artifacts.actor_state_file,
-        &artifacts.vis_table_file,
-    ]
-    .into_iter()
-    .flatten()
-    .cloned();
-    let segments = artifacts.segments.iter().map(|s| s.file.clone());
-    let hnsw = artifacts.hnsw_snapshots.iter().map(|(_, f)| f.clone());
-    singletons.chain(segments).chain(hnsw).collect()
-}
-
 /// Dateiklasse „abgeleitet“ (§3.1): vom Store aus Sichten erzeugt und jederzeit aus Manifest
 /// plus WAL ersetzbar. Nur solche Dateien darf die Mengendifferenz löschen.
 pub(crate) fn is_derived_file(name: &str) -> bool {
-    let singleton = name.ends_with(".bin")
-        && (SINGLETON_ARTIFACT_PREFIXES
-            .iter()
-            .any(|p| name.starts_with(p))
-            || name.starts_with("hnsw-"));
+    let hnsw = name.starts_with("hnsw-") && name.ends_with(".bin");
     let segment = name.ends_with(".csg");
     // Altformat (`store_format` 6): kommt nur als Rest eines Abbruchs vor.
     let legacy_segment = name.ends_with(".vseg") || name.ends_with(".tseg");
-    singleton || segment || legacy_segment
+    hnsw || segment || legacy_segment
 }
 
 /// Segment-Id aus `wal_<id>.wal`, sonst `None`.
@@ -768,7 +671,7 @@ fn wal_segment_id(name: &str) -> Option<u32> {
     }
 }
 
-/// Entfernt überholte Einzeldatei-Artefakte (ST-14) und WAL-Segmente unter dem neuen
+/// Entfernt überholte abgeleitete Dateien (ST-14) und WAL-Segmente unter dem neuen
 /// Checkpoint (ST-17, auch Reste früherer Läufe). Nur nach durablem Manifest aufrufen.
 ///
 /// Arbeitet per Verzeichnis-Scan statt über eine Merkliste: Bleibt eine Datei nach einem
@@ -809,8 +712,8 @@ struct FlushCommit {
     data_dir: PathBuf,
     _flush_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
     catalog_lock: crate::lsm::lock_order::Ranked<OwnedMutexGuard<()>>,
-    manifest: Arc<crate::manifest::Manifest>,
-    manifest_entries: Vec<crate::manifest::ManifestEntry>,
+    manifest: crate::manifest::Manifest,
+    edit: ManifestEdit,
     output_guard: OutputGuard,
     state: Arc<crate::lsm::lock_order::OrderedRwLock<LsmState>>,
     sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
@@ -827,7 +730,7 @@ struct FlushCommit {
 impl FlushCommit {
     async fn run(mut self) -> Result<u64> {
         self.output_guard
-            .commit_via(&self.manifest, &self.manifest_entries)
+            .commit_via(&self.manifest, self.edit)
             .await?;
         self.io.write_stats().record_write(
             crate::io_seam::IoWriteCategory::SstFlush,
@@ -850,10 +753,8 @@ impl FlushCommit {
         drop(state);
         drop(self.catalog_lock);
 
-        // B-511: Keep-Set erst aus dem durablen Nach-Commit-Manifest ableiten, damit bei leerem
-        // `FusedFlushArtifacts` übernommene Live-Artefakte nie in `pending-delete.list` landen.
-        let keep_artifacts =
-            derived_artifact_names(self.manifest.state_snapshot().await.latest_artifacts());
+        // B-511: Erst aus dem dauerhaften Stand ableiten, was bleibt.
+        let keep_artifacts = self.manifest.state().latest_artifacts().file_names();
 
         cleanup_sealed_wals(&self.sealed_wal_paths, &self.pending_delete).await;
         // Der Flush ist bereits durabel; ein Aufräumfehler darf ihn nicht als

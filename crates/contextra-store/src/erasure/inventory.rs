@@ -76,14 +76,14 @@ fn is_key_file(name: &str) -> bool {
 
 /// Stand, gegen den Wurzeldateien geprüft werden.
 struct Referenced {
-    ssts: BTreeSet<String>,
-    artifacts: BTreeSet<String>,
+    /// SSTables, Segmente und HNSW-Snapshots aus `MANIFEST` und laufenden Arbeiten.
+    files: BTreeSet<String>,
     min_replay_seg_id: u32,
 }
 
 impl Referenced {
     fn knows(&self, name: &str) -> bool {
-        if is_listed_or_temp(name, ROOT_FILES) || name.starts_with("MANIFEST.new.") {
+        if is_listed_or_temp(name, ROOT_FILES) {
             return true;
         }
         if let Some(id) = name
@@ -94,7 +94,7 @@ impl Referenced {
                 .parse::<u32>()
                 .is_ok_and(|id| id >= self.min_replay_seg_id);
         }
-        self.ssts.contains(name) || self.artifacts.contains(name)
+        self.files.contains(name)
     }
 }
 
@@ -125,28 +125,22 @@ async fn list(deps: &StoreDeps, dir: &Path) -> Result<Vec<std::path::PathBuf>, E
 pub(crate) async fn verify(deps: &StoreDeps) -> Result<(), ErasureError> {
     let _flush_lock = deps.flush_mutex.lock().await;
 
-    let manifest = deps.manifest.state_snapshot().await;
-    let mut ssts: BTreeSet<String> = manifest
-        .live()
-        .keys()
-        .filter_map(|p| file_name(&p.to_path_buf()).map(str::to_owned))
-        .collect();
-    ssts.extend(
+    let mut files = deps.manifest.state().file_names();
+    files.extend(
         deps.sstables
             .read()
             .await
             .iter()
             .filter_map(|s| file_name(s.file_path()).map(str::to_owned)),
     );
-    ssts.extend(
+    files.extend(
         deps.staged_ssts
             .lock()
             .iter()
             .filter_map(|p| file_name(p).map(str::to_owned)),
     );
     let referenced = Referenced {
-        ssts,
-        artifacts: crate::lsm::ops::compaction::derived_artifact_names(manifest.latest_artifacts()),
+        files,
         min_replay_seg_id: deps.wal_anchor.lock().0,
     };
 

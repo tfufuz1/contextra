@@ -5,7 +5,7 @@
 // HOTSPOTS:    main()
 // SIEHE AUCH:  ADR-010, crates/contextra-mcp/src/lib.rs
 
-use contextra_mcp::{EmbeddingConfig, McpServer, NoEmbedder};
+use contextra_mcp::{key_source, EmbeddingConfig, McpServer, NoEmbedder};
 use std::sync::Arc;
 
 // Runtime explizit statt `#[tokio::main]`: das Makro erzeugt `allow(clippy::expect_used)`,
@@ -47,17 +47,28 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         contextra_mcp::is_write_allowed_by_env()
     };
 
+    let mut key_env = key_source::process_key_env()?;
+    if let Some(i) = args.iter().position(|a| a == "--key-file") {
+        let path = args.get(i + 1).ok_or("--key-file braucht einen Pfad")?;
+        key_source::apply_key_file_arg(&mut key_env, path.into())?;
+    }
+    key_source::create_data_dir(std::path::Path::new(&db_path))?;
+    let db = key_source::with_key_source(contextra::builder(&db_path), &key_env)?
+        .build()
+        .await
+        .map_err(|e| key_source::explain_open_error(e, &key_env))?;
+
     // D-48: ohne Provider degradiert starten; ein unbekannter Name bleibt ein Fehler.
-    let (db, embedder) = if config.provider_opt().is_some() {
-        let db = contextra::open(&db_path).await?;
-        (db, config.build_provider()?)
+    let embedder = if config.provider_opt().is_some() {
+        config.build_provider()?
     } else {
         tracing::warn!("Kein Embedding-Provider konfiguriert, degradierter Modus (BM25)");
-        let db = contextra::open(&db_path).await?;
-        (db, NoEmbedder::shared())
+        NoEmbedder::shared()
     };
     let db = Arc::new(db);
     let server = Arc::new(McpServer::with_write_permission(db, embedder, allow_write)?);
+
+    tokio::spawn(Arc::clone(&server).run_purge_schedule());
 
     tracing::info!(
         db_path,

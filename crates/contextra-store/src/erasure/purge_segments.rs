@@ -208,7 +208,7 @@ pub(crate) async fn erase_segments_cost(
         // Synchronisiert gegen `segment_merge` und `flush`, damit keine zwischenzeitlich
         // abgelösten Segmente mitgezählt werden (`B-56b`).
         let _flush_lock = deps.flush_mutex.lock().await;
-        let state = deps.manifest.state_snapshot().await;
+        let state = deps.manifest.state();
         let erase = Eraser {
             keys,
             gate,
@@ -275,7 +275,7 @@ async fn stage_rewrites(
         ErasureError::from((contextra_types::ErasureIoStage::Rewrite, &e))
     };
     let km = deps.key_manager.as_deref();
-    let mut manifest_names = crate::lsm::ops::compaction::derived_artifact_names(artifacts);
+    let mut manifest_names = artifacts.file_names();
     let pending_names = pending.snapshot_entries().await?;
     for slot in artifacts.segments.iter_mut() {
         if !erase.may_touch(slot) {
@@ -349,7 +349,7 @@ async fn erase_segments_inner(
     crate::lsm::lock_order::operation(async move {
         // Kein Flush darf die Kette zwischen Planung und Manifest ändern.
         let _flush_lock = deps.flush_mutex.lock().await;
-        let state = deps.manifest.state_snapshot().await;
+        let state = deps.manifest.state();
         let mut artifacts = state.latest_artifacts().clone();
         let erase = Eraser {
             keys,
@@ -394,13 +394,12 @@ async fn erase_segments_inner(
             !drop
         });
 
-        let entries = state.replace_artifacts_entries(artifacts);
+        let edit = crate::manifest::ManifestEdit::default()
+            .artifacts(state.artifacts_seq(), &artifacts)
+            .map_err(swap_err)?;
         {
             let _catalog = deps.catalog_mutex.lock().await;
-            deps.manifest
-                .append_batch(&entries)
-                .await
-                .map_err(swap_err)?;
+            deps.manifest.publish(edit).await.map_err(swap_err)?;
         }
         pending.remove_after_commit(&obsolete).await?;
         // Die alten Dateien tragen noch die Nutzdaten: Phase erst fertig, wenn sie samt
@@ -421,25 +420,10 @@ pub(crate) fn scan_segments_sync(
     kind: Csg2Kind,
     mut visit: impl FnMut([u8; 32], &[u8]),
 ) -> Result<()> {
-    // Der Manifest-Zustand ist nur während eines Commits kurz gesperrt; ein paralleler
-    // Schreiber darf den Scan nicht scheitern lassen. Begrenzt wiederholen, erst danach
-    // der wiederholbare Fehler (kein stiller Erfolg).
-    const SPERR_VERSUCHE: u32 = 20_000;
-    let mut artifacts = None;
-    for _ in 0..SPERR_VERSUCHE {
-        artifacts = deps.manifest.try_latest_artifacts();
-        if artifacts.is_some() {
-            break;
-        }
-        std::thread::yield_now();
-    }
-    let Some(artifacts) = artifacts else {
-        return Err(contextra_types::ContextraError::Storage(
-            "manifest locked during synchronous segment scan".into(),
-        ));
-    };
+    let state = deps.manifest.state();
     let km = deps.key_manager.as_deref();
-    for seg in artifacts
+    for seg in state
+        .latest_artifacts()
         .segments
         .iter()
         .filter(|s| payload_kind_matches(s.kind, kind))

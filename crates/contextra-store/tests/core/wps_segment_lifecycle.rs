@@ -326,31 +326,17 @@ async fn t_enc_1_encrypted_store_segments_contain_no_plaintext_terms() {
                 "T-ENC-1: Klartext-Canary in verschlüsseltem Store gefunden in {:?}",
                 path.file_name()
             );
-            // WPS-09 Teil B: Der Collection-Name steht im Aktor-Zustand; auch er nie im Klartext.
-            // Ausnahme SST: Index-/Metadaten-Schlüssel sind dort noch Klartext (Befund SB-22).
+            // WPS-09 Teil B: Der Collection-Name steht in Schlüsseln und Zeilen der SSTables,
+            // auch dort nie im Klartext.
             let col_name = b"enc_seg";
             assert!(
-                path.extension().is_some_and(|e| e == "sst")
-                    || !bytes.windows(col_name.len()).any(|w| w == col_name),
+                !bytes.windows(col_name.len()).any(|w| w == col_name),
                 "WPS-09 B: Collection-Name im Klartext in {:?}",
                 path.file_name()
             );
         }
     }
-    let names: Vec<String> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    for prefix in ["actor_state-", "time_index-"] {
-        let f = names
-            .iter()
-            .find(|n| n.starts_with(prefix))
-            .unwrap_or_else(|| panic!("{prefix}-Datei fehlt: {names:?}"));
-        let head = std::fs::read(dir.path().join(f)).unwrap();
-        assert!(head.starts_with(b"CSB1"), "{f}: keine AEAD-Hülle");
-    }
-    // Wiederöffnen liest beide Dateien über die Hülle.
+    // Wiederöffnen liest Katalog und Zeitindex aus den verschlüsselten Zeilen.
     let cfg = LsmConfig {
         path: dir.path().to_path_buf(),
         encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(

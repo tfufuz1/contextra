@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
 use crate::types::ChunkSlot;
@@ -82,6 +81,5 @@ pub(super) struct SearchContext<'a> {
     pub(super) nodes: &'a [HnswNode],
     pub(super) prior_prepared: &'a [PreparedInsert],
     pub(super) backlink_map: Option<&'a BacklinkTable>,
-    pub(super) quantizer: Option<Cow<'a, crate::quantize::ScalarQuantizer>>,
     pub(super) arena: &'a HnswArena,
 }

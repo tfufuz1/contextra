@@ -134,7 +134,7 @@ pub use lsm::{
     RecoveryPolicy, WalTailLossReport, WalTailPolicy, SCAN_STOP_CHECK_STRIDE,
 };
 #[cfg(not(contextra_loom))]
-pub use manifest::{Manifest, ManifestEntry};
+pub use manifest::{FusedFlushArtifacts, SegmentRef};
 #[cfg(not(contextra_loom))]
 pub use system_pressure::{PressureLevel, SystemPressure, SystemPressureMonitor};
 #[cfg(not(contextra_loom))]

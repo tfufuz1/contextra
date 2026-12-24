@@ -27,6 +27,8 @@ fn help_lists_new_commands() {
     let text = String::from_utf8_lossy(&out.stdout);
     for needle in [
         "contextra doctor",
+        "contextra purge",
+        "--key-file",
         "contextra wal inspect",
         "contextra wal repair",
         "contextra reembed",
@@ -94,4 +96,97 @@ fn doctor_reports_unchecked_items_and_exit_code() {
     assert_eq!(v["provider"], "deaktiviert");
     let expected = if v["wal_findings"] == true { 7 } else { 0 };
     assert_eq!(out.status.code(), Some(expected));
+}
+
+#[cfg(unix)]
+#[test]
+fn key_file_encrypts_and_store_refuses_without_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = tempfile::tempdir().unwrap();
+    let (data, key) = (base.path().join("data"), base.path().join("key"));
+    let docs = tempfile::tempdir().unwrap();
+    std::fs::write(docs.path().join("a.txt"), "klartext-kanarie-key-4711").unwrap();
+    std::fs::write(&key, "ein-geheimnis-mit-mindestens-32-bytes-laenge").unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let (d, k, s) = (
+        data.to_str().unwrap(),
+        key.to_str().unwrap(),
+        docs.path().to_str().unwrap(),
+    );
+
+    let out = run(&["ingest", s, "--data-dir", d, "--key-file", k]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::metadata(&data).unwrap().permissions().mode() & 0o077,
+        0
+    );
+    let scan = run(&[
+        "verify-erased",
+        "--bytes",
+        "klartext-kanarie-key-4711",
+        "--data-dir",
+        d,
+        "--json",
+    ]);
+    let v: Value = serde_json::from_slice(&scan.stdout).unwrap();
+    assert_eq!((&v["hits"], &v["encrypted"]), (&0.into(), &true.into()));
+
+    let out = run(&["search", "kanarie", "--data-dir", d]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("verschlüsselt"));
+    let out = run(&["search", "kanarie", "--data-dir", d, "--key-file", k]);
+    assert!(out.status.success(), "{out:?}");
+
+    // Verschlüsselt gibt es keinen Plattenbeleg: gelöscht, aber nie `purged`.
+    let source = std::fs::canonicalize(docs.path().join("a.txt")).unwrap();
+    let source = source.to_str().unwrap();
+    let out = run(&["erase", source, "--data-dir", d, "--key-file", k]);
+    assert!(out.status.success(), "{out:?}");
+    let out = run(&[
+        "verify-erased",
+        source,
+        "--data-dir",
+        d,
+        "--key-file",
+        k,
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["evidence"], "unscanned");
+    assert_eq!(v["stage"], "purging");
+}
+
+#[test]
+fn purge_removes_retired_bytes() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let file = docs.path().join("a.txt");
+    std::fs::write(&file, "klartext-kanarie-purge-90210").unwrap();
+    let (d, s) = (data.path().to_str().unwrap(), docs.path().to_str().unwrap());
+    ingest(d, s);
+    let source = std::fs::canonicalize(&file).unwrap();
+    let out = run(&[
+        "erase",
+        source.to_str().unwrap(),
+        "--stage",
+        "retired",
+        "--data-dir",
+        d,
+    ]);
+    assert!(out.status.success(), "{out:?}");
+
+    let out = run(&["purge", "--data-dir", d, "--json"]);
+    assert!(out.status.success(), "{out:?}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["stage"], "Purged");
+    assert_eq!(v["disk_check"], "sample_clean");
+    let scan = run(&[
+        "verify-erased",
+        "--bytes",
+        "klartext-kanarie-purge-90210",
+        "--data-dir",
+        d,
+    ]);
+    assert_eq!(scan.status.code(), Some(0), "{scan:?}");
 }

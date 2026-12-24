@@ -24,11 +24,9 @@ const PAGE: u64 = 4096;
 pub enum Kind {
     WalVorabnullung,
     WalNutzdaten,
-    SstFlush,
-    SstVerdichtung,
-    SstSonstige,
+    /// Flush, Verdichtung und Löschung heißen gleich; die Aufteilung liefert `io_write_stats`.
+    Sst,
     Manifest,
-    KatalogSnapshot,
     Csg2,
     Hnsw,
     Reserve,
@@ -49,16 +47,10 @@ pub fn kind_of(path: &Path, zero: bool) -> Kind {
         } else {
             Kind::WalNutzdaten
         }
-    } else if name.contains(".stage.sst") {
-        Kind::SstSonstige
-    } else if name.contains("sst-compact-") {
-        Kind::SstVerdichtung
     } else if name.contains(".sst") {
-        Kind::SstFlush
+        Kind::Sst
     } else if name.contains("MANIFEST") {
         Kind::Manifest
-    } else if name.contains("actor_state-") {
-        Kind::KatalogSnapshot
     } else if name.contains(".csg") {
         Kind::Csg2
     } else if name.contains("hnsw-") {
@@ -444,15 +436,8 @@ mod tests {
         for (name, zero, want) in [
             ("wal_000001.wal", true, Kind::WalVorabnullung),
             ("wal_000001.wal", false, Kind::WalNutzdaten),
-            ("sst-00000000000000000001-000000.sst", false, Kind::SstFlush),
-            (
-                "sst-compact-00000000000000000001-0000.sst",
-                false,
-                Kind::SstVerdichtung,
-            ),
-            ("sst-1-000000.stage.sst", false, Kind::SstSonstige),
+            ("sst-000000000000002a.sst", false, Kind::Sst),
             (".MANIFEST.1.2.tmp", false, Kind::Manifest),
-            ("actor_state-1.bin", false, Kind::KatalogSnapshot),
             ("vec-t1.csg", false, Kind::Csg2),
             ("journal.log", false, Kind::Sonstiges),
         ] {
@@ -488,7 +473,7 @@ mod tests {
             "{:?}",
             report.bypassing_vfs
         );
-        for kind in [Kind::WalNutzdaten, Kind::SstFlush, Kind::Csg2] {
+        for kind in [Kind::WalNutzdaten, Kind::Sst, Kind::Csg2] {
             assert!(report.shares.iter().any(|s| s.kind == kind), "{kind:?}");
         }
     }
