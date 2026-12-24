@@ -17,6 +17,7 @@ pub use purge::{ErasureMarks, MAX_ERASE_BATCH_DOCS};
 pub(crate) use doc_locks::DocLocks;
 
 use contextra_store::record::ManifestSource;
+use contextra_store::txn::SnapshotGuard;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -34,6 +35,8 @@ use contextra_types::{
     SearchBudget, TenantId, TxId, MAX_SEARCH_K,
 };
 
+use crate::apply::view_slot::ConsistentSnapshot;
+use crate::apply::views::CollectionView;
 use crate::apply::EngineApplier;
 use crate::commit::prepare::{
     prepare_delete, prepare_manifest_without, prepare_write, WriteTarget, PARTIALLY_ERASED,
@@ -891,15 +894,16 @@ impl CollectionHandle {
         let (slots, worker) = admitted?;
 
         let this = self.clone();
+        // Erst der Stand, dann der Leser auf genau diesem Stand (`B-748`): Sonst kennt der Scope
+        // Slots, deren Vektor der Leser nicht sieht.
+        let snapshot = self.acquire_consistent_snapshot()?;
         // Nur ein Index ohne Rohvektoren liest beim Suchen nach (`DR2-07`). Der Leser entsteht
         // hier, weil der Suchauftrag auf dem Rechenpool nicht warten darf.
-        let needs_stored = query.vector.is_some()
-            && self
-                .applier
-                .view(self.tenant, self.col)
-                .is_some_and(|view| view.state.read().vectors.needs_stored_vectors());
+        let needs_stored =
+            query.vector.is_some() && snapshot.view.state.read().vectors.needs_stored_vectors();
         let stored = if needs_stored {
-            Some(self.storage.open_batch_reader(u64::MAX).await)
+            let seq = snapshot.pin.seq_no();
+            Some(self.storage.open_batch_reader(seq).await)
         } else {
             None
         };
@@ -908,7 +912,7 @@ impl CollectionHandle {
         let computed = pool
             .dispatch(WorkClass::L1, worker, move || {
                 let _slots = slots;
-                this.compute_hits(&query, stored.as_ref(), &job_guard)
+                this.compute_hits(&query, snapshot, stored.as_ref(), &job_guard)
             })
             .await??;
         let (scope, fused, mut degraded_signals, mut deadline_hit) = match computed {
@@ -958,6 +962,7 @@ impl CollectionHandle {
     fn compute_hits(
         &self,
         query: &SearchQuery,
+        snapshot: ConsistentSnapshot<SnapshotGuard, CollectionView>,
         stored: Option<&BatchReader>,
         guard: &DeadlineGuard,
     ) -> Result<ControlFlow<SearchResponse, ScoredHits>> {
@@ -971,7 +976,13 @@ impl CollectionHandle {
         }
         // Fail-closed (`D-184`, `F-01`): Während des Aufbaus eine gekennzeichnete leere Antwort,
         // nie vorläufige oder ungefilterte Treffer.
-        let scope = match self.admit_scope(&query.principal, query.scope_opts)? {
+        let admission = QueryScope::build(
+            snapshot,
+            &query.principal,
+            Arc::clone(&self.erasure_gate),
+            query.scope_opts,
+        )?;
+        let scope = match admission {
             Admission::Granted(scope) => scope,
             Admission::Rebuilding(seq) => {
                 return Ok(ControlFlow::Break(SearchResponse {

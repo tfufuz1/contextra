@@ -980,3 +980,75 @@ async fn suche_ohne_rohvektoren_bewertet_aus_dem_store_nach() {
     let expected = DocKey::try_new(b"treffer".to_vec()).unwrap();
     assert_eq!(found.hits[0].doc_key, expected);
 }
+
+/// Uhr, die die erste Fristprüfung des Rechenauftrags anhält, bis der Test sie freigibt.
+struct GateClock {
+    reached: mpsc::Sender<()>,
+    release: parking_lot::Mutex<mpsc::Receiver<()>>,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+impl contextra_ports::Clock for GateClock {
+    fn now_unix_nanos(&self) -> u64 {
+        contextra_ports::SystemClock::new().now_unix_nanos()
+    }
+    fn monotonic_nanos(&self) -> u64 {
+        if rayon::current_thread_index().is_some()
+            && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            self.reached.send(()).unwrap();
+            self.release.lock().recv().unwrap();
+        }
+        CLOCK_START
+    }
+}
+
+/// `B-748`: Leser und Scope haben denselben Stand. Ein Upsert, während der Suchauftrag läuft,
+/// liefert keinen Slot, dessen Vektor der Leser nicht kennt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn paralleler_upsert_liegt_nicht_hinter_dem_leser() {
+    let (_dir, engine, _, _) = setup(2).await;
+    let name = CollectionName::try_new("vektoren").unwrap();
+    let col = engine
+        .create_collection(TenantId::SYSTEM, name.clone(), 2, &[])
+        .await
+        .unwrap();
+    let view = col.applier.view(col.tenant, col.col).unwrap();
+    view.state.write().vectors = crate::apply::views::VectorState::sq8_only();
+    let write = |key: &str| {
+        let mut write = doc_write(&name, key, &[], false, key);
+        for chunk in &mut write.chunks {
+            chunk.vector = Some(vec![0.0, 1.0]);
+        }
+        write
+    };
+    col.insert(write("vorher")).await.unwrap();
+
+    let (reached_tx, reached) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let clock: Arc<dyn contextra_ports::Clock> = Arc::new(GateClock {
+        reached: reached_tx,
+        release: parking_lot::Mutex::new(release_rx),
+        armed: std::sync::atomic::AtomicBool::new(true),
+    });
+    col.storage.set_clock(Arc::clone(&clock));
+    let searching = {
+        let col = col.clone();
+        tokio::spawn(async move {
+            let timer = contextra_ports::ManualTimer::new(Arc::clone(&clock));
+            let budget = SearchBudget::new(CLOCK_START, Duration::from_secs(3600));
+            let mut query = SearchQuery::new(TenantId::SYSTEM, 5);
+            query.vector = Some(vec![0.0, 1.0]);
+            col.search_within(query, &budget, &timer).await
+        })
+    };
+    tokio::task::spawn_blocking(move || reached.recv().unwrap())
+        .await
+        .unwrap();
+    col.insert(write("danach")).await.unwrap();
+    release.send(()).unwrap();
+
+    let found = searching.await.unwrap().unwrap();
+    let docs: Vec<_> = found.hits.iter().map(|h| h.doc_key.clone()).collect();
+    assert_eq!(docs, vec![DocKey::try_new(b"vorher".to_vec()).unwrap()]);
+}

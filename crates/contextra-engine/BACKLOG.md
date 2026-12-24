@@ -4,7 +4,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-engine --locked`, danach `cargo clippy` nur für dieses Crate (`-p contextra-engine`).
 - **Änderungen wirken auf:** Fassade, `bench`.
-- **Neue Kennungen:** `B-700` bis `B-749` (bis `B-747` vergeben).
+- **Neue Kennungen:** `B-700` bis `B-749` (bis `B-749` vergeben).
 
 ## Offen
 
