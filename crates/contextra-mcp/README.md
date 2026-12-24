@@ -28,9 +28,9 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
   - `contextra_delete`: Dokument logisch ausblenden (`Retired`; die Bytes bleiben liegen, auch nach einer Verdichtung, bis `contextra_erase` mit `await=purged` sie entfernt)
   - `contextra_compact`: Zurückgezogene Einträge verdichten
   - `contextra_create_collection`: Neue Kollektion anlegen
-  - `contextra_drop_collection`: Kollektion löschen
+  - `contextra_drop_collection`: noch nicht unterstützt, meldet einen Fehler und löscht nichts
 - **Physisches Löschen (`--allow-erase` + `confirm: true`):**
-  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`). `state` ist `null`, sobald ein Dokument scheitert; `derived` (`reject`/`cascade`/`keep`) entscheidet über abgeleitete Dokumente, `exceptions` nennt die Ausnahmen aus dem Siegel
+  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`). `state` ist `null`, sobald ein Dokument scheitert; `derived` (`reject`/`cascade`/`keep`) entscheidet über abgeleitete Dokumente, `exceptions` nennt die Ausnahmen aus dem Siegel. Keine Kryptolöschung, kein signierter Beleg; Grenzen: [`docs/BETRIEB-LOESCHUNG.md`](../../docs/BETRIEB-LOESCHUNG.md). Einschaltbar nur über `contextra mcp --allow-write --allow-erase`, nicht im Binary `contextra-mcp-server`
 
 (`contextra_forget` wurde entfernt; vgl. `test_contextra_forget_removed_and_rejected`.)
 
@@ -45,7 +45,7 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 ## Bekannte Grenzen
 - [V] Ein Nur-Lese-Betrieb ist per vorhandener Konfiguration bereits vollständig vorgesehen und aktiv:
   - Über die Umgebungsvariable `CONTEXTRA_MCP_ALLOW_WRITE` (Standardwert: `false`) wird `allow_db_writes` in der `SandboxPolicy` gesteuert.
-  - Ohne explizites Setzen von `CONTEXTRA_MCP_ALLOW_WRITE=true` sind alle mutierenden Schreibwerkzeuge (`contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_forget`, `contextra_create_collection`, `contextra_drop_collection`) fail-closed durch die `McpSandbox` gesperrt.
+  - Ohne explizites Setzen von `CONTEXTRA_MCP_ALLOW_WRITE=true` sind alle mutierenden Schreibwerkzeuge (`contextra_insert`, `contextra_upsert`, `contextra_delete`, `contextra_create_collection`, `contextra_drop_collection`) fail-closed durch die `McpSandbox` gesperrt.
 - [H] Weitere feingranulare Filterung (z. B. lesende Beschränkung auf bestimmte Kollektionen) erfordert derzeit anwendungsspezifische Adapter oder Proxy-Schichten.
 
 ## Einbettungsbeispiel

@@ -68,7 +68,7 @@ In jedem früheren Segment ist Schaden immer `WalCorruption`, ebenso eine Lücke
 - Beschädigte Daten werden erkannt, nicht repariert.
 - Bekannte Schwäche: Das Manifest kann nach einem Absturz auf eine fehlende Datei zeigen; das Öffnen schlägt dann fehl (`B-511`, wird in der Abnahme `B-539` gesucht).
 - 100.000 Dokumente überschreiten derzeit das RAM-Budget.
-- Garantien beim Löschen: SPEC §9.2. Stromausfall: [`D-183`](../../docs/entscheidungen/D-183-stromausfall-gate.md).
+- Löschen: SPEC §9.2 beschreibt das Soll samt Garantiegrenze; Kryptolöschung ist nicht angeschlossen. Ist-Stand: [`docs/BETRIEB-LOESCHUNG.md`](../../docs/BETRIEB-LOESCHUNG.md). Stromausfall: [`D-183`](../../docs/entscheidungen/D-183-stromausfall-gate.md).
 
 ## Tests
 
