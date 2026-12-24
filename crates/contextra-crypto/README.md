@@ -19,7 +19,7 @@ Kryptographische Primitive, AEAD, Schlüsselableitung, Integritätsketten und ge
 - **Timing-Orakel-Schutz (INV-CRYPTO-CONSTANT-TIME-1):** Die AEAD-Tag-Prüfung erfolgt in konstanter Zeit innerhalb von `aes-gcm-siv`; das Crate selbst vergleicht keine Geheimnisse.
 - **Speicherhygiene (INV-CRYPTO-ZEROIZE-1):** Alle Schlüsselstrukturen (`SecretKey`, `Secret`, `VolatileEncryptionKey`, `UnitKey`, `Dek`) implementieren `ZeroizeOnDrop` und werden bei Freigabe deterministisch genullt. Sensible Daten werden in `Debug` und `Display` als `[REDACTED]` maskiert.
 - **Bekannte Lücke:** AES-256-GCM-SIV bindet ein Chiffrat nicht an genau einen Schlüssel. Der neue Store-Kern ergänzt deshalb ein BLAKE3-Key-Commitment (**Soll**, `B-303`, `D-207`).
-- **Schlüsselregistratur:** `SubjectKeyStore` hält Subjekt-, Dokument- und Hold-DEKs getrennt von den Daten in `keys/subjects*.kdb`, `keys.hdr` v2 mit optionalem Recovery-Slot (`D-215`, `D-221`). Noch nicht an den Store angeschlossen.
+- **Schlüsselregistratur:** `SubjectKeyStore` hält Subjekt-, Dokument- und Hold-DEKs getrennt von den Daten in `keys/subjects*.kdb`, `keys.hdr` v2 mit optionalem Recovery-Slot (`D-215`, `D-221`). Neue verschlüsselte Stores nutzen sie für den Store-DEK (`D-229` Teilschritt 2); Dokument-DEKs legt noch niemand an.
 - **Löschnachweis:** `DeletionProofV4`, Ed25519 über kanonisches TLV (`D-216`).
 - **Nicht-Ziele:** Kein Nachweis physischer Vernichtung auf dem Medium (`SPEC §9.2`); die Löschkette selbst liegt nicht in diesem Crate.
 

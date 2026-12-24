@@ -1,6 +1,6 @@
 # D-229 — Ein DEK je Dokument im Schreibpfad (`AP3`)
 
-**Status:** Angenommen 2026-12-24 (Entwurf, kein Code umgesetzt). Die Reichweite von `crypto_erased` (Abschnitt „Offen für den Besitzer“) ist nicht bestätigt; bis dahin gilt die enge Fassung aus Nr. 2. · **Ergänzt:** `D-203`, `D-215`, `D-216`, `D-222`, `D-225` · **SPEC:** §9.1, §9.2, §9.2.1 (`L-7`) · **Backlog:** `AP3`, `B-304`, `B-308`, `B-573`, `B-596`
+**Status:** Angenommen 2026-12-24. Umgesetzt sind die Teilschritte 1 und 2 (Teilschritt 2 mit der Abweichung unten), ab Teilschritt 3 Entwurf. Die Reichweite von `crypto_erased` (Abschnitt „Offen für den Besitzer“) ist nicht bestätigt; bis dahin gilt die enge Fassung aus Nr. 2. · **Ergänzt:** `D-203`, `D-215`, `D-216`, `D-222`, `D-225` · **SPEC:** §9.1, §9.2, §9.2.1 (`L-7`) · **Backlog:** `AP3`, `B-304`, `B-308`, `B-573`, `B-596`
 
 Ist-Angaben sind am Stand `7bd7f0cd1` statisch geprüft, ohne Testlauf. Pfade ohne Präfix liegen unter `crates/`.
 
@@ -103,7 +103,7 @@ Vor der Grenze liefert `ensure_keys` `ContextraError::LimitExceeded` (bestehende
 - Neue `incompat_flags` im `MANIFEST` v3: `DOC_DEK` (Records können versiegelt sein) und `SEALED_SINCE_GENESIS` (Store wurde damit angelegt). Unbekannte Bits lehnt der heutige Leser ab (`manifest/v3.rs:560`); `keys.hdr` v2 lehnt der v1-Weg ebenfalls ab. Beides ist mit Test zu belegen.
 - Versiegelte Records, Vektoren und Manifeste bekommen neue Versionsbytes (`0x81` wie beim gestagten Manifest). Der Umschlag beginnt selbst mit 1 und wäre sonst nicht von `CHUNK_RECORD_VERSION = 1` zu unterscheiden.
 - In einem Store mit `SEALED_SINCE_GENESIS` ist ein unversiegelter Record ein Integritätsfehler, kein Rückfall.
-- Bestandsstores werden über `migrate_v1` (`subject_keys.rs:435`) übernommen: Der alte DEK wird Store-DEK. Alte Records bleiben lesbar; neue Schreibvorgänge versiegeln. Ein solcher Store meldet **nie** `crypto_erased`, auch nicht für neue Dokumente. Wer die Zusage braucht, liest die Quellen in einen neuen Store ein.
+- Bestandsstores werden nur ausdrücklich über `migrate_v1` übernommen (Abweichung aus Teilschritt 2, unten): Der alte DEK wird Store-DEK. Alte Records bleiben lesbar; neue Schreibvorgänge versiegeln. Ein solcher Store meldet **nie** `crypto_erased`, auch nicht für neue Dokumente. Wer die Zusage braucht, liest die Quellen in einen neuen Store ein.
 - Die Flags werden erst gesetzt, wenn alle `D`-Stellen versiegelt werden (Teilschritt 8). Vorher darf kein Produktweg versiegeln.
 - `B-304`, SSTable-Block-AAD: **bereits erledigt** (Format 6, Test `swapped_blocks_are_detected_since_v6`). Offen aus `B-304` bleibt im Formatschritt die Domänentrennung des WAL-Schlüssels (WAL nutzt den DEK unmittelbar); Rollback ganzer Dateien bleibt außerhalb dieses Schritts.
 
@@ -121,6 +121,12 @@ Je Teilschritt ein Auftrag. Alle zahlen auf `L-7` ein; kein Schritt allein erfü
 | 6 | `journal.log` und HNSW-Snapshot unter Store-DEK, WAL-Domänentrennung (`B-596`, `B-304`). `erasure/journal.rs`, `lsm/ops/compaction.rs`, `wal/mfw5.rs` | `encrypted_index_snapshot_is_not_stored_in_plaintext` aktivieren; Bytesuche nach `doc_key` im Journal | Versiegelung abschalten | `L-3`; `-p contextra-store --features fault-injection --test fault` |
 | 7 | Verwaiste DEKs einsammeln. `lsm/recovery.rs` | Absturz zwischen `ensure_keys` und Commit, danach Anzahl wie vorher; mit Quarantäne bleibt alles | Sammeln vor dem Replay | `L-7`, `L-2`; `-p contextra-store orphan` |
 | 8 | Aktivierung: Flags setzen, neue Stores versiegeln, `CryptoErased` bleibt bis `AP5` `CapabilityUnsupported`. `lsm/recovery.rs`, `manifest/v3.rs`, `contextra/src/{builder,ingest,erase}.rs` (`doc_key` als MAC, `verify_erased` leitet ihn gleich ab) | Neuer Store trägt beide Flags, migrierter nur `DOC_DEK`; unversiegelter Record im neuen Store ist ein Fehler; die URI-Kanarie steht in keinem Schlüssel; Ingest-Messung | `SEALED_SINCE_GENESIS` auch beim Migrieren setzen | `L-7`; Workspace-Gate |
+
+### Teilschritt 2: Stand und Abweichung (2026-12-24)
+
+**Umgesetzt** (`contextra-store/src/lsm/keys.rs`): Ein neuer verschlüsselter Store legt `keys.hdr` v2 und `keys/subjects.kdb` an, sein Store-DEK verschlüsselt Dateien und WAL. Das `MANIFEST` v3 trägt `store_id` und `epoch_kek_id`; eine offene Rotation wird beim Öffnen und im Passphrasenwechsel zuerst dort verankert, erst dann wird der alte Platz genullt. Die KDF-Kosten folgen dem Profil. Es gibt keine neuen `MANIFEST`-Flags: Ältere Programmstände lehnen den Store an `keys.hdr` ab (Test `alter_leser_und_oeffnen_ohne_passphrase_lehnen_ab`).
+
+**Abweichung:** Bestandsstores mit `keys.hdr` v1 werden beim Öffnen **nicht** migriert. Sie öffnen unverändert, auch der Passphrasenwechsel bleibt v1. `migrate_v1` ist nur an `LsmStorage::migrate_keys_v1` angebunden, das kein Produktweg aufruft. Grund: Die Übernahme ist nicht umkehrbar (ältere Programmstände öffnen den Store danach nicht mehr, und `keys/subjects.kdb` wird zum neuen Totalverlustpfad), und der Sicherungs- und Wiederherstellweg ist nicht entschieden („Offen für den Besitzer“ Nr. 3). Ein `keys.hdr` v1 neben einem `MANIFEST` mit Epoche wird als zurückgespielt abgelehnt. Folge für Teilschritt 8: Ein nicht übernommener Bestand hat keine Registratur, kann also weder `DOC_DEK` tragen noch Dokumente versiegeln.
 
 ## Offene Risiken
 

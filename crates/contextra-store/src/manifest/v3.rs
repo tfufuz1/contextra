@@ -757,8 +757,7 @@ pub(crate) struct ManifestEdit {
     removed: BTreeSet<u64>,
     checkpoint: Option<WalCheckpoint>,
     confirmed: Option<WalPosition>,
-    /// Epoche des Schlüsselregisters (`D-215`: nach `keys.hdr`, vor dem Nullen). Setzen wird sie
-    /// der Store, sobald er das Register führt (`B-300`).
+    /// Epoche des Schlüsselregisters (`D-215`: nach `keys.hdr`, vor dem Nullen).
     epoch_kek_id: Option<NonZeroU64>,
     extensions: Vec<(u16, Option<Vec<u8>>)>,
 }
@@ -815,6 +814,12 @@ impl ManifestEdit {
         Ok(self.extension(EXT_DERIVED_FILES, Some(bytes)))
     }
 
+    /// Verankert die Epoche des Schlüsselregisters; sie darf nie zurückgehen.
+    pub(crate) fn epoch_kek_id(mut self, epoch: NonZeroU64) -> Self {
+        self.epoch_kek_id = Some(epoch);
+        self
+    }
+
     /// Setzt eine Erweiterung aus [`KNOWN_EXTENSIONS`]; `None` entfernt sie.
     fn extension(mut self, tag: u16, value: Option<Vec<u8>>) -> Self {
         self.extensions.push((tag, value));
@@ -859,6 +864,14 @@ pub(crate) fn load(
     dir: &Path,
     mac_key: Option<&ManifestMacKey>,
 ) -> Result<Option<ManifestV3>> {
+    match read_file(vfs, dir)? {
+        Some(bytes) => ManifestV3::decode(&bytes, mac_key).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Liest die ganze Datei in den geprüften Größengrenzen; `None`, wenn sie fehlt.
+fn read_file(vfs: &dyn Vfs, dir: &Path) -> Result<Option<Vec<u8>>> {
     let path = dir.join(FILE_NAME);
     if !vfs.exists(&path)? {
         return Ok(None);
@@ -875,8 +888,46 @@ pub(crate) fn load(
     if read_full(file.as_ref(), &mut bytes)? != len {
         return Err(corrupt("Datei kürzer als ihre gemeldete Länge"));
     }
-    ManifestV3::decode(&bytes, mac_key).map(Some)
+    Ok(Some(bytes))
 }
+
+/// Kennung und Schlüssel-Epoche, ohne MAC gelesen (nur Digest geprüft). Sie wählen beim Öffnen
+/// die Schlüssel, mit deren Store-DEK erst der MAC prüfbar ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct KeyIdentity {
+    pub(crate) store_id: [u8; 16],
+    /// 0, solange keine Epoche verankert ist.
+    pub(crate) epoch_kek_id: u64,
+}
+
+/// Liest [`KeyIdentity`]; `None`, wenn kein `MANIFEST` existiert.
+///
+/// # Errors
+/// Wie [`load`] ohne den MAC.
+pub(crate) fn peek_key_identity(vfs: &dyn Vfs, dir: &Path) -> Result<Option<KeyIdentity>> {
+    let Some(bytes) = read_file(vfs, dir)? else {
+        return Ok(None);
+    };
+    let (signed, hash) = bytes
+        .split_last_chunk::<32>()
+        .ok_or_else(|| corrupt("Digest fehlt"))?;
+    if blake3::hash(signed) != blake3::Hash::from(*hash) {
+        return Err(corrupt("Digest stimmt nicht"));
+    }
+    let mut r = Reader(signed);
+    r.take(STORE_ID_OFFSET)?;
+    let store_id = r.array()?;
+    r.take(EPOCH_OFFSET - STORE_ID_OFFSET - 16)?;
+    let epoch_kek_id = r.u64()?;
+    Ok(Some(KeyIdentity {
+        store_id,
+        epoch_kek_id,
+    }))
+}
+
+/// Feldlagen laut Modul-Doku.
+const STORE_ID_OFFSET: usize = 32;
+const EPOCH_OFFSET: usize = 112;
 
 /// Prüft nur die Kennung des `MANIFEST` in `dir`; dafür braucht es keinen Schlüssel.
 ///

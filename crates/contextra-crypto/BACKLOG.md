@@ -30,7 +30,7 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 - Zurückrollen ganzer Dateien (`keys.hdr`, SSTable, `sealed_blob`; AAD dort nur Magic und Klasse) wird nicht erkannt. Eine alte Kopie von `keys.hdr` samt alter Passphrase öffnet auch alle späteren Daten, weil der DEK beim Wechsel bleibt.
 - Der DEK ist zugleich AEAD-Schlüssel der WAL-Frames und HKDF-PRK der Dateischlüssel (keine Domänentrennung für WAL).
 - Der WAL-Nonce-Präfix `boot_random` kommt aus `SeededRng::from_entropy` (`lsm/actor.rs:394`, `io_seam/env.rs:34`), laut `contextra-ports/src/rng.rs` ausdrücklich nicht kryptografisch.
-- `store` legt `keys.hdr` immer mit `KdfParams::DEFAULT` an (`lsm/recovery.rs:72`); das `Micro`-Profil (19 MiB, `p = 1`) aus `SPEC §9.1` ist nicht angeschlossen.
+- Erledigt (`D-229` Teilschritt 2): Neue Stores leiten mit `KdfParams::for_profile` ab.
 - Ohne Passphrase und mit entferntem `keys.hdr` hält `preflight` (`lsm/recovery.rs:186`) das Verzeichnis für unverschlüsselt. Ob danach Daten verändert werden (WAL-Abschneiden), ist ungeprüft.
 - `docs/SPEC.md:474` und `docs/OFFENE_BEFUNDE_UND_BENCHMARKS.md:101` nennen noch `p = 1`.
 
@@ -67,7 +67,8 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 - Obergrenze (`leaves::check_capacity`): 520.199 DEKs, davon halten andere Arten als `Hold` den unbelegten Teil von 1.021 Plätzen frei (höchstens 519.178). Vorher kommt `ContextraError::LimitExceeded`, ohne Schreibzugriff; das gilt auch für `ensure_key` (vorher `InvalidInput`).
 - Für den Store (`D-229`): `ids(kind)` zählt ohne I/O auf, `with_ciphers` liest je Schlüsseldatei einmal; die Reihenfolge der Aufrufe folgt den Dateien, nicht der Eingabe. Ungemessen: Öffnungs- und Lesezeit bei vielen Blättern (`L-9`, `AB-6`).
 - Rot-Proben Sammelanlage: Schleife über Einzelanlagen (Sync-Zählung, Absturz, Sammelöffnen rot), Blätter erst nach der Wurzel (Absturzpunkt 14, `KeepAll`, Öffnen scheitert), ohne `check_capacity` (`Ok(519179)`).
-- `create` ersetzt eine vorhandene `subjects.kdb` nur mit `NoAnchoredEpoch::from_manifest(0)`. Der Store muss die Epoche 1 verankern, bevor er mit `store_key_manager` Daten verschlüsselt: Das Methodenpaar erzwingt das nicht.
+- `create` ersetzt eine vorhandene `subjects.kdb` nur mit `NoAnchoredEpoch::from_manifest(0)`. Der Store muss die Epoche 1 verankern, bevor er mit `store_key_manager` Daten verschlüsselt: Das Methodenpaar erzwingt das nicht. `contextra-store/src/lsm/keys.rs` tut das.
+- Für den Store ergänzt (2026-12-24): `inspect_keys_header` (Format, `store_id`, Epoche ohne Passphrase, nicht authentifiziert) und `verify_passphrase`; `change_passphrase` prüft die alte Passphrase nicht selbst.
 - Schlüsseldateien werden nur über `keys_file::read_bounded` gelesen (Länge vor Allokation); neue Lesestellen ebenso.
 - Stand 2026-12-23: Einbindung `50135808d`, danach `dcaa3b1ae` (`HOLD_PROTECTED` gestrichen), `f7680dce8` (`NoAnchoredEpoch`), `bae1a964f` (`B-310`), `572fa7da6` (`B-309`), `80de88a7f` (begrenzte Längen). Crate-Suite (147 Tests), beide Clippy-Läufe und `cargo deny` grün. `ed25519-dalek 3` bringt `sha2 0.11`/`digest 0.11` doppelt in den Baum (nur Warnung).
 - Löschnachweis v4 (`B-301`): `src/deletion_proof.rs`; Prüfer nimmt Schlüssel und `store_id` nur vom Aufrufer.

@@ -79,6 +79,7 @@ pub mod catalog_state;
 pub mod config;
 pub(crate) mod engine;
 pub(crate) mod guard;
+mod keys;
 pub(crate) mod lifetime;
 mod validate;
 

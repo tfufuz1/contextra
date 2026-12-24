@@ -57,6 +57,8 @@ pub struct LsmStorage {
     pub snapshot_registry: Arc<SnapshotRegistry>,
     /// Durable Checkpoint-Pins hinter `pin_checkpoint`/`unpin_checkpoint`.
     pub(super) pins: Arc<super::pins::DurablePins>,
+    /// Schlüsselregistratur eines verschlüsselten Stores mit `keys.hdr` v2 (`lsm::keys`).
+    pub(super) key_registry: Option<super::keys::KeyRegistry>,
     /// Persistent CompactionEngine instance.
     pub(super) compaction_engine: Arc<CompactionEngine>,
     pub(super) manifest: crate::manifest::Manifest,

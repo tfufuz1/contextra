@@ -222,7 +222,7 @@ async fn ciphertext_without_keys_hdr_and_passphrase_rejected() {
 }
 
 /// `B-563`: Ein neuer `Micro`-Store trägt die Kosten aus `KdfParams::MICRO` in `keys.hdr`
-/// (`magic[4] | kdf:u8 | m_kib:u32 | t_cost:u32 | p:u8 | …`).
+/// (v2: `p:u8` an Byte 41, `m_kib:u32` ab 44, `t_cost:u32` ab 48, `D-215`).
 #[tokio::test]
 async fn new_micro_store_uses_micro_kdf_params() {
     let tmp = TempDir::new().expect("temp dir");
@@ -233,9 +233,10 @@ async fn new_micro_store_uses_micro_kdf_params() {
     write_one(cfg).await;
     let header = std::fs::read(tmp.path().join("keys.hdr")).expect("keys.hdr");
     let micro = contextra_crypto::KdfParams::MICRO;
-    assert_eq!(header[5..9], micro.m_kib.to_le_bytes());
-    assert_eq!(header[9..13], micro.t_cost.to_le_bytes());
-    assert_eq!(u32::from(header[13]), micro.p_cost);
+    assert!(header.starts_with(b"CKH2"));
+    assert_eq!(header[44..48], micro.m_kib.to_le_bytes());
+    assert_eq!(header[48..52], micro.t_cost.to_le_bytes());
+    assert_eq!(u32::from(header[41]), micro.p_cost);
 }
 
 /// Falsche Passphrase: typisierter Fehler, kein Schreibzugriff.

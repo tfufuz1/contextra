@@ -19,7 +19,6 @@ use crate::wal::mfw5::{
     discard_unstarted_segment, list_mfw5_segments, unsealed_segment, unstarted_segment,
     Mfw5ReplayReport, Mfw5SegmentReader, OpenReport, SegmentFacts,
 };
-use crate::wal::KeyManager;
 use contextra_ports::gate::ReadGate;
 use contextra_ports::{
     CommitApplier, NoopCommitApplier, ResourceBudget, ResourceTracker, Vfs, WalOp,
@@ -44,43 +43,6 @@ fn map_fs_class(sys: SysFsClass) -> FsClass {
         SysFsClass::OverlayFs => FsClass::OverlayFs,
         SysFsClass::VirtioFs => FsClass::VirtioFs,
     }
-}
-
-/// WPS-09: Öffnet `keys.hdr` bzw. legt es in einem frischen Verzeichnis an.
-///
-/// Verschlüsselter Store ohne `keys.hdr` ⇒ `UnsupportedStoreVersion` (`D-92`, keine Migration
-/// aus `SALT`/`KDF`), ohne Schreibzugriff. Neu angelegt wird nur, wenn noch keine Daten liegen;
-/// danach macht `sync_dir` den Eintrag dauerhaft, bevor irgendetwas verschlüsselt geschrieben wird.
-async fn open_or_create_keys(
-    store_io: &crate::io_seam::StoreIo,
-    dir: &std::path::Path,
-    passphrase: &contextra_crypto::SecretString,
-    profile: Option<contextra_types::DeploymentProfile>,
-) -> Result<KeyManager> {
-    let path = dir.join(contextra_crypto::keys_file::KEYS_FILE);
-    if store_io.vfs().exists(&path)? {
-        return Ok(KeyManager::unlock(
-            store_io.vfs().as_ref(),
-            dir,
-            passphrase,
-        )?);
-    }
-    if !directory_is_pristine(store_io, dir).await? {
-        return Err(ContextraError::UnsupportedStoreVersion {
-            found: "verschlüsselter Store ohne keys.hdr".into(),
-        });
-    }
-    let km = KeyManager::create(
-        store_io.vfs().as_ref(),
-        dir,
-        passphrase,
-        &profile.map_or(
-            contextra_crypto::KdfParams::DEFAULT,
-            contextra_crypto::KdfParams::for_profile,
-        ),
-    )?;
-    store_io.sync_dir(dir).await?;
-    Ok(km)
 }
 
 /// Zählt einen fehlgeschlagenen Aufräumschritt beim Öffnen und meldet ihn (`B-41a`, `D-182`).
@@ -269,7 +231,7 @@ async fn holds_ciphertext(
 /// `keys.hdr`. Ein Öffner legt `keys.hdr` vor dem MANIFEST an (beides atomar); wer in dieser
 /// Ordnung liest, sieht deshalb kein MANIFEST ohne das ältere `keys.hdr` und lehnt einen
 /// gerade entstehenden verschlüsselten Store nicht fälschlich ab.
-async fn preflight(
+pub(super) async fn preflight(
     config: &LsmConfig,
     store_io: &crate::io_seam::StoreIo,
 ) -> Result<StoreOpenKind> {
@@ -443,13 +405,13 @@ impl LsmStorage {
         // (`Fresh` → bestehend) oder verschlüsselt haben. Nur dieser Befund gilt.
         let open_kind = preflight(&config, &store_io).await?;
 
-        let key_manager = match config.encryption_passphrase.as_deref() {
-            Some(passphrase) => Some(Arc::new(
-                open_or_create_keys(&store_io, &config.path, passphrase, config.profile).await?,
-            )),
+        let keys = match config.encryption_passphrase.clone() {
+            Some(passphrase) => {
+                Some(super::keys::open_or_create(&config, passphrase, open_kind).await?)
+            }
             None => None,
         };
-
+        let key_manager = keys.as_ref().map(|k| Arc::clone(&k.key_manager));
         let health = Arc::new(super::health::HealthState::default());
         // `INV-DELETE-5`: `Regulated` verkürzt die Löschfrist, nie verlängert es sie.
         if config.profile == Some(contextra_types::DeploymentProfile::Regulated) {
@@ -489,13 +451,24 @@ impl LsmStorage {
         )?;
         let manifest = match open_kind {
             StoreOpenKind::Fresh => {
-                let mut store_id = [0u8; 16];
-                env.entropy.fill_key_bytes(&mut store_id)?;
+                let store_id = match keys.as_ref().and_then(|k| k.store_id) {
+                    Some(store_id) => store_id,
+                    None => {
+                        let mut store_id = [0u8; 16];
+                        env.entropy.fill_key_bytes(&mut store_id)?;
+                        store_id
+                    }
+                };
                 let profile = config.profile.map_or(ProfileId::STANDARD, ProfileId::from);
                 access.create(store_id, profile).await?
             }
             StoreOpenKind::Existing => access.open().await?,
         };
+        // `D-215`: Erst das `MANIFEST` mit der Epoche, dann die alten Schlüsselplätze nullen.
+        let key_registry = keys.and_then(|k| k.registry);
+        if let Some(registry) = &key_registry {
+            super::keys::anchor_pending(registry, &manifest).await?;
+        }
         #[cfg(all(not(contextra_loom), any(test, feature = "test-hooks")))]
         {
             let ledger = Arc::new(crate::file_ledger::FileLedger::new(config.path.clone()));
@@ -1389,6 +1362,7 @@ impl LsmStorage {
             erasure,
             erasure_boot_report,
             flush_ctx,
+            key_registry,
         };
 
         storage

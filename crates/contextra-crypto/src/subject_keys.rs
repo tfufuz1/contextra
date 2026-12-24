@@ -384,6 +384,43 @@ fn read_header(vfs: &dyn Vfs, dir: &Path) -> Result<ParsedV2> {
     ParsedV2::parse(&bytes)
 }
 
+/// Format und Klartextfelder eines vorhandenen `keys.hdr`, ohne Passphrase gelesen. Die Angaben
+/// sind **nicht** authentifiziert: Sie wählen nur den Öffnungsweg, die Prüfung folgt beim
+/// Entsperren.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeysHeaderKind {
+    /// `CKH1`: ein umhüllter Store-DEK, ohne Schlüsselmedium.
+    V1,
+    /// `CKH2` mit Schlüsselmedium `keys/subjects.kdb`.
+    V2 {
+        /// Kennung des Stores.
+        store_id: [u8; 16],
+        /// Epoche des aktuellen Epoch-KEK.
+        epoch_kek_id: u64,
+    },
+}
+
+/// Liest `keys.hdr` in `dir`; `None`, wenn es fehlt.
+///
+/// # Errors
+/// `Crypto` bei beschädigter Datei, `UnsupportedStoreVersion` bei unbekannten Flags, `Storage`
+/// bei Lesefehlern.
+pub fn inspect_keys_header(vfs: &dyn Vfs, dir: &Path) -> Result<Option<KeysHeaderKind>> {
+    let path = keys_path(dir);
+    if !vfs.exists(&path)? {
+        return Ok(None);
+    }
+    let bytes = read_bounded(vfs, &path, keys_v2::KEYS_V2_LEN)?;
+    if bytes.starts_with(b"CKH1") {
+        return Ok(Some(KeysHeaderKind::V1));
+    }
+    let header = ParsedV2::parse(&bytes)?.header;
+    Ok(Some(KeysHeaderKind::V2 {
+        store_id: header.store_id,
+        epoch_kek_id: header.epoch_kek_id,
+    }))
+}
+
 /// Prüft Zugehörigkeit und Abstand zum `MANIFEST` vor jeder teuren Ableitung.
 fn check_anchor(header: &HeaderV2, ctx: &KeyContext, manifest_epoch: u64) -> Result<()> {
     let epoch = header.epoch_kek_id;
@@ -1047,6 +1084,20 @@ impl SubjectKeyStore {
                 .remove(&at.dek_id);
         }
         Ok(Rotation { store: self })
+    }
+
+    /// Prüft, ob `passphrase` die aktuelle ist. [`Self::change_passphrase`] prüft das nicht.
+    ///
+    /// # Errors
+    /// `InvalidInput` mit derselben Meldung wie beim Entsperren; `Storage` bei I/O.
+    pub fn verify_passphrase(&self, passphrase: &SecretString) -> Result<()> {
+        let parsed = read_header(&*self.vfs, &self.dir)?;
+        let kek = derive_argon2id_key(
+            passphrase.expose(),
+            &parsed.header.salt,
+            &parsed.header.params,
+        )?;
+        parsed.open_passphrase(&kek).map(drop)
     }
 
     /// Neue Passphrase mit neuem Salt **und** neuem Epoch-KEK. Der Recovery-Slot bleibt gültig.

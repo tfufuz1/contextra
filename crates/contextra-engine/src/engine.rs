@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 
-use contextra_crypto::{InstallKey, KeyManager, KeyProvider, KeyResolveContext, SameDevicePolicy};
+use contextra_crypto::{InstallKey, KeyProvider, KeyResolveContext, SameDevicePolicy};
 use contextra_ports::CommitRequest;
 use contextra_store::erasure::pending_signal::PendingSignal;
 #[cfg(test)]
@@ -506,13 +506,13 @@ impl Engine {
         Ok(engine)
     }
 
-    /// Wechselt die Verschlüsselungspassphrase über `old` und `new` (`B-49b`, `D-191`).
+    /// Wechselt die Verschlüsselungspassphrase über `old` und `new` (`B-49b`, `D-191`, `D-215`).
     ///
-    /// Verpackt nur den DEK in `keys.hdr` neu; Nutzdaten bleiben unberührt.
-    /// Argon2id und atomares Schreiben laufen auf dem Blocking-Pool.
+    /// Nutzdaten bleiben unberührt; den Weg je nach `keys.hdr` wählt der Store
+    /// ([`LsmStorage::change_passphrase`]).
     ///
     /// # Errors
-    /// Fehler der Schlüsselanbieter oder von [`KeyManager::change_passphrase`].
+    /// Fehler der Schlüsselanbieter oder von [`LsmStorage::change_passphrase`].
     pub async fn change_passphrase(
         &self,
         old: &dyn KeyProvider,
@@ -525,13 +525,7 @@ impl Engine {
         };
         let old_secret = old.secret(&ctx)?;
         let new_secret = new.secret(&ctx)?;
-        let data_dir = self.data_dir.clone();
-        let vfs = Arc::clone(self.storage.vfs());
-        crate::compute_pool::run_background(move || {
-            KeyManager::change_passphrase(vfs.as_ref(), &data_dir, &old_secret, new_secret)
-                .map_err(ContextraError::from)
-        })
-        .await?
+        self.storage.change_passphrase(old_secret, new_secret).await
     }
 
     /// Öffnungs- und Recovery-Bericht des Stores (`B-700`, `D-183`): gekürzte WAL-Enden,

@@ -97,6 +97,7 @@ mod rollback_fail_closed;
 mod scan_limits_and_ranges;
 mod scan_prefix_blocks;
 mod scan_seek_and_lock_release;
+mod schluesselregister;
 mod sealed_read_path;
 mod seq_high_water_reopen;
 mod source_record;

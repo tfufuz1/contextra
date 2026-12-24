@@ -13,13 +13,6 @@ use std::rc::Rc;
 const STORE_ID: [u8; 16] = [7; 16];
 const NOW: u64 = 1_700_000_000_000;
 
-impl ManifestEdit {
-    fn epoch_kek_id(mut self, epoch: NonZeroU64) -> Self {
-        self.epoch_kek_id = Some(epoch);
-        self
-    }
-}
-
 fn dir() -> &'static Path {
     Path::new("/d")
 }
@@ -691,4 +684,14 @@ fn clock_never_runs_backwards() {
     let io = store.io.clone();
     let resumed = ManifestStore::resume(io, dir(), loaded, None, None, 0).unwrap();
     assert_eq!(resumed.current().clock_hwm_unix_ms, NOW + 10);
+}
+
+#[test]
+fn schluesselkennung_ohne_mac_liest_dieselben_felder() {
+    let vfs = CrashVfs::new(CrashSeed(1));
+    assert_eq!(peek_key_identity(&vfs, dir()).unwrap(), None);
+    full(&vfs, Some(key()));
+    let identity = peek_key_identity(&vfs, dir()).unwrap().unwrap();
+    assert_eq!(identity.store_id, STORE_ID);
+    assert_eq!(identity.epoch_kek_id, 1);
 }

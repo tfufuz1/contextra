@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use contextra_crypto::{KeyManager, SecretString};
+use contextra_crypto::{KeyContext, KeyManager, SecretString, SubjectKeyStore};
 use contextra_engine::relations::ChunkRelations;
 use contextra_engine::{
     CollectionHandle, DerivedPolicy, DocumentWrite, Engine, EngineConfig, EraseOptions, EraseStage,
@@ -301,21 +301,34 @@ fn lesen(vfs: &dyn Vfs, path: &Path) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+/// Store-DEK aus der Registratur (`keys.hdr` v2), zum Entschlüsseln beim Durchsuchen.
+fn store_schluessel(vfs: &Arc<dyn Vfs>, dir: &Path) -> KeyManager {
+    // Kennung und Schlüssel-Epoche stehen im Kopf des `MANIFEST` v3 ab Byte 32 und 112.
+    let manifest = lesen(vfs.as_ref(), &dir.join("MANIFEST")).unwrap();
+    SubjectKeyStore::open(
+        Arc::clone(vfs),
+        dir,
+        KeyContext {
+            store_id: manifest[32..48].try_into().unwrap(),
+            boot_epoch: 0,
+            profile: DeploymentProfile::Standard,
+        },
+        &SecretString::new(PASSPHRASE.to_string()),
+        u64::from_le_bytes(manifest[112..120].try_into().unwrap()),
+    )
+    .unwrap()
+    .store_key_manager()
+    .unwrap()
+}
+
 /// Durchsucht den Stand auf der Platte. Verschlüsselt zählt nur entschlüsselter Inhalt; die
 /// rohen Bytes werden trotzdem durchsucht, ein Treffer darin wäre Klartext am Schlüssel vorbei.
 pub async fn scannen(env: &Umgebung) -> Befund {
     let io = env.io();
     let vfs = Arc::clone(io.vfs());
-    let km: Option<Arc<KeyManager>> = env.verschluesselt.then(|| {
-        Arc::new(
-            KeyManager::unlock(
-                vfs.as_ref(),
-                &env.dir,
-                &SecretString::new(PASSPHRASE.to_string()),
-            )
-            .unwrap(),
-        )
-    });
+    let km: Option<Arc<KeyManager>> = env
+        .verschluesselt
+        .then(|| Arc::new(store_schluessel(&vfs, &env.dir)));
     let mut befund = Befund::default();
     // `checkpoint.anchor_tag` im Kopf des `MANIFEST` v3.
     let anker: [u8; 16] = lesen(vfs.as_ref(), &env.dir.join("MANIFEST"))

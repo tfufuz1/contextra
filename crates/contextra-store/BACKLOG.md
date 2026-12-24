@@ -57,7 +57,7 @@ Zu den startbaren Einträgen (`B-542`, `B-546` bis `B-549`, `B-528`) steht die a
 | `B-593` | P1 | **Löschfrist im Store (`DR1-13`): erledigt 2026-12-24.** Grabsteine und abgelöste Fassungen verschwinden zur Frist, auch bei ruhendem Store und über Neustarts; `Regulated` 24 h, sonst 7 Tage. Beschreibung und Reste unten unter „`B-593` — Löschfrist im Store“. Offen: `B-598`, `B-599`. | — | `INV-DELETE-5`, `INV-CLOCK-1` | Verifiziert |
 | `B-598` | P2 | **Fassade an die Store-Frist anschließen:** Der Store verkürzt nur, wenn `LsmConfig::profile = Regulated` (oder `compaction.tombstone_deadline`) gesetzt ist; CLI und MCP wählen kein Profil (`B-812`). Kurzlebige Aufrufe erreichen den Takt nicht sicher und sollen vor `close` `LsmStorage::run_deadline_maintenance` rufen (Änderung in `contextra`/`contextra-cli`). | `B-812` | `L-4` | Statisch geprüft |
 | `B-599` | P2 | **Altfassungen ohne Ablösung im KV:** Die alte Generation nach `CompactCutover` hat eigene Schlüssel und weder Grabstein noch neue Fassung; die Frist sieht sie nicht. Zu prüfen, ob `erase`/Fristlauf sie erfasst, sonst beim Cutover Grabsteine schreiben. Ebenso: SSTables aus Ständen vor `B-593` haben Stempel 0 und verfallen erst, wenn eine jüngere gestempelte Tabelle sie in ihr Fenster zieht. | `B-593` | `L-3`, `L-4` | Ungeprüft |
-| `B-573` | P2 | Schlüsselregister im Store anschließen (`D-222` Nr. 11): `store_id` und `epoch_kek_id` ins `MANIFEST` v3, `KeysDestroying` ruft `revoke` → `manifest_written` → `overwrite_previous`, danach `DeletionProof` v4. | `B-307`, `B-534`, `B-1060` | `D-215`, `D-216`, `D-221`, `D-222` | Soll |
+| `B-573` | P2 | Schlüsselregister (`D-222` Nr. 11). **Anschluss erledigt 2026-12-24** (`D-229` Teilschritt 2, unten „`B-573` — Registratur im Store“). Offen: `KeysDestroying` ruft `revoke` → `MANIFEST` → `overwrite_previous`, danach `DeletionProof` v4; ohne Dokument-DEKs (`D-229` Teilschritte 3 bis 8) gibt es noch nichts zu widerrufen, `CryptoErased` bleibt `CapabilityUnsupported`. | `D-229` Teilschritte 3 bis 8, `AP5` | `D-215`, `D-216`, `D-221`, `D-222`, `D-229` | Soll |
 | `B-575` | P2 | **Erledigt (gegenstandslos), 2026-12-24.** `ACT7` ist im Code entfernt (kein Treffer für `ACT7` in `contextra-store/src`; die Quellen stehen als KV-Zeilen in den SSTables). Ein Store aus der `ACT7`-Zeit hat kein `MANIFEST` v3 und wird beim Öffnen mit `UnsupportedStoreVersion` abgelehnt, ohne ihn zu verändern (`manifest/mod.rs::inspect_store_format`, `v3::check_format`; Test `tests/fault/v3_actor_faults.rs`). Es gibt keine Übernahme, also keinen Altbestand, den der Store lesen oder bereinigen könnte. Alte Verzeichnisse löscht der Betreiber. | — | `D-222` Nr. 2 | Statisch geprüft |
 | `B-579` | P3 | **`ExternalHardlink`, Grenzen aus `B-571`:** (1) Ein atomares Ersetzen unter demselben Namen (`write_atomic`, z. B. `actor_state-{cut_seq}.bin` bei unveränderter `cut_seq`) lässt einen zweiten Namen des alten Inhalts unbemerkt; nur `pending-delete` liest die Namenszahl. (2) Die Zahl steht nur im Speicher: Nach Absturz zwischen Entfernen und Siegel fehlt die Ausnahme. (3) Quarantäne und `orphan/`-Ablauf beim Öffnen zählen nicht. Roter Test je Fall. Nicht in `inventory.rs` lösbar: (1) braucht die Namenszahl vor dem Ersetzen, (2) Dauerhaftigkeit in `erasure/pending.rs`, (3) `quarantine.rs`/`recovery.rs`. Stand: nur geprüft, kein Code, kein roter Test. | — | `D-222` Nr. 6 | Statisch geprüft |
 
@@ -96,6 +96,16 @@ Reihenfolge, Umfang, Gates und Abbruchregeln je Welle: `D-207` Abschnitt 6.1. Ro
 ## Implementierungsspezifikation je Aufgabe
 
 Je Eintrag: Befund am Code (Datei:Zeile, Stand `f1627896c`), Ziel, Umsetzungsschritte, roter Test zuerst, Abnahme, Fallstricke. Die Tabelle oben bleibt die Übersicht; hier steht, was zu tun ist. Zeilenangaben sind Stand des genannten Commits — verbindlich ist das Symbol (`D-209` Abschnitt 7).
+
+### `B-573` — Registratur im Store (`D-229` Teilschritt 2, 2026-12-24)
+
+- `src/lsm/keys.rs`: Ein neuer verschlüsselter Store legt `keys.hdr` v2 und `keys/subjects.kdb` an (KDF nach Profil), sein Store-DEK ersetzt den v1-DEK. `LsmStorage::change_passphrase` prüft die alte Passphrase, rotiert Salt und Epoch-KEK, schreibt `epoch_kek_id` ins `MANIFEST` und nullt erst dann den alten Platz; die Engine ruft nur noch diese Methode.
+- **Bestände mit `keys.hdr` v1 bleiben v1.** `LsmStorage::migrate_keys_v1` ist die einzige Anbindung von `migrate_v1`; kein Produktweg ruft sie auf (Sicherungsweg offen, `D-229`). v1 neben einem `MANIFEST` mit Epoche wird abgelehnt.
+- Kennung und Epoche liest das Öffnen ohne MAC (`manifest/v3.rs::peek_key_identity`), weil der MAC-Schlüssel erst aus dem Store-DEK folgt. `SubjectKeyStore::open` kann deshalb Schlüsseldateien neu schreiben, bevor der MAC geprüft ist.
+- Fallstrick: Wer eine Rotation nicht im `MANIFEST` verankert, bevor er `manifest_written` meldet, merkt es erst nach der zweiten: `keys.hdr` eilt dann um zwei voraus und der Store öffnet nicht mehr.
+- Belege: `tests/core/schluesselregister.rs` (Altleser fail-closed, v1 unverändert, Wechsel, Übernahme, Bytesuche), `tests/fault/schluessel_absturz.rs` (Absturz beim Anlegen, Wechsel und bei der Übernahme, drei Politiken; `DropUnsynced` trifft die ersten 60 Operationen einzeln, danach jede zehnte). Neue Dateiarten stehen schon auf der Positivliste (`erasure/inventory.rs`).
+- Ungemessen: Öffnungszeit mit Registratur. Jede Registratur belegt zwei Seiten im Speichertresor (Obergrenze 512 KiB je Prozess, also höchstens rund 60 offene verschlüsselte Stores).
+- Offen: Recovery-Slot (`enable_recovery`) hat keine Schnittstelle; Sicherungs- und Wiederherstellweg fehlt (`D-229` „Offen für den Besitzer“ Nr. 3).
 
 ### `B-585` — Umschaltplan auf `Single-Truth-8R` (`DR1-14`)
 
@@ -156,8 +166,8 @@ Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand 
 | `L-3` | `loeschkette_reste`, `erasure_canary_matrix`, `wps_erase_segments`, `data_dir_inventory`, `b583_segment_loss` | Verifiziert; `IndexCache` gibt es noch nicht (`B-536`), `MANIFEST`/Katalog nur über die Bytesuche über alle Dateien |
 | `L-4` | nur Quarantäne-Alter (`erasure/mod.rs:quarantine_restart_tests`); `retired_at_unix_ms` ohne Store-Test, Frist in `contextra/tests/ps_loeschen.rs` | Fehlt (`AP2`) |
 | `L-5` | `data_dir_inventory::fremde_datei_verhindert_nur_das_siegel`, `seg_rewrite_enospc_is_pending_never_sealed`, `loeschkette_reste::unknown_files_keep_the_order_open` | Verifiziert für das Siegel; `basis` erst Engine und Fassade |
-| `L-6` | keine Schnittstelle im Store außer `LsmConfig::encryption_passphrase` | Fehlt hier (`AP7`) |
-| `L-7` | `contextra-crypto`: `tests/subject_keys.rs` (Widerruf, Absturz je Schritt), `subject_keys_leaves.rs`, `deletion_proof.rs` | Statisch für Crypto; am Store nicht angeschlossen (`B-573`) |
+| `L-6` | `LsmConfig::encryption_passphrase`, `LsmStorage::change_passphrase` (`tests/core/schluesselregister.rs`) | Teilweise; Rest `AP7` |
+| `L-7` | `contextra-crypto`: `tests/subject_keys.rs` (Widerruf, Absturz je Schritt), `subject_keys_leaves.rs`, `deletion_proof.rs` | Statisch für Crypto; Store nutzt die Registratur nur für den Store-DEK, noch keine Dokument-DEKs (`B-573`) |
 | `L-8` | `subject_keys.rs:widerruf_entfernt_nur_das_subjekt_und_hold_bleibt_lesbar`; im Store setzt niemand `holds` | Fehlt (`AP4`, `AP6`) |
 | `L-9` | keiner | Fehlt (`AP8`) |
 
