@@ -18,7 +18,7 @@ use contextra_arch_tests::public_api_ast::{analyze, Report};
 // immer richtig, Anheben braucht eine Begründung. Ziel der SPEC-IMPL-DR2 §6.4 (nach `B-356`
 // <= 96) ist erreicht.
 // Opt-in: 6 `rabitq`, 2 `adaptive-ef`.
-const STANDARD_BUDGET: usize = 87;
+const STANDARD_BUDGET: usize = 80;
 const OPT_IN_BUDGET: usize = 8;
 const HIDDEN_BUDGET: usize = 0;
 
