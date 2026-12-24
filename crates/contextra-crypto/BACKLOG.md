@@ -14,7 +14,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-301` | P2 | Rest: PII-freie HMAC-/Ed25519-Auditkette (`b44620591`). `DeletionProof` v4 samt Prüfer ist umgesetzt. Erst schreiben, wenn es einen Nutzer gibt. | erster Nutzer | `D-203`, `D-216` | Soll |
 | `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“); SSTable-AAD erledigt. | — | `SPEC §9.1` | Statisch geprüft |
-| `B-308` | P3 | Sammelanlage von DEKs (`ensure_keys`) für den Ingest: Einzeln kostet ein neuer DEK im Blatt vier `fdatasync` und zwei neu geschriebene Tabellen. | — | `D-221` | Statisch geprüft |
+| `B-308` | P3 | Rest: Ingest-Zeit vorher und nachher messen. `ensure_keys` steht (Sync-Werte unten), hat aber noch keinen Aufrufer. | `D-229` Teilschritt 5 | `D-221`, `D-229` | Soll |
 | `B-311` | P3 | `README.md`: Minimalbeispiel und Typnamen (`aead::seal_record_with_nonce`, `dek::Dek`, `secret::SecretKey`, `UnitKey`, Reifegrad `stable`) gibt es im Code nicht oder widersprechen `capabilities.toml` (`beta`). | — | — | Statisch geprüft |
 
 ## Lücken der Registratur (statisch geprüft)
@@ -62,7 +62,11 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 
 ## Wissen für Änderungen
 
-- Registratur (`B-300`, `B-307`): Schreibfolge im Modulkopf von `src/subject_keys.rs`. Jede Blattänderung erzeugt einen neuen Blatt-KEK, sonst öffnete eine alte Kopie der Wurzel spätere Einträge und zwei Plätze derselben Epoche wären nicht unterscheidbar. `wipe_medium` braucht keine Schlüssel und ist wiederholbar. Ein `ensure_key` in einem Blatt kostet vier `fdatasync` (`B-308`). Höchstens 1.024 `RecordCipher` liegen im Cache.
+- Registratur (`B-300`, `B-307`): Schreibfolge im Modulkopf von `src/subject_keys.rs`. Jede Blattänderung erzeugt einen neuen Blatt-KEK, sonst öffnete eine alte Kopie der Wurzel spätere Einträge und zwei Plätze derselben Epoche wären nicht unterscheidbar. `wipe_medium` braucht keine Schlüssel und ist wiederholbar. Höchstens 1.024 `RecordCipher` liegen im Cache.
+- Sammelanlage (`B-308`, `D-229` Teilschritt 1, 2026-12-24): `ensure_keys(kind, ids)` braucht `2k + 2` Sync-Aufrufe für `k` vorhandene Blätter, ein neues Blatt zusätzlich Datei- und Verzeichnis-Sync. Gültig wird alles mit der einen Wurzel. `ensure_key` ist derselbe Weg mit einer Kennung. Gemessen im Test für 64 neue DEKs (einzeln → gesammelt): nur Wurzel 128 → 2, ein Blatt 256 → 4, zwei Blätter 256 → 6. Scheitert erst das Nullen der alten Plätze, meldet der Aufruf einen Fehler, obwohl die Schlüssel schon dauerhaft sind (Instanz gesperrt, neu öffnen; Wiederholen ist idempotent).
+- Obergrenze (`leaves::check_capacity`): 520.199 DEKs, davon halten andere Arten als `Hold` den unbelegten Teil von 1.021 Plätzen frei (höchstens 519.178). Vorher kommt `ContextraError::LimitExceeded`, ohne Schreibzugriff; das gilt auch für `ensure_key` (vorher `InvalidInput`).
+- Für den Store (`D-229`): `ids(kind)` zählt ohne I/O auf, `with_ciphers` liest je Schlüsseldatei einmal; die Reihenfolge der Aufrufe folgt den Dateien, nicht der Eingabe. Ungemessen: Öffnungs- und Lesezeit bei vielen Blättern (`L-9`, `AB-6`).
+- Rot-Proben Sammelanlage: Schleife über Einzelanlagen (Sync-Zählung, Absturz, Sammelöffnen rot), Blätter erst nach der Wurzel (Absturzpunkt 14, `KeepAll`, Öffnen scheitert), ohne `check_capacity` (`Ok(519179)`).
 - `create` ersetzt eine vorhandene `subjects.kdb` nur mit `NoAnchoredEpoch::from_manifest(0)`. Der Store muss die Epoche 1 verankern, bevor er mit `store_key_manager` Daten verschlüsselt: Das Methodenpaar erzwingt das nicht.
 - Schlüsseldateien werden nur über `keys_file::read_bounded` gelesen (Länge vor Allokation); neue Lesestellen ebenso.
 - Stand 2026-12-23: Einbindung `50135808d`, danach `dcaa3b1ae` (`HOLD_PROTECTED` gestrichen), `f7680dce8` (`NoAnchoredEpoch`), `bae1a964f` (`B-310`), `572fa7da6` (`B-309`), `80de88a7f` (begrenzte Längen). Crate-Suite (147 Tests), beide Clippy-Läufe und `cargo deny` grün. `ed25519-dalek 3` bringt `sha2 0.11`/`digest 0.11` doppelt in den Baum (nur Warnung).

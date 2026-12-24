@@ -10,8 +10,10 @@
 //! 4. der Aufrufer schreibt sein `MANIFEST` ([`Rotation::manifest_written`]),
 //! 5. erst dann werden die alten Plätze überschrieben ([`Anchored::overwrite_previous`]).
 //!
-//! Ein neuer DEK braucht nur 1, 2 und 5: Er macht nichts Altes ungültig. Umgeschaltet wird immer in
-//! der Wurzel; ein Blattplatz gilt nur, wenn ihn der KEK aus der gültigen Wurzel öffnet.
+//! Neue DEKs brauchen nur 1, 2 und 5: Sie machen nichts Altes ungültig. Umgeschaltet wird immer in
+//! der Wurzel; ein Blattplatz gilt nur, wenn ihn der KEK aus der gültigen Wurzel öffnet. Eine
+//! Sammelanlage ([`SubjectKeyStore::ensure_keys`]) führt Schritt 1 für jedes betroffene Blatt aus
+//! und wird mit der einen Wurzel aus Schritt 2 als Ganzes gültig.
 //!
 //! Solange Schritt 4 fehlt, ist jede weitere Änderung gesperrt: `keys.hdr` darf dem `MANIFEST`
 //! höchstens um eins vorauseilen. Scheitert ein Schreibschritt, ist der Zustand auf dem Medium
@@ -20,7 +22,7 @@
 //! **Grenze:** Überschreiben und Entfernen vernichten auf SSD, CoW- und Journal-Dateisystemen
 //! nichts garantiert (`SPEC §9.2`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -140,9 +142,8 @@ struct SlotRef<'a> {
     generation: u64,
 }
 
-/// Geschriebenes, noch nicht gültiges Blatt und die Wurzel, die es gültig macht.
+/// Geschriebenes, noch nicht gültiges Blatt.
 struct StagedLeaf {
-    root: KeyTable,
     nr: u16,
     state: LeafState,
     /// `dek_id` des Blatt-KEK, wenn das Blatt neu ist.
@@ -150,11 +151,11 @@ struct StagedLeaf {
 }
 
 /// Was eine Schreibfolge an den Tabellen ändert.
-enum Change {
-    /// Nur der Epoch-KEK wechselt.
-    None,
-    Root(KeyTable),
-    Leaf(StagedLeaf),
+#[derive(Default)]
+struct Change {
+    /// Neue Wurzel; `None`, wenn nur der Epoch-KEK wechselt. Sie macht `leaves` gültig.
+    root: Option<KeyTable>,
+    leaves: Vec<StagedLeaf>,
 }
 
 fn next_generation(generation: u64) -> Result<u64> {
@@ -722,33 +723,36 @@ impl SubjectKeyStore {
         }
     }
 
-    /// Schreibt `table` unter neuem KEK in Blatt `nr` und bereitet die passende Wurzel vor. Gültig
-    /// wird beides erst mit dieser Wurzel. Der KEK wechselt auch beim bloßen Ergänzen: So öffnet
-    /// eine alte Kopie der Wurzel keinen späteren Stand des Blatts.
+    /// Schreibt `table` unter neuem KEK in Blatt `nr` und trägt den KEK in die Wurzel von `change`
+    /// ein. Gültig wird beides erst mit dieser Wurzel. Der KEK wechselt auch beim bloßen Ergänzen:
+    /// So öffnet eine alte Kopie der Wurzel keinen späteren Stand des Blatts.
     ///
-    /// `reserved` ist eine vergebene, noch nicht eingetragene `dek_id`. Lässt `poisoned` gesetzt,
-    /// bis der Aufrufer den Stand übernommen hat.
+    /// `reserved` sind vergebene, noch nicht eingetragene `dek_id`. Lässt `poisoned` gesetzt, bis
+    /// der Aufrufer den Stand übernommen hat.
     fn stage_leaf(
         &mut self,
+        change: &mut Change,
         nr: u16,
         table: &KeyTable,
         epoch: u64,
-        reserved: Option<NonZeroU32>,
-    ) -> Result<StagedLeaf> {
+        reserved: &mut BTreeSet<u32>,
+    ) -> Result<()> {
         let policy = self.ctx.policy();
         let mut kek = Zeroizing::new([0u8; 32]);
         crate::zufall::fuellen(kek.as_mut_slice())?;
         let existing = self.directory.leaves().get(usize::from(nr)).copied();
+        let base = change.root.as_ref().unwrap_or(&self.table);
         let (root, generation, new_kek_id) = match existing {
             Some(state) => {
                 let generation = next_generation(state.generation)?;
-                let root = self.table.with_leaf_kek(nr, &kek, epoch, policy)?;
+                let root = base.with_leaf_kek(nr, &kek, epoch, policy)?;
                 (root, generation, None)
             }
             None => {
                 let id = leaves::unused_dek_id(random_u32, |c| {
-                    reserved.is_some_and(|r| r.get() == c) || self.directory.leaf_of(c).is_some()
+                    reserved.contains(&c) || self.directory.leaf_of(c).is_some()
                 })?;
+                reserved.insert(id.get());
                 let entry = Entry {
                     kind: kdb::KIND_LEAF_KEK,
                     dek_id: id.get(),
@@ -756,7 +760,7 @@ impl SubjectKeyStore {
                     key: &kek,
                     created_epoch: epoch,
                 };
-                (self.table.with_entry(&entry, policy)?, 0, Some(id.get()))
+                (base.with_entry(&entry, policy)?, 0, Some(id.get()))
             }
         };
         let slot = SlotRef {
@@ -768,8 +772,8 @@ impl SubjectKeyStore {
         };
         self.poisoned = true;
         self.write_slot(&slot, table)?;
-        Ok(StagedLeaf {
-            root,
+        change.root = Some(root);
+        change.leaves.push(StagedLeaf {
             nr,
             state: LeafState {
                 generation,
@@ -777,23 +781,22 @@ impl SubjectKeyStore {
                 stale: existing.is_some(),
             },
             new_kek_id,
-        })
+        });
+        Ok(())
     }
 
-    /// Übernimmt Wurzel und Blatt in den Speicher, nachdem beide auf dem Medium gültig sind.
+    /// Übernimmt Wurzel und Blätter in den Speicher, nachdem alle auf dem Medium gültig sind.
     fn adopt(&mut self, change: Change, generation: u64) -> Result<()> {
         self.generation = generation;
-        match change {
-            Change::None => {}
-            Change::Root(root) => self.table = root,
-            Change::Leaf(staged) => {
-                self.table = staged.root;
-                self.directory.set_leaf(staged.nr, staged.state)?;
-                if let Some(dek_id) = staged.new_kek_id {
-                    let at = Location { dek_id, leaf: None };
-                    self.directory
-                        .insert(kdb::KIND_LEAF_KEK, kdb::leaf_id(staged.nr), at)?;
-                }
+        if let Some(root) = change.root {
+            self.table = root;
+        }
+        for staged in change.leaves {
+            self.directory.set_leaf(staged.nr, staged.state)?;
+            if let Some(dek_id) = staged.new_kek_id {
+                let at = Location { dek_id, leaf: None };
+                self.directory
+                    .insert(kdb::KIND_LEAF_KEK, kdb::leaf_id(staged.nr), at)?;
             }
         }
         Ok(())
@@ -816,12 +819,7 @@ impl SubjectKeyStore {
             generation,
         };
         self.poisoned = true;
-        let root = match change {
-            Change::None => &self.table,
-            Change::Root(root) => root,
-            Change::Leaf(staged) => &staged.root,
-        };
-        self.write_slot(&slot, root)?;
+        self.write_slot(&slot, change.root.as_ref().unwrap_or(&self.table))?;
         Ok(generation)
     }
 
@@ -889,54 +887,127 @@ impl SubjectKeyStore {
             .and_then(|at| NonZeroU32::new(at.dek_id))
     }
 
-    /// Liefert den DEK zu `(kind, id_hash)` und legt ihn bei Bedarf dauerhaft an (ohne Rotation).
+    /// Alle `(id_hash, dek_id)` der Art `kind`, nach Hash geordnet; ohne I/O.
+    pub fn ids(&self, kind: KeyKind) -> impl Iterator<Item = ([u8; 16], NonZeroU32)> + '_ {
+        self.directory
+            .of_kind(kind.code())
+            .filter_map(|(id_hash, at)| Some((*id_hash, NonZeroU32::new(at.dek_id)?)))
+    }
+
+    /// Wie [`Self::ensure_keys`] für eine Kennung.
     ///
     /// # Errors
-    /// `InvalidInput` bei offener Rotation oder wenn Wurzel und alle Blätter voll sind; `Storage`
-    /// bei I/O.
+    /// Wie [`Self::ensure_keys`].
     pub fn ensure_key(&mut self, kind: KeyKind, id_hash: &[u8; 16]) -> Result<NonZeroU32> {
-        if let Some(id) = self.find(kind, id_hash) {
-            return Ok(id);
+        self.ensure_keys(kind, std::slice::from_ref(id_hash))?
+            .first()
+            .copied()
+            .ok_or(CryptoError::IntegrityViolation)
+    }
+
+    /// Liefert je Eintrag von `id_hashes` den DEK zu `(kind, id_hash)`, in derselben Reihenfolge,
+    /// und legt die fehlenden ohne Rotation an (`B-308`). Kehrt erst zurück, wenn sie dauerhaft
+    /// sind. Nach einem Abbruch oder Fehler sind alle fehlenden Kennungen angelegt oder keine.
+    ///
+    /// Geschrieben werden je betroffenem Blatt ein neuer Platz und eine Wurzel, dann werden die
+    /// alten Plätze genullt: `2k + 2` Sync-Aufrufe für `k` vorhandene Blätter.
+    ///
+    /// # Errors
+    /// `InvalidInput` bei offener Rotation; `Storage` mit `LimitExceeded`, wenn nicht alle Platz
+    /// haben (dann ist nichts geschrieben; andere Arten als `Hold` lassen 1 021 Plätze für
+    /// Aufbewahrungen frei), oder bei I/O.
+    pub fn ensure_keys(
+        &mut self,
+        kind: KeyKind,
+        id_hashes: &[[u8; 16]],
+    ) -> Result<Vec<NonZeroU32>> {
+        let mut seen = BTreeSet::new();
+        let missing: Vec<[u8; 16]> = id_hashes
+            .iter()
+            .filter(|h| self.find(kind, h).is_none() && seen.insert(**h))
+            .copied()
+            .collect();
+        if !missing.is_empty() {
+            self.create_keys(kind, &missing)?;
         }
+        id_hashes
+            .iter()
+            .map(|h| self.find(kind, h).ok_or(CryptoError::IntegrityViolation))
+            .collect()
+    }
+
+    /// Legt DEKs für `missing` an; die Kennungen sind verschieden und fehlen noch.
+    fn create_keys(&mut self, kind: KeyKind, missing: &[[u8; 16]]) -> Result<()> {
         self.ensure_anchored()?;
+        let holds = self.directory.of_kind(kdb::KIND_HOLD).count();
+        leaves::check_capacity(
+            kind.code(),
+            self.directory.dek_count(),
+            holds,
+            missing.len(),
+        )?;
+        let states = self.directory.leaves();
+        let root_used = self.table.len().saturating_sub(states.len());
+        let posts = leaves::plan(root_used, states, missing.len())?;
+
+        let mut reserved = BTreeSet::new();
+        let mut names = Vec::with_capacity(missing.len());
+        for &id_hash in missing {
+            let dek_id = leaves::unused_dek_id(random_u32, |c| {
+                reserved.contains(&c) || self.directory.leaf_of(c).is_some()
+            })?;
+            reserved.insert(dek_id.get());
+            names.push((id_hash, dek_id));
+        }
+
         let policy = self.ctx.policy();
         let epoch = self.header.epoch_kek_id;
-        let dek_id = leaves::unused_dek_id(random_u32, |c| self.directory.leaf_of(c).is_some())?;
-        let mut key = Zeroizing::new([0u8; 32]);
-        crate::zufall::fuellen(key.as_mut_slice())?;
-        let entry = Entry {
-            kind: kind.code(),
-            dek_id: dek_id.get(),
-            id_hash: *id_hash,
-            key: &key,
-            created_epoch: epoch,
-        };
-        let states = self.directory.leaves();
-        let place = leaves::place(self.table.len().saturating_sub(states.len()), states)?;
-        let (change, leaf) = match place {
-            Place::Root => (Change::Root(self.table.with_entry(&entry, policy)?), None),
-            Place::Leaf(nr) | Place::NewLeaf(nr) => {
-                let old = match place {
-                    Place::Leaf(_) => self.open_leaf(nr)?,
-                    _ => KeyTable::empty(),
+        let mut change = Change::default();
+        let mut locations = Vec::with_capacity(names.len());
+        let mut rest = names.as_slice();
+        for (place, count) in posts {
+            let (batch, tail) = rest
+                .split_at_checked(count)
+                .ok_or(CryptoError::IntegrityViolation)?;
+            rest = tail;
+            let leaf = match place {
+                // Steht im Plan immer vorn, also vor jedem Blatt-KEK dieser Wurzel.
+                Place::Root => {
+                    let root = self
+                        .table
+                        .with_new_deks(kind.code(), batch, epoch, policy)?;
+                    change.root = Some(root);
+                    None
+                }
+                Place::Leaf(nr) | Place::NewLeaf(nr) => {
+                    // Höchstens zwei Blatttabellen zugleich: alt und neu, danach neu und geprüft.
+                    let old = match place {
+                        Place::Leaf(_) => self.open_leaf(nr)?,
+                        _ => KeyTable::empty(),
+                    };
+                    let table = old.with_new_deks(kind.code(), batch, epoch, policy)?;
+                    drop(old);
+                    self.stage_leaf(&mut change, nr, &table, epoch, &mut reserved)?;
+                    Some(nr)
+                }
+            };
+            locations.extend(batch.iter().map(|&(id_hash, dek_id)| {
+                let at = Location {
+                    dek_id: dek_id.get(),
+                    leaf,
                 };
-                let table = old.with_entry(&entry, policy)?;
-                drop(old);
-                let staged = self.stage_leaf(nr, &table, epoch, Some(dek_id))?;
-                (Change::Leaf(staged), Some(nr))
-            }
-        };
+                (id_hash, at)
+            }));
+        }
+
         let epoch_kek = Zeroizing::new(*self.keks.epoch()?);
         let generation = self.write_next_root(&change, &epoch_kek, epoch)?;
         self.adopt(change, generation)?;
-        let at = Location {
-            dek_id: dek_id.get(),
-            leaf,
-        };
-        self.directory.insert(kind.code(), *id_hash, at)?;
+        for (id_hash, at) in locations {
+            self.directory.insert(kind.code(), id_hash, at)?;
+        }
         self.poisoned = false;
-        self.overwrite_stale()?;
-        Ok(dek_id)
+        self.overwrite_stale()
     }
 
     /// Entfernt den DEK zu `(kind, id_hash)` und rotiert den Epoch-KEK. Rotiert auch, wenn es
@@ -952,19 +1023,20 @@ impl SubjectKeyStore {
         self.ensure_anchored()?;
         let policy = self.ctx.policy();
         let located = self.directory.locate(kind.code(), id_hash);
-        let change = match located {
-            None => Change::None,
+        let mut change = Change::default();
+        match located {
+            None => {}
             Some(Location { leaf: None, .. }) => {
-                Change::Root(self.table.without(kind.code(), id_hash, policy)?)
+                change.root = Some(self.table.without(kind.code(), id_hash, policy)?);
             }
             Some(Location { leaf: Some(nr), .. }) => {
                 let epoch = next_epoch(&self.header)?;
                 let old = self.open_leaf(nr)?;
                 let table = old.without(kind.code(), id_hash, policy)?;
                 drop(old);
-                Change::Leaf(self.stage_leaf(nr, &table, epoch, None)?)
+                self.stage_leaf(&mut change, nr, &table, epoch, &mut BTreeSet::new())?;
             }
-        };
+        }
         let kek_pass = Zeroizing::new(*self.keks.pass()?);
         self.rotate(change, self.header.clone(), &kek_pass)?;
         if let Some(at) = located {
@@ -991,7 +1063,7 @@ impl SubjectKeyStore {
         let mut header = self.header.clone();
         crate::zufall::fuellen(&mut header.salt)?;
         let kek_pass = derive_argon2id_key(new.expose(), &header.salt, &header.params)?;
-        self.rotate(Change::None, header, &kek_pass)
+        self.rotate(Change::default(), header, &kek_pass)
     }
 
     fn rewrite_header(&mut self, header: HeaderV2) -> Result<()> {
@@ -1051,45 +1123,92 @@ impl SubjectKeyStore {
         dek_id: NonZeroU32,
         use_cipher: impl FnOnce(&RecordCipher) -> Result<R>,
     ) -> Result<R> {
-        let cipher = {
-            // Die Sperre bleibt beim Lesen eines Blatts gehalten: So liegt höchstens eines davon im
-            // Tresor, dessen Obergrenze je Prozess gilt, und je DEK entsteht nur eine Instanz.
-            let mut cache = self.ciphers.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(cipher) = cache.get(&dek_id.get()) {
-                Arc::clone(cipher)
-            } else {
-                let cipher = Arc::new(self.load_cipher(dek_id)?);
-                if cache.len() >= MAX_CIPHERS {
-                    // Kennungen sind zufällig, die Wahl ist also beliebig. Die kleinste ist der
-                    // Store-DEK und bleibt.
-                    cache.pop_last();
-                }
-                cache.insert(dek_id.get(), Arc::clone(&cipher));
-                cipher
-            }
-        };
-        use_cipher(&cipher)
-    }
-
-    fn load_cipher(&self, dek_id: NonZeroU32) -> Result<RecordCipher> {
-        let located = self
+        let leaf = self
             .directory
             .leaf_of(dek_id.get())
             .ok_or(CryptoError::IntegrityViolation)?;
-        let leaf = located.map(|nr| self.open_leaf(nr)).transpose()?;
-        let entry = leaf
-            .as_ref()
-            .unwrap_or(&self.table)
-            .find(|e| e.dek_id == dek_id.get())?
-            .filter(|e| !matches!(e.kind, kdb::KIND_SIGNING_SEED | kdb::KIND_LEAF_KEK))
-            .ok_or(CryptoError::IntegrityViolation)?;
-        RecordCipher::new(
-            entry.key,
-            self.ctx.store_id,
-            dek_id,
-            entry.created_epoch,
-            self.ctx.boot_epoch,
-        )
+        let found = self.ciphers_of(leaf, BTreeSet::from([dek_id]))?;
+        let (_, cipher) = found.first().ok_or(CryptoError::IntegrityViolation)?;
+        use_cipher(cipher)
+    }
+
+    /// Wie [`Self::with_cipher`] für viele DEKs (`B-308`): Jede Schlüsseldatei wird dabei höchstens
+    /// einmal gelesen und entschlüsselt. `use_cipher` läuft je verschiedener Kennung einmal, nach
+    /// Dateien gruppiert, nicht in der Reihenfolge von `dek_ids`, und ohne gehaltene Sperre.
+    ///
+    /// # Errors
+    /// `IntegrityViolation` vor jedem Zugriff, wenn es eine Kennung nicht gibt; sonst wie
+    /// [`Self::with_cipher`] oder der Fehler von `use_cipher`.
+    pub fn with_ciphers(
+        &self,
+        dek_ids: &[NonZeroU32],
+        mut use_cipher: impl FnMut(NonZeroU32, &RecordCipher) -> Result<()>,
+    ) -> Result<()> {
+        let mut files: BTreeMap<Option<u16>, BTreeSet<NonZeroU32>> = BTreeMap::new();
+        for &dek_id in dek_ids {
+            let leaf = self
+                .directory
+                .leaf_of(dek_id.get())
+                .ok_or(CryptoError::IntegrityViolation)?;
+            files.entry(leaf).or_default().insert(dek_id);
+        }
+        for (leaf, wanted) in files {
+            for (dek_id, cipher) in self.ciphers_of(leaf, wanted)? {
+                use_cipher(dek_id, &cipher)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Die `RecordCipher` zu `wanted`, alle aus derselben Datei. Gelesen wird sie höchstens einmal.
+    fn ciphers_of(
+        &self,
+        leaf: Option<u16>,
+        mut wanted: BTreeSet<NonZeroU32>,
+    ) -> Result<Vec<(NonZeroU32, Arc<RecordCipher>)>> {
+        // Die Sperre bleibt beim Lesen eines Blatts gehalten: So liegt höchstens eines davon im
+        // Tresor, dessen Obergrenze je Prozess gilt, und je DEK entsteht nur eine Instanz.
+        let mut cache = self.ciphers.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut found = Vec::with_capacity(wanted.len());
+        wanted.retain(|&dek_id| match cache.get(&dek_id.get()) {
+            Some(cipher) => {
+                found.push((dek_id, Arc::clone(cipher)));
+                false
+            }
+            None => true,
+        });
+        if wanted.is_empty() {
+            return Ok(found);
+        }
+        let opened = leaf.map(|nr| self.open_leaf(nr)).transpose()?;
+        for entry in opened.as_ref().unwrap_or(&self.table).entries() {
+            let entry = entry?;
+            if matches!(entry.kind, kdb::KIND_SIGNING_SEED | kdb::KIND_LEAF_KEK) {
+                continue;
+            }
+            let Some(dek_id) = NonZeroU32::new(entry.dek_id).filter(|id| wanted.remove(id)) else {
+                continue;
+            };
+            let cipher = Arc::new(RecordCipher::new(
+                entry.key,
+                self.ctx.store_id,
+                dek_id,
+                entry.created_epoch,
+                self.ctx.boot_epoch,
+            )?);
+            if cache.len() >= MAX_CIPHERS {
+                // Kennungen sind zufällig, die Wahl ist also beliebig. Die kleinste ist der
+                // Store-DEK und bleibt.
+                cache.pop_last();
+            }
+            cache.insert(dek_id.get(), Arc::clone(&cipher));
+            found.push((dek_id, cipher));
+        }
+        if wanted.is_empty() {
+            Ok(found)
+        } else {
+            Err(CryptoError::IntegrityViolation)
+        }
     }
 
     fn signing_seed(&self) -> Result<&[u8; 32]> {

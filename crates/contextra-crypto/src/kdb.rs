@@ -5,6 +5,8 @@
 //! `header[64] ‖ nonce[12] ‖ cmt4[32] ‖ reserved[4] ‖ Chiffrat ‖ Nullen ‖ tag[16] (bei 65 488) ‖
 //! blake3[32] (bei 65 504)`. Der Klartext liegt ausschließlich in einer `LockedRegion`.
 
+use std::num::NonZeroU32;
+
 use aes_gcm_siv::aead::{AeadInPlace, KeyInit};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce, Tag};
 use contextra_sys::vault::{LockedRegion, SysVaultError, VaultLockStatus, VaultPinPolicy};
@@ -261,6 +263,40 @@ impl KeyTable {
             .get_mut(self.bytes().len()..)
             .ok_or_else(|| CryptoError::InvalidLength("Schlüsseltabelle".to_string()))?;
         write_entry(raw, entry)?;
+        Ok(table)
+    }
+
+    /// Neue Tabelle mit je einem frischen DEK für `names` am Ende. Die Schlüssel entstehen
+    /// einzeln und liegen nie gesammelt außerhalb des Tresors.
+    pub(crate) fn with_new_deks(
+        &self,
+        kind: u8,
+        names: &[([u8; 16], NonZeroU32)],
+        epoch: u64,
+        policy: VaultPinPolicy,
+    ) -> Result<Self> {
+        let count = self.len().saturating_add(names.len());
+        if count > MAX_SLOT_ENTRIES {
+            return Err(CryptoError::InvalidLength("Schlüsseltabelle voll".into()));
+        }
+        let mut table = Self::zeroed(count, policy)?;
+        put(table.bytes_mut(), 0, self.bytes())?;
+        let tail = table
+            .bytes_mut()
+            .get_mut(self.bytes().len()..)
+            .ok_or_else(|| CryptoError::InvalidLength("Schlüsseltabelle".to_string()))?;
+        for (raw, &(id_hash, dek_id)) in tail.chunks_exact_mut(ENTRY_LEN).zip(names) {
+            let mut key = Zeroizing::new([0u8; 32]);
+            crate::zufall::fuellen(key.as_mut_slice())?;
+            let entry = Entry {
+                kind,
+                dek_id: dek_id.get(),
+                id_hash,
+                key: &key,
+                created_epoch: epoch,
+            };
+            write_entry(raw, &entry)?;
+        }
         Ok(table)
     }
 

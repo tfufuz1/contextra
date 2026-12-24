@@ -6,8 +6,46 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
+use contextra_types::ContextraError;
+
 use crate::error::{CryptoError, Result};
-use crate::kdb::{KeyTable, MAX_LEAVES, MAX_ROOT_ENTRIES, MAX_SLOT_ENTRIES, SEED_DEK_ID};
+use crate::kdb::{
+    KeyTable, KIND_HOLD, MAX_LEAVES, MAX_ROOT_ENTRIES, MAX_SLOT_ENTRIES, SEED_DEK_ID,
+};
+
+/// DEK-Plätze eines Stores: Wurzel ohne Store-DEK und Signatur-Seed, dazu alle Blätter.
+const DEK_CAPACITY: usize = MAX_ROOT_ENTRIES - 2 + MAX_LEAVES * MAX_SLOT_ENTRIES;
+/// So viele Plätze bleiben `Hold` vorbehalten (`D-229` Nr. 3).
+const HOLD_RESERVE: usize = MAX_SLOT_ENTRIES;
+
+fn limit_exceeded(limit: usize) -> CryptoError {
+    CryptoError::Storage(ContextraError::limit_exceeded(
+        limit,
+        "DEK-Plätze in keys/subjects*.kdb",
+    ))
+}
+
+/// Ob `added` neue DEKs der Art `kind` Platz haben; `deks` zählt alle vorhandenen DEKs, `holds` die
+/// der Art `Hold`. Andere Arten lassen den noch unbelegten Teil der Hold-Reserve frei.
+///
+/// # Errors
+/// `LimitExceeded` mit der Grenze der Art.
+pub(crate) fn check_capacity(kind: u8, deks: usize, holds: usize, added: usize) -> Result<()> {
+    let (limit, held_back) = if kind == KIND_HOLD {
+        (DEK_CAPACITY, 0)
+    } else {
+        (
+            DEK_CAPACITY - HOLD_RESERVE,
+            HOLD_RESERVE.saturating_sub(holds),
+        )
+    };
+    let needed = deks.saturating_add(held_back).saturating_add(added);
+    if needed <= DEK_CAPACITY {
+        Ok(())
+    } else {
+        Err(limit_exceeded(limit))
+    }
+}
 
 /// Fundort eines Eintrags; `leaf = None` ist die Wurzel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +107,18 @@ impl Directory {
         self.by_name.get(&(kind, *id_hash)).copied()
     }
 
+    /// Alle Einträge der Art `kind`, nach Hash geordnet.
+    pub(crate) fn of_kind(&self, kind: u8) -> impl Iterator<Item = (&[u8; 16], Location)> {
+        self.by_name
+            .range((kind, [0; 16])..=(kind, [0xFF; 16]))
+            .map(|((_, id_hash), at)| (id_hash, *at))
+    }
+
+    /// Zahl der DEKs, ohne Store-DEK, Signatur-Seed und Blatt-KEKs.
+    pub(crate) fn dek_count(&self) -> usize {
+        self.by_name.len().saturating_sub(self.leaves.len() + 2)
+    }
+
     /// Datei, in der `dek_id` liegt; außen `None`, wenn es sie nicht gibt.
     pub(crate) fn leaf_of(&self, dek_id: u32) -> Option<Option<u16>> {
         self.by_dek.get(&dek_id).copied()
@@ -101,27 +151,39 @@ pub(crate) enum Place {
     NewLeaf(u16),
 }
 
-/// Füllt der Reihe nach: Wurzel, erstes Blatt mit Platz, neues Blatt. `root_used` zählt die
-/// Einträge der Wurzel ohne Blatt-KEKs.
+/// Verteilt `count` neue Einträge der Reihe nach: Wurzel, Blätter mit Platz, neue Blätter. Je
+/// Datei ein Posten mit ihrer Anzahl. `root_used` zählt die Einträge der Wurzel ohne Blatt-KEKs.
 ///
 /// # Errors
-/// `InvalidInput`, wenn alle 509 Blätter voll sind.
-pub(crate) fn place(root_used: usize, leaves: &[LeafState]) -> Result<Place> {
-    if root_used < MAX_ROOT_ENTRIES {
-        return Ok(Place::Root);
+/// `LimitExceeded`, wenn auch 509 Blätter nicht reichen.
+pub(crate) fn plan(
+    root_used: usize,
+    leaves: &[LeafState],
+    count: usize,
+) -> Result<Vec<(Place, usize)>> {
+    let mut posts = Vec::new();
+    let mut rest = count;
+    let mut fill = |place, free: usize| {
+        let taken = free.min(rest);
+        if taken > 0 {
+            posts.push((place, taken));
+            rest -= taken;
+        }
+    };
+    fill(Place::Root, MAX_ROOT_ENTRIES.saturating_sub(root_used));
+    let lens = leaves.iter().map(|leaf| Some(leaf.len));
+    let new = std::iter::repeat(None);
+    for (nr, len) in (0u16..).zip(lens.chain(new)).take(MAX_LEAVES) {
+        match len {
+            Some(len) => fill(Place::Leaf(nr), MAX_SLOT_ENTRIES.saturating_sub(len)),
+            None => fill(Place::NewLeaf(nr), MAX_SLOT_ENTRIES),
+        }
     }
-    let full = || CryptoError::InvalidInput("keys/subjects.kdb: alle Blätter sind voll".into());
-    let free = leaves.iter().position(|leaf| leaf.len < MAX_SLOT_ENTRIES);
-    let nr = free.unwrap_or(leaves.len());
-    if nr >= MAX_LEAVES {
-        return Err(full());
-    }
-    let nr = u16::try_from(nr).map_err(|_| full())?;
-    Ok(if free.is_some() {
-        Place::Leaf(nr)
+    if rest == 0 {
+        Ok(posts)
     } else {
-        Place::NewLeaf(nr)
-    })
+        Err(limit_exceeded(DEK_CAPACITY))
+    }
 }
 
 /// Zieht aus `next`, bis eine freie Kennung kommt. Zufällig statt gezählt, damit eine widerrufene
@@ -155,26 +217,62 @@ mod tests {
     }
 
     #[test]
-    fn fuellt_wurzel_dann_erstes_freies_blatt_dann_neues() {
+    fn fuellt_wurzel_dann_freie_blaetter_dann_neue() {
         let full = leaf(MAX_SLOT_ENTRIES);
-        assert_eq!(place(511, &[full]).unwrap(), Place::Root);
-        assert_eq!(place(512, &[]).unwrap(), Place::NewLeaf(0));
+        assert_eq!(plan(511, &[full], 1).unwrap(), [(Place::Root, 1)]);
+        assert_eq!(plan(512, &[], 1).unwrap(), [(Place::NewLeaf(0), 1)]);
         assert_eq!(
-            place(512, &[full, leaf(1_020), leaf(0)]).unwrap(),
-            Place::Leaf(1)
+            plan(512, &[full, leaf(1_020), leaf(0)], 1).unwrap(),
+            [(Place::Leaf(1), 1)]
         );
-        assert_eq!(place(512, &[full, full]).unwrap(), Place::NewLeaf(2));
+        assert_eq!(
+            plan(512, &[full, full], 1).unwrap(),
+            [(Place::NewLeaf(2), 1)]
+        );
+        assert_eq!(
+            plan(511, &[leaf(1_019), full], 1_025).unwrap(),
+            [
+                (Place::Root, 1),
+                (Place::Leaf(0), 2),
+                (Place::NewLeaf(2), 1_021),
+                (Place::NewLeaf(3), 1),
+            ]
+        );
+        assert!(plan(2, &[], 0).unwrap().is_empty());
+    }
+
+    fn limit_of(result: Result<impl std::fmt::Debug>) -> Option<usize> {
+        match result {
+            Err(CryptoError::Storage(ContextraError::LimitExceeded(d))) => Some(d.limit),
+            _ => None,
+        }
     }
 
     #[test]
     fn grenze_von_509_blaettern_ist_ein_fehler() {
         let mut leaves = vec![leaf(MAX_SLOT_ENTRIES); MAX_LEAVES - 1];
-        assert_eq!(place(512, &leaves).unwrap(), Place::NewLeaf(508));
+        assert_eq!(plan(512, &leaves, 1).unwrap(), [(Place::NewLeaf(508), 1)]);
         leaves.push(leaf(MAX_SLOT_ENTRIES));
-        assert!(matches!(
-            place(512, &leaves),
-            Err(CryptoError::InvalidInput(_))
-        ));
+        assert_eq!(limit_of(plan(512, &leaves, 1)), Some(DEK_CAPACITY));
+    }
+
+    #[test]
+    fn andere_arten_lassen_die_hold_reserve_frei() {
+        assert_eq!((DEK_CAPACITY, HOLD_RESERVE), (520_199, 1_021));
+        check_capacity(KIND_DOCUMENT, 0, 0, 519_178).unwrap();
+        assert_eq!(
+            limit_of(check_capacity(KIND_DOCUMENT, 0, 0, 519_179)),
+            Some(519_178)
+        );
+        // Belegte Hold-Plätze verbrauchen die Reserve, nicht den Platz der anderen Arten.
+        check_capacity(KIND_SUBJECT, 1_000, 1_000, 518_178).unwrap();
+        assert!(check_capacity(KIND_SUBJECT, 1_000, 1_000, 519_179).is_err());
+        check_capacity(KIND_HOLD, 519_178, 0, 1_021).unwrap();
+        assert_eq!(
+            limit_of(check_capacity(KIND_HOLD, 519_178, 0, 1_022)),
+            Some(520_199)
+        );
+        assert!(check_capacity(KIND_DOCUMENT, 0, 0, usize::MAX).is_err());
     }
 
     #[test]
