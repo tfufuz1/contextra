@@ -714,3 +714,72 @@ fn pdf_objektstrom_mit_unlesbarem_verzeichnis_ist_ein_fehler() {
         "{err:?}"
     );
 }
+
+fn ist_corrupt(bytes: &[u8], teil: &str) {
+    match extract(FormatId::Pdf, bytes) {
+        Err(IngestError::Corrupt { detail, .. }) => assert!(detail.contains(teil), "{detail}"),
+        other => panic!("erwartet Corrupt mit {teil:?}: {other:?}"),
+    }
+}
+
+/// `B-612`: Einträge mitten im Objekt eines anderen legen dessen Bytes erneut an.
+#[test]
+fn pdf_objektstrom_mit_verschachtelten_eintraegen_wird_abgewiesen() {
+    for body in [&b"[[1 1 1]]"[..], b"((aaaaaa))", b"<</K[1 1]>>"] {
+        ist_corrupt(
+            &pdf_mit_objektstrom("9001 0 9002 1 ", body),
+            "dasselbe Objekt",
+        );
+    }
+    let getrennt = pdf_mit_objektstrom("9001 0 9002 8 9003 13 ", b"[(]\\))] <<>> <41> ");
+    assert!(extract(FormatId::Pdf, &getrennt).is_ok());
+}
+
+/// `B-608`: `lopdf` verwirft solche Einträge still.
+#[test]
+fn pdf_objektstrom_mit_verlorenem_eintrag_ist_ein_fehler() {
+    ist_corrupt(
+        &pdf_mit_objektstrom("9001 0 9002 500 ", b"1"),
+        "ohne lesbares Objekt",
+    );
+    ist_corrupt(
+        &pdf_mit_objektstrom("9001 0 9002 2 ", b"1 )"),
+        "ohne lesbares Objekt",
+    );
+}
+
+/// `B-608`: Nicht auflösbare `/Contents` überspringt `lopdf` still.
+#[test]
+fn pdf_fehlender_seiteninhalt_ist_ein_fehler() {
+    use lopdf::Object;
+    let mut doc = lopdf::Document::load_mem(&pdf(&[page(&["Hallo"])], None)).unwrap();
+    let page_id = *doc.get_pages().values().next().unwrap();
+    let dict = doc.get_object_mut(page_id).unwrap().as_dict_mut().unwrap();
+    let gut = dict.get(b"Contents").unwrap().clone();
+    dict.set("Contents", vec![gut, Object::Reference((999, 0))]);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    ist_corrupt(&bytes, "ins Leere");
+}
+
+/// `B-610`: Hinter einem Syntaxfehler läse `lopdf` nichts mehr.
+#[test]
+fn pdf_syntaxfehler_im_seiteninhalt_ist_ein_fehler() {
+    let content = b"BT /F1 12 Tf (Anfang) Tj ET ) BT /F1 12 Tf (Ende) Tj ET".to_vec();
+    ist_corrupt(&pdf(&[page(&["Hallo"]), content], None), "Seite 2");
+}
+
+/// `B-611`: Ohne Font verwirft `lopdf` den Text nur mit einer Protokollzeile.
+#[test]
+fn pdf_text_ohne_font_ist_ein_fehler() {
+    for content in [
+        "BT /F9 12 Tf (weg) Tj ET",
+        "BT [(weg)] TJ ET",
+        "BT (weg) ' ET",
+    ] {
+        ist_corrupt(
+            &pdf(&[page(&["Hallo"]), content.into()], None),
+            "ohne auflösbaren Font",
+        );
+    }
+}

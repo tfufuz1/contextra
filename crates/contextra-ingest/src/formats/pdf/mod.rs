@@ -108,53 +108,50 @@ impl DocumentExtractor for PdfExtractor {
         let mut page_text_extracted = false;
         let page_cap = capped(ctx.limits.max_decompressed_bytes, MAX_PAGE_CONTENT_BYTES);
 
-        for &page_num in pages.keys() {
-            let page_text_res = catch_unwind(AssertUnwindSafe(|| {
+        for (&page_num, &page_id) in &pages {
+            let raw_text = catch_unwind(AssertUnwindSafe(|| {
                 // Erst den Seiteninhalt begrenzt entpacken und verbuchen: `extract_text`
                 // baut daraus Operationen, die ein Vielfaches an Speicher brauchen.
-                if let Some(&page_id) = pages.get(&page_num) {
-                    let content = doc
-                        .get_page_content_with_limit(page_id, page_cap)
-                        .map_err(PageError::Pdf)?;
-                    ctx.budget
-                        .charge_decompressed(u64::try_from(content.len()).unwrap_or(u64::MAX))
-                        .map_err(PageError::Budget)?;
-                }
+                let content = page_content(&doc, page_id, page_cap)?;
+                ctx.budget
+                    .charge_decompressed(u64::try_from(content.len()).unwrap_or(u64::MAX))
+                    .map_err(PageError::Budget)?;
+                complete_text(&doc, page_id, &content)?;
                 doc.extract_text_with_limit(&[page_num], page_cap)
                     .map_err(PageError::Pdf)
             }));
-
-            match page_text_res {
+            // Eine nicht oder nur teilweise lesbare Seite ist ein Fehler: Eine Warnung
+            // ließe den Aufrufer ein unvollständiges Dokument als aufgenommen führen.
+            let lost = |cause: String| IngestError::Corrupt {
+                format: Some(format),
+                detail: format!("Seite {page_num}: {cause}"),
+            };
+            let raw_text = match raw_text {
+                Ok(Ok(raw_text)) => raw_text,
                 Ok(Err(PageError::Budget(e))) => return Err(e),
                 Ok(Err(PageError::Pdf(lopdf::Error::Decompress(
                     lopdf::DecompressError::MemoryLimitExceeded { limit },
                 )))) => return Err(limit_exceeded(limit)),
-                Ok(Ok(raw_text)) => {
-                    ctx.budget
-                        .charge_text(u64::try_from(raw_text.len()).unwrap_or(u64::MAX))?;
-                    let cleaned = clean_page_text(&raw_text);
-                    let hyphen_joined = join_end_of_line_hyphens(&cleaned);
+                Ok(Err(PageError::Pdf(e))) => return Err(lost(e.to_string())),
+                Ok(Err(PageError::Lost(cause))) => return Err(lost(cause.into())),
+                Err(_) => return Err(lost("lopdf Panik abgefangen".into())),
+            };
+            ctx.budget
+                .charge_text(u64::try_from(raw_text.len()).unwrap_or(u64::MAX))?;
+            let cleaned = clean_page_text(&raw_text);
+            let hyphen_joined = join_end_of_line_hyphens(&cleaned);
 
-                    let lines: Vec<String> = hyphen_joined
-                        .lines()
-                        .map(|l| l.trim().to_string())
-                        .filter(|l| !l.is_empty())
-                        .collect();
+            let lines: Vec<String> = hyphen_joined
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect();
 
-                    if !lines.is_empty() {
-                        page_text_extracted = true;
-                    }
-
-                    raw_page_lines.insert(page_num, lines);
-                }
-                _ => {
-                    ir.warnings.push(ExtractWarning {
-                        code: WarningCode::FeatureLimited,
-                        detail: format!("Textextraktion auf Seite {page_num} fehlgeschlagen"),
-                    });
-                    raw_page_lines.insert(page_num, Vec::new());
-                }
+            if !lines.is_empty() {
+                page_text_extracted = true;
             }
+
+            raw_page_lines.insert(page_num, lines);
         }
 
         // 7. Wiederkehrende Kopf-/Fußzeilen analysieren
@@ -326,6 +323,91 @@ const MAX_OBJECT_STREAM_ENTRIES: usize = 500_000;
 enum PageError {
     Pdf(lopdf::Error),
     Budget(IngestError),
+    /// `lopdf` ließe hier Text weg, ohne einen Fehler zu melden.
+    Lost(&'static str),
+}
+
+/// Entpackter Inhalt der Seite. `lopdf` überspringt nicht auflösbare `/Contents` und
+/// reicht nicht dekodierbare Ströme roh weiter; beides ist hier ein Fehler.
+fn page_content(
+    doc: &lopdf::Document,
+    page_id: lopdf::ObjectId,
+    cap: usize,
+) -> Result<Vec<u8>, PageError> {
+    let page = doc.get_dictionary(page_id).map_err(PageError::Pdf)?;
+    let Ok(contents) = page.get(b"Contents") else {
+        return Ok(Vec::new());
+    };
+    let resolve = |object| {
+        doc.dereference(object)
+            .map(|(_, resolved)| resolved)
+            .map_err(|_| PageError::Lost("/Contents verweist ins Leere"))
+    };
+    let parts = match resolve(contents)? {
+        lopdf::Object::Null => return Ok(Vec::new()),
+        lopdf::Object::Array(parts) => parts.iter().map(resolve).collect::<Result<_, _>>()?,
+        single => vec![single],
+    };
+    let mut content = Vec::new();
+    for part in parts {
+        let stream = part
+            .as_stream()
+            .map_err(|_| PageError::Lost("/Contents ist kein Strom"))?;
+        // Ein leeres oder unlesbares `/Filter` lässt `lopdf` leer oder roh ausgeben.
+        let filtered = match stream.dict.get(b"Filter") {
+            Err(_) | Ok(lopdf::Object::Null) => false,
+            Ok(_) if stream.filters().is_ok_and(|filters| !filters.is_empty()) => true,
+            Ok(_) => return Err(PageError::Lost("/Filter des Inhalts ist unbrauchbar")),
+        };
+        let remaining = cap.saturating_sub(content.len());
+        if filtered {
+            let plain = stream
+                .decompressed_content_with_limit(remaining)
+                .map_err(PageError::Pdf)?;
+            content.extend_from_slice(&plain);
+        } else if stream.content.len() <= remaining {
+            content.extend_from_slice(&stream.content);
+        } else {
+            return Err(PageError::Budget(limit_exceeded(cap)));
+        }
+        content.push(b'\n');
+    }
+    Ok(content)
+}
+
+/// Ob `lopdf` den ganzen Text der Seite liest: Es bricht am ersten Syntaxfehler ab und
+/// verwirft Textoperatoren ohne auflösbaren Font nur mit einer Protokollzeile.
+fn complete_text(
+    doc: &lopdf::Document,
+    page_id: lopdf::ObjectId,
+    content: &[u8],
+) -> Result<(), PageError> {
+    let operations = lopdf::content::Content::decode_strict(content)
+        .map_err(PageError::Pdf)?
+        .operations;
+    let fonts = doc.get_page_fonts(page_id).map_err(PageError::Pdf)?;
+    let shows_text = |operand: &lopdf::Object| match operand {
+        lopdf::Object::String(bytes, _) => !bytes.is_empty(),
+        lopdf::Object::Array(parts) => parts
+            .iter()
+            .any(|part| part.as_str().is_ok_and(|bytes| !bytes.is_empty())),
+        _ => false,
+    };
+    let mut has_font = false;
+    for operation in &operations {
+        match operation.operator.as_str() {
+            "Tf" => {
+                has_font = operation.operands.first().is_some_and(|operand| {
+                    operand.as_name().is_ok_and(|name| fonts.contains_key(name))
+                });
+            }
+            "Tj" | "TJ" | "'" | "\"" if !has_font && operation.operands.iter().any(shows_text) => {
+                return Err(PageError::Lost("Text ohne auflösbaren Font"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn capped(limit: u64, cap: usize) -> usize {
@@ -419,7 +501,7 @@ fn charge_object_stream(
             .and_then(lopdf::Object::as_i64)
             .map_err(|e| unreadable(&format!("/{key} unlesbar"), &e))
     };
-    integer("N")?;
+    let declared = integer("N")?;
     let first = usize::try_from(integer("First")?)
         .map_err(|e| unreadable("/First außerhalb des Bereichs", &e))?;
     let index = content
@@ -438,11 +520,14 @@ fn charge_object_stream(
         .map(str::parse::<u32>);
 
     let mut offsets = Vec::new();
+    let mut ids = BTreeSet::new();
+    let mut pairs = 0_i64;
     while let (Some(id), Some(offset)) = (numbers.next(), numbers.next()) {
         budget.entries = budget.entries.checked_sub(1).ok_or(Rejected::Entries)?;
         // `lopdf` übergeht ein Paar mit unlesbarer Zahl: Das Objekt fehlte.
         let entry = |e| unreadable("Verzeichniseintrag ist keine Zahl", &e);
-        id.map_err(entry)?;
+        ids.insert(id.map_err(entry)?);
+        pairs = pairs.saturating_add(1);
         let at = usize::try_from(offset.map_err(entry)?)
             .unwrap_or(usize::MAX)
             .saturating_add(first);
@@ -450,25 +535,40 @@ fn charge_object_stream(
             offsets.push(at);
         }
     }
+    if declared > pairs {
+        return Err(unreadable(
+            "/N nennt mehr Objekte als das Verzeichnis",
+            &declared,
+        ));
+    }
 
     if shares_an_object(&content, offsets) {
         return Err(Rejected::SharedObject);
     }
+    // `lopdf` verwirft Einträge hinter dem Ende oder mit unlesbarem Objekt. Erst nach den
+    // Grenzen und der Überlappungsprüfung ist es sicher, die Objekte anzulegen.
+    let parsed = lopdf::ObjectStream::new_with_limit(stream, Some(content.len()))
+        .map_err(|e| unreadable("nicht lesbar", &e))?;
+    if parsed.objects.len() < ids.len() {
+        return Err(unreadable(
+            "Einträge ohne lesbares Objekt",
+            &ids.len().saturating_sub(parsed.objects.len()),
+        ));
+    }
     Ok(())
 }
 
-/// Ob zwei Einträge dasselbe Objekt lesen. `lopdf` würde es je Eintrag neu anlegen; vor
-/// einem Objekt liegender Leerraum und Kommentare zählen dabei nicht.
+/// Ob ein Eintrag in das Objekt eines anderen zeigt, auch in seine Mitte: `lopdf` würde
+/// die Bytes je Eintrag neu anlegen (bis quadratischer Speicher).
 fn shares_an_object(content: &[u8], mut offsets: Vec<usize>) -> bool {
     offsets.sort_unstable();
-    let mut previous_start = None;
+    let mut end = 0;
     for offset in offsets {
-        // Aufsteigend: Ein Offset bis zum vorigen Objektbeginn führt genau dorthin. So
-        // wird jedes Byte höchstens einmal übersprungen.
-        if previous_start.is_some_and(|start| offset <= start) {
+        // Aufsteigend und überlappungsfrei: Jedes Byte wird höchstens einmal gelesen.
+        if offset < end {
             return true;
         }
-        previous_start = Some(object_start(content, offset));
+        end = object_end(content, object_start(content, offset));
     }
     false
 }
@@ -481,10 +581,75 @@ fn object_start(content: &[u8], mut at: usize) -> usize {
             in_comment = !matches!(byte, b'\r' | b'\n');
         } else if byte == b'%' {
             in_comment = true;
-        } else if !matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | 0 | 0x0C) {
+        } else if !is_space(byte) {
             break;
         }
         at = at.saturating_add(1);
+    }
+    at
+}
+
+fn is_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | 0 | 0x0C)
+}
+
+/// Stelle hinter dem Objekt, das bei `start` beginnt. Nur so genau wie für die
+/// Überlappung nötig: Klammern, Zeichenketten und Kommentare zählen, Werte nicht.
+fn object_end(content: &[u8], start: usize) -> usize {
+    let mut at = start;
+    let (mut nesting, mut parens) = (0_usize, 0_usize);
+    let mut in_comment = false;
+    while let Some(&byte) = content.get(at) {
+        let next = content.get(at.saturating_add(1)).copied();
+        let mut step = 1;
+        if parens > 0 {
+            match byte {
+                b'\\' => step = 2,
+                b'(' => parens += 1,
+                b')' => parens -= 1,
+                _ => {}
+            }
+        } else if in_comment {
+            in_comment = !matches!(byte, b'\r' | b'\n');
+            at = at.saturating_add(1);
+            continue;
+        } else {
+            match byte {
+                b'%' => in_comment = true,
+                b'(' => parens = 1,
+                b'[' => nesting += 1,
+                b'<' if next == Some(b'<') => {
+                    nesting += 1;
+                    step = 2;
+                }
+                b']' => nesting = nesting.saturating_sub(1),
+                b'>' if next == Some(b'>') => {
+                    nesting = nesting.saturating_sub(1);
+                    step = 2;
+                }
+                b'<' => {
+                    while content.get(at).is_some_and(|&b| b != b'>') {
+                        at = at.saturating_add(1);
+                    }
+                }
+                _ if nesting == 0 => {
+                    // Zahl, Name oder Schlüsselwort: bis zum nächsten Trennzeichen.
+                    at = at.saturating_add(1);
+                    while content
+                        .get(at)
+                        .is_some_and(|&b| !is_space(b) && !b"()<>[]/%".contains(&b))
+                    {
+                        at = at.saturating_add(1);
+                    }
+                    return at;
+                }
+                _ => {}
+            }
+        }
+        at = at.saturating_add(step);
+        if nesting == 0 && parens == 0 && !in_comment {
+            return at;
+        }
     }
     at
 }
