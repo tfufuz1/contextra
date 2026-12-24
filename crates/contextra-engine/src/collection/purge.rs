@@ -17,8 +17,8 @@ use bytes::Bytes;
 use contextra_ports::erasure::ErasureError;
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
 use contextra_store::record::{
-    decode_manifest_key, manifest_key, record_key, record_prefix, ChunkRecord, DocumentManifest,
-    MetadataScalar,
+    decode_manifest_key, decode_vector_into, manifest_key, record_key, record_prefix, vector_key,
+    ChunkRecord, DocumentManifest, MetadataScalar,
 };
 use contextra_types::{
     AwaitLevel, ChunkSlot, ContextraError, DocKey, EraseTarget as PortEraseTarget,
@@ -37,6 +37,11 @@ use crate::erasure::{
 /// Längste und kürzeste Inhaltsmarke in Bytes für den blockweisen Plattenscan.
 const MARK_MAX: usize = 64;
 const MARK_MIN: usize = 8;
+/// Vektorfenster mit weniger verschiedenen Bytes (Nullvektoren, Einheitsvektoren) stehen
+/// zufällig überall und belegen nichts.
+const VECTOR_MARK_DISTINCT: usize = 8;
+/// Vektoren je Lesestapel beim Sammeln der Marken.
+const VECTOR_BATCH: usize = 512;
 const SCAN_BLOCK_BYTES: usize = 1 << 20;
 /// Größter Stapel eines Löschauftrags (`erase_batch`).
 pub const MAX_ERASE_BATCH_DOCS: usize = 1024;
@@ -66,6 +71,8 @@ pub struct ErasureMarks {
     unconfirmed: usize,
     /// Nadeln, die nur ein Name sind: Ihr Fehlen belegt nichts über Texte (`B-745`).
     name_only: BTreeSet<Vec<u8>>,
+    /// Nadeln aus Vektorbytes: Inhalt, aber kein geprüfter Text.
+    vectors: BTreeSet<Vec<u8>>,
 }
 
 impl fmt::Debug for ErasureMarks {
@@ -86,21 +93,26 @@ impl ErasureMarks {
             self.empty_count = self.empty_count.saturating_add(1);
             return;
         }
-        self.name_only.remove(text.as_bytes());
-        if text.len() < MARK_MIN {
-            self.short_needles.insert(text.as_bytes().to_vec());
+        let folded = folded(text.as_bytes());
+        if folded.len() < MARK_MIN {
+            self.name_only.remove(&folded);
+            self.short_needles.insert(folded);
             return;
         }
-        let mut start = text.len().saturating_sub(MARK_MAX);
-        while !text.is_char_boundary(start) {
-            start = start.saturating_add(1);
+        for window in windows(&folded) {
+            self.name_only.remove(window);
+            self.long_needles.insert(window.to_vec());
         }
-        if let Some(slice) = text.as_bytes().get(start..) {
-            self.name_only.remove(slice);
-            if slice.len() >= MARK_MIN {
-                self.long_needles.insert(slice.to_vec());
-            } else {
-                self.short_needles.insert(text.as_bytes().to_vec());
+    }
+
+    /// Marken für die Komponenten eines Vektors, so kodiert wie im WAL und im Store.
+    fn push_vector(&mut self, values: &[f32]) {
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let bytes = folded(&bytes);
+        for window in windows(&bytes) {
+            if window.iter().collect::<BTreeSet<_>>().len() >= VECTOR_MARK_DISTINCT {
+                self.vectors.insert(window.to_vec());
+                self.long_needles.insert(window.to_vec());
             }
         }
     }
@@ -111,6 +123,7 @@ impl ErasureMarks {
         if name.len() < MARK_MIN {
             return;
         }
+        let name = folded(name);
         let start = name.len().saturating_sub(MARK_MAX);
         if let Some(tail) = name.get(start..) {
             if self.long_needles.insert(tail.to_vec()) {
@@ -127,10 +140,24 @@ impl ErasureMarks {
             .saturating_add(self.short_needles.len())
     }
 
-    /// Marken aus Texten und Metadatenwerten. Ist das `0`, hat ein Scan nur Namen geprüft und
-    /// darf nicht als sauber gelten (`B-745`).
+    /// Marken aus Texten und Metadatenwerten. Ist das `0`, darf ein Scan nicht als sauber
+    /// gelten: Er hat keinen Text geprüft (`B-745`), oder eine Inhaltsmarke war schon vor dem
+    /// Purge nicht auffindbar und ihr Fehlen belegt nichts (`B-760`).
     #[must_use]
     pub fn text_len(&self) -> usize {
+        if self.unconfirmed > 0 {
+            return 0;
+        }
+        let others = self
+            .long_needles
+            .iter()
+            .filter(|n| self.name_only.contains(*n) || self.vectors.contains(*n))
+            .count();
+        self.len().saturating_sub(others)
+    }
+
+    /// Text- und Vektormarken, ohne Namen.
+    fn content_len(&self) -> usize {
         let names = self
             .name_only
             .iter()
@@ -160,6 +187,7 @@ impl ErasureMarks {
         self.name_only
             .retain(|n| other.name_only.contains(n) || !other.long_needles.contains(n));
         self.name_only.append(&mut other.name_only);
+        self.vectors.append(&mut other.vectors);
         self.long_needles.extend(other.long_needles);
         self.short_needles.extend(other.short_needles);
         self.empty_count = self.empty_count.saturating_add(other.empty_count);
@@ -185,7 +213,7 @@ impl ErasureMarks {
     /// I/O-Fehler beim Lesen des Datenverzeichnisses.
     pub fn confirm_on_disk(&mut self, root: &Path) -> Result<()> {
         let before = self.len();
-        let texts = self.text_len();
+        let content = self.content_len();
         // Ein Vorkommen je Marke genügt; danach ist der Rest des Bestands uninteressant.
         let scan = self.scan(root, before)?;
         let found: BTreeSet<Vec<u8>> = scan.found.into_iter().cloned().collect();
@@ -193,7 +221,7 @@ impl ErasureMarks {
         self.short_needles.retain(|m| found.contains(m));
         self.unconfirmed = self
             .unconfirmed
-            .saturating_add(texts.saturating_sub(self.text_len()));
+            .saturating_add(content.saturating_sub(self.content_len()));
         Ok(())
     }
 
@@ -216,6 +244,7 @@ impl ErasureMarks {
     }
 
     fn exclude(&mut self, texts: &[&[u8]]) -> usize {
+        let texts: Vec<Vec<u8>> = texts.iter().map(|t| folded(t)).collect();
         let before = self.len();
         let absent = |needle: &Vec<u8>| {
             !texts
@@ -322,6 +351,8 @@ impl<'a> DiskScan<'a> {
                 .take(SCAN_BLOCK_BYTES as u64)
                 .read_to_end(&mut buffer)?;
             self.bytes = self.bytes.saturating_add(read as u64);
+            // Idempotent, der übernommene Rest des vorigen Blocks bleibt unverändert.
+            fold(&mut buffer);
             let last = read == 0;
             let end = if last {
                 buffer.len()
@@ -355,6 +386,33 @@ impl<'a> DiskScan<'a> {
     }
 }
 
+/// Vergleichsform für Marken und Dateiinhalt: ASCII klein, dazu die großen Latin-1-Buchstaben
+/// in UTF-8 (`Ä`, `Ö`, `Ü`), damit eine kleingeschriebene Kopie als Rest zählt (`B-760`).
+fn fold(bytes: &mut [u8]) {
+    let mut lead = false;
+    for byte in bytes {
+        if lead && (0x80..=0x9E).contains(byte) && *byte != 0x97 {
+            *byte = byte.saturating_add(0x20);
+        }
+        lead = *byte == 0xC3;
+        byte.make_ascii_lowercase();
+    }
+}
+
+fn folded(bytes: &[u8]) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    fold(&mut out);
+    out
+}
+
+/// Fenster aus Anfang, Mitte und Ende: Auch ein Teilrest wird erkannt (`B-760`).
+fn windows(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let last = bytes.len().saturating_sub(MARK_MAX);
+    [0, last / 2, last]
+        .into_iter()
+        .filter_map(move |start| bytes.get(start..bytes.len().min(start + MARK_MAX)))
+}
+
 /// Freitexte in den Metadaten eines Datensatzes.
 fn metadata_texts(record: &ChunkRecord) -> impl Iterator<Item = &str> {
     record.metadata.values().filter_map(|v| match v {
@@ -371,6 +429,8 @@ pub(super) struct DocRecords {
     /// Dokumentschlüssel und Abschnittskennungen. Sie werden erst Marken, wenn das Dokument
     /// ganz verschwindet: Eine lebende Fassung trägt sie zu Recht.
     names: BTreeSet<Vec<u8>>,
+    /// Vektorschlüssel, deren Marken noch zu lesen sind ([`CollectionHandle::mark_vectors`]).
+    vector_keys: BTreeSet<Bytes>,
 }
 
 impl DocRecords {
@@ -381,8 +441,9 @@ impl DocRecords {
     }
 
     /// Nimmt einen Datensatz auf; ein schon bekannter Schlüssel zählt nicht doppelt.
-    fn add(&mut self, key: Bytes, record: &ChunkRecord) {
+    fn add(&mut self, key: Bytes, vector_key: Bytes, record: &ChunkRecord) {
         if self.keys.insert(key) {
+            self.vector_keys.insert(vector_key);
             self.marks.push_text(&record.text);
             self.names.insert(record.doc_key.as_bytes().to_vec());
             self.names.insert(record.section_id.as_bytes().to_vec());
@@ -397,6 +458,7 @@ impl DocRecords {
     pub(super) fn absorb(&mut self, other: Self) {
         self.keys.extend(other.keys);
         self.marks.extend(other.marks);
+        self.vector_keys.extend(other.vector_keys);
     }
 }
 
@@ -413,16 +475,19 @@ impl CollectionHandle {
                 for (_, older) in self.older_generations(Some(&want)).await? {
                     records.absorb(older);
                 }
+                self.mark_vectors(&mut records).await?;
                 if self.read_existing_manifest_under_pin(key).await?.is_none() {
                     records.mark_names();
                 }
                 marks.extend(records.marks);
             }
             None => {
-                for (_, recs) in self.retired_current_records().await? {
+                for (_, mut recs) in self.retired_current_records().await? {
+                    self.mark_vectors(&mut recs).await?;
                     marks.extend(recs.marks);
                 }
-                for (_, recs) in self.older_generations(None).await? {
+                for (_, mut recs) in self.older_generations(None).await? {
+                    self.mark_vectors(&mut recs).await?;
                     marks.extend(recs.marks);
                 }
             }
@@ -877,6 +942,7 @@ impl CollectionHandle {
                 AwaitLevel::Purged => EraseStage::Purged,
             };
             if purge {
+                self.mark_vectors(&mut records).await?;
                 records.mark_names();
                 if let Some(manifest) = &manifest {
                     records.marks.push_name(manifest.source.uri.as_bytes());
@@ -933,12 +999,48 @@ impl CollectionHandle {
             }
         }
         for gen in 0..=self.current_gen().0 {
-            self.scan_generation(GenerationId(gen), |_, _, record| {
+            let gen = GenerationId(gen);
+            let mut vector_keys = Vec::new();
+            self.scan_generation(gen, |_, slot, record| {
                 shared = shared.saturating_add(marks.exclude_record(&record));
+                vector_keys.push(vector_key(self.tenant, self.col, gen, slot));
+            })
+            .await?;
+            self.for_vectors(&vector_keys, |values| {
+                let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+                shared = shared.saturating_add(marks.exclude(&[&bytes]));
             })
             .await?;
         }
         Ok(shared)
+    }
+
+    /// Ruft `f` für jeden vorhandenen Vektor unter `keys` auf.
+    async fn for_vectors(&self, keys: &[Bytes], mut f: impl FnMut(&[f32])) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let reader = self.storage.open_batch_reader(u64::MAX).await;
+        let mut values = Vec::new();
+        for batch in keys.chunks(VECTOR_BATCH) {
+            let refs: Vec<&[u8]> = batch.iter().map(|key| key.as_ref()).collect();
+            for raw in reader.get_many(&refs)?.into_iter().flatten() {
+                // `decode_vector_into` hängt an.
+                values.clear();
+                decode_vector_into(&raw, &mut values)?;
+                f(&values);
+            }
+        }
+        Ok(())
+    }
+
+    /// Ergänzt die Vektormarken der gesammelten Datensätze. Muss vor dem Purge laufen.
+    async fn mark_vectors(&self, records: &mut DocRecords) -> Result<()> {
+        let keys: Vec<Bytes> = std::mem::take(&mut records.vector_keys)
+            .into_iter()
+            .collect();
+        self.for_vectors(&keys, |values| records.marks.push_vector(values))
+            .await
     }
 
     /// Retired die lebenden Dokumente in begrenzten atomaren Commits und liefert je Dokument
@@ -1174,6 +1276,7 @@ impl CollectionHandle {
             {
                 recs.mark_names();
             }
+            self.mark_vectors(recs).await?;
             marks.extend(std::mem::take(&mut recs.marks));
         }
         if !documents.is_empty() {
@@ -1265,7 +1368,8 @@ impl CollectionHandle {
                 continue;
             };
             self.count_read();
-            out.add(key, &ChunkRecord::decode(&raw)?);
+            let vector = vector_key(self.tenant, self.col, gen, slot);
+            out.add(key, vector, &ChunkRecord::decode(&raw)?);
         }
         Ok(out)
     }
@@ -1275,13 +1379,16 @@ impl CollectionHandle {
         // Sicht einmal holen: Generation und Sichtbarkeit stammen aus derselben Sicht.
         let view = self.applier.view(self.tenant, self.col);
         let gen = view.as_ref().map_or(GenerationId(0), |v| v.gen);
+        let (tenant, col) = (self.tenant, self.col);
         let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
         self.scan_generation(gen, |key, slot, record| {
             let retired = view.as_ref().is_some_and(|v| v.vis.is_retired(slot));
             if retired {
-                out.entry(record.doc_key.clone())
-                    .or_default()
-                    .add(key, &record);
+                out.entry(record.doc_key.clone()).or_default().add(
+                    key,
+                    vector_key(tenant, col, gen, slot),
+                    &record,
+                );
             }
         })
         .await?;
@@ -1298,9 +1405,11 @@ impl CollectionHandle {
         let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
         let Some(want) = want else {
             for gen in 0..self.current_gen().0 {
-                self.scan_generation(GenerationId(gen), |key, _slot, record| {
+                let gen = GenerationId(gen);
+                self.scan_generation(gen, |key, slot, record| {
                     let doc_key = record.doc_key.clone();
-                    out.entry(doc_key).or_default().add(key, &record);
+                    let vector = vector_key(self.tenant, self.col, gen, slot);
+                    out.entry(doc_key).or_default().add(key, vector, &record);
                 })
                 .await?;
             }
@@ -1321,7 +1430,11 @@ impl CollectionHandle {
                 self.count_read();
                 let record = ChunkRecord::decode(&raw)?;
                 if record.doc_key == *doc_key {
-                    out.entry(doc_key.clone()).or_default().add(key, &record);
+                    let vector =
+                        vector_key(self.tenant, self.col, GenerationId(gen), ChunkSlot(slot));
+                    out.entry(doc_key.clone())
+                        .or_default()
+                        .add(key, vector, &record);
                 }
             }
         }

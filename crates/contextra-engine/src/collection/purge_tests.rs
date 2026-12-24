@@ -717,3 +717,90 @@ async fn geteilte_ausnahmen_stehen_in_allen_belegen() {
         );
     }
 }
+
+/// Durchsucht ein Verzeichnis, das nur `rest` enthält.
+fn treffer_im_rest(marks: &crate::ErasureMarks, rest: &[u8]) -> usize {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("rest.bin"), rest).unwrap();
+    marks.scan_dir(dir.path()).unwrap().2
+}
+
+fn langer_text() -> String {
+    (0..60).map(|i| format!("Wörtchen{i:03} ")).collect()
+}
+
+/// `B-760`: Ein Rest nur vom Anfang oder aus der Mitte eines Textes wird erkannt.
+#[test]
+fn rest_vom_anfang_oder_aus_der_mitte_wird_erkannt() {
+    let text = langer_text();
+    let mut marks = crate::ErasureMarks::default();
+    marks.push_text(&text);
+    let bytes = text.as_bytes();
+    let mitte = bytes.len() / 2;
+    assert!(treffer_im_rest(&marks, &bytes[..100]) > 0, "Anfang");
+    assert!(
+        treffer_im_rest(&marks, &bytes[mitte - 80..mitte + 80]) > 0,
+        "Mitte"
+    );
+    assert!(
+        treffer_im_rest(&marks, &bytes[bytes.len() - 100..]) > 0,
+        "Ende"
+    );
+}
+
+/// `B-760`: Eine kleingeschriebene Kopie ist ein Rest, auch mit Umlauten.
+#[test]
+fn kleingeschriebener_rest_wird_erkannt() {
+    let mut marks = crate::ErasureMarks::default();
+    marks.push_text("Über Ärger Mit MÜLLER");
+    assert!(treffer_im_rest(&marks, "über ärger mit müller".as_bytes()) > 0);
+}
+
+/// `B-760`: War eine Marke vor dem Purge nicht auffindbar, darf der Scan nicht als sauber gelten.
+#[test]
+fn unbestaetigte_marke_ergibt_keine_textpruefung() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("daten"), b"nur der erste text").unwrap();
+    let mut marks = crate::ErasureMarks::default();
+    marks.push_text("nur der erste text");
+    marks.push_text("steht nirgends im Klartext");
+    marks.confirm_on_disk(dir.path()).unwrap();
+    assert_eq!((marks.len(), marks.unconfirmed_count()), (1, 1));
+    assert_eq!(marks.text_len(), 0);
+}
+
+fn vektor() -> Vec<f32> {
+    vec![
+        0.125_73, -0.732_11, 0.518_27, 0.904_63, -0.261_09, 0.377_41, -0.846_55, 0.059_87,
+    ]
+}
+
+/// `B-760`: Auch Vektorbytes sind ein Rest; der gleiche Vektor eines lebenden Dokuments nicht.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vektorbytes_sind_marken() {
+    let (_dir, engine, _, _) = open().await;
+    let name = CollectionName::try_new("vektoren").unwrap();
+    let col = engine
+        .create_collection(TenantId::SYSTEM, name.clone(), 8, &[])
+        .await
+        .unwrap();
+    let mit_vektor = |key: &str| {
+        let mut doc = write(&name, key, 1);
+        doc.chunks[0].vector = Some(vektor());
+        doc
+    };
+    let weg = DocKey::try_new(b"weg".to_vec()).unwrap();
+    col.insert(mit_vektor("weg")).await.unwrap();
+    let mut marks = col.erasure_marks(Some(&weg)).await.unwrap();
+    let rest: Vec<u8> = vektor().iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert!(treffer_im_rest(&marks, &rest) > 0, "Vektorbytes ohne Marke");
+
+    col.insert(mit_vektor("lebt")).await.unwrap();
+    let _ = col.erase_with_marks(weg, AwaitLevel::Purged).await.unwrap();
+    col.exclude_stored_texts(&mut marks).await.unwrap();
+    assert_eq!(
+        treffer_im_rest(&marks, &rest),
+        0,
+        "lebender Vektor zählt als Rest"
+    );
+}
