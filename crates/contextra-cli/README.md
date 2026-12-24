@@ -17,6 +17,8 @@ Binary `contextra`: Kommandozeile und Stdio-MCP-Server über der Fassade `contex
 | `wal repair`, `reembed` | Noch nicht verfügbar, ändern nichts. |
 | `mcp` | Startet den MCP-Server; er bereinigt zurückgezogene Daten beim Start und danach stündlich, sobald die halbe Löschfrist (7 Tage) um ist, auch ohne `--allow-write`. Schreiben braucht `--allow-write`, Löschen zusätzlich `--allow-erase`. |
 
+`exceptions` mit dem Eintrag `unbekannt` (JSON: `unknown`) ist unvollständig: Ein Beleg kennt seine Ausnahmen nicht. `unchecked_own_keys=true` bei `verify-erased`: Unter der Quelle ist nichts bekannt, aber Dokumente mit eigenem Schlüssel sind so nicht auffindbar; dann den Schlüssel als Quelle prüfen.
+
 `disk_check=sample_clean` heißt: Der Plattenscan fand keine Stichprobe der gelöschten Texte; er belegt nicht jedes Byte.
 
 `--report <DATEI>` (bei `erase` und `delete`) schreibt einen Bericht ohne Quellen und ohne Hashes; `erase` nennt die Position im Aufruf. Findet der Plattenscan nach einer Löschung Reste, ist die Stufe höchstens `purging`.
@@ -32,17 +34,17 @@ Ohne Schlüsselquelle speichert Contextra im Klartext. `--key-file <PFAD>` (bei 
 | Code | Bedeutung |
 | --- | --- |
 | `0` | Erfolg |
-| `1` | Interner Fehler, abgelaufener Snapshot, nicht verfügbarer Befehl |
+| `1` | Interner Fehler (auch I/O ohne eigene Klasse), abgelaufener Snapshot, nicht verfügbarer Befehl |
 | `2` | Eingabe oder Konfiguration ungültig, Aufruf falsch |
 | `3` | Nicht gefunden; bei `verify-erased`: über die Quelle ist nichts bekannt |
 | `4` | Konflikt, etwa ein zweiter Prozess im Datenverzeichnis |
 | `5` | Überlastet, später erneut versuchen |
 | `6` | Degradiert (`doctor`: Embedder nicht erreichbar oder Vektoren verloren) |
-| `7` | Integrität oder unklarer Ausgang; Reste nach dem Löschen; `verify-erased`: nicht belegt gelöscht oder Bytefolge gefunden bzw. nicht prüfbar; `erase --resume` und `doctor`: offene Löschung oder ausstehende Datei; `erase --resume`: Datei mit Hardlink; `wal inspect`: Befund |
+| `7` | Integrität oder unklarer Ausgang; Reste nach dem Löschen oder Zielstufe von `erase`/`delete`/`purge` nicht erreicht; diese und `verify-erased`: Kopie unter zweitem Dateinamen (Hardlink); `doctor`: Zurückgezogenes über der Löschfrist (7 Tage) oder mit unbekanntem Alter; `verify-erased`: nicht belegt gelöscht oder Bytefolge gefunden bzw. nicht prüfbar; `erase --resume` und `doctor`: offene Löschung oder ausstehende Datei; `erase --resume`: Datei mit Hardlink; `wal inspect`: Befund |
 | `9` | Frist überschritten |
-| `10` | Richtlinie verletzt |
+| `10` | Richtlinie verletzt, auch bei einer einzelnen Quelle eines Löschauftrags |
 
-`8` ist für einen ungültigen Löschnachweis vorgesehen und wird noch nicht vergeben.
+`8` ist für einen ungültigen Löschnachweis vorgesehen und wird noch nicht vergeben. Nur `0` ist Erfolg; Skripte behandeln jeden anderen Code als Fehlschlag (`D-230`). Scheitern in einem Löschauftrag mehrere Quellen, gilt `7` vor dem Code der ersten gescheiterten.
 
 ## Umgebungsvariablen
 

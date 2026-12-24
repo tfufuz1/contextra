@@ -7,13 +7,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use contextra::{
-    CollectionName, Contextra, ContextraError, EraseOptions, EraseStage, ErasureEvidence,
-    ProviderStatus, PurgeDeadline, PurgeSchedule, SourceEraseOptions,
+    CollectionName, Contextra, ContextraError, DoctorReport, EraseOptions, EraseStage,
+    ErasureEvidence, ErasureException, ProviderStatus, PurgeDeadline, PurgeSchedule,
+    SourceEraseOptions,
 };
 use contextra_mcp::key_source;
 
 use crate::config;
-use crate::error::{exit_code, CliError};
+use crate::error::{exit_code, exit_code_for, CliError};
 use crate::output;
 use crate::{
     DeleteArgs, DoctorArgs, EmbedderArgs, EraseArgs, EraseStageArg, IngestArgs, PurgeArgs,
@@ -145,12 +146,16 @@ pub async fn delete(
         })?;
     }
 
-    if report.occurrences > 0 {
+    // Auch ohne Fund in diesem Lauf: Ein früher gefundener Rest oder eine gescheiterte
+    // Ableitung hält die Stufe unter `Purged` (`D-230`).
+    let external = external_copy(&report.exceptions);
+    if report.occurrences > 0 || external || report.stage != Some(EraseStage::Purged) {
         return Err(CliError::from_contextra(
             &ContextraError::DurabilityOutcomeUnknown {
                 reason: format!(
-                    "Nach dem Löschen wurden noch {} Resttreffer in {} Dateien gefunden",
-                    report.occurrences, report.files_scanned
+                    "Löschung nicht belegt: Stufe {:?}, {} Resttreffer in {} Dateien, \
+                     Kopie unter zweitem Dateinamen: {external}",
+                    report.stage, report.occurrences, report.files_scanned
                 )
                 .into(),
             },
@@ -161,9 +166,8 @@ pub async fn delete(
 }
 
 /// Führt `contextra erase` aus: mehrere Quellen in einem Löschauftrag (`--stage purged`) oder
-/// nur logisch (`--stage retired`). Liefert Text und Exit-Code: `7`, wenn der Plattenscan Reste
-/// findet (bei `--resume` auch bei offener Löschung, ausstehender Datei oder Hardlink), sonst der
-/// Code der ersten gescheiterten Quelle, sonst `0`. Ein nicht möglicher
+/// nur logisch (`--stage retired`). Liefert Text und Exit-Code: siehe [`erase_exit`]; bei
+/// `--resume` `7` bei offener Löschung, ausstehender Datei oder Hardlink. Ein nicht möglicher
 /// Plattenscan ist kein Löschfehler: Der Nachweis steht in `stage`, der Grund in `disk_check`.
 ///
 /// # Errors
@@ -235,20 +239,47 @@ pub async fn erase(
         })?;
     }
 
-    let residue = batch.report.occurrences > 0;
-    let failed = batch
+    let failed: Vec<u8> = batch
         .sources
         .iter()
-        .find_map(|s| s.outcome.as_ref().err())
-        .map(|e| exit_code(e.class()));
-    // Ein Rest wiegt schwerer als eine unbekannte oder abgewiesene Quelle.
-    let code = if residue {
-        EXIT_FINDING
+        .filter_map(|s| s.outcome.as_ref().err())
+        .map(exit_code_for)
+        .collect();
+    let target = if soft {
+        EraseStage::Retired
     } else {
-        failed.unwrap_or(0)
+        EraseStage::Purged
     };
+    let code = erase_exit(
+        batch.report.occurrences > 0 || external_copy(&batch.report.exceptions),
+        &failed,
+        batch.report.stage,
+        target,
+    );
     let out = output::format_erase_batch(&batch, args.json, true, timestamp)?;
     Ok((out, code))
+}
+
+/// Entfernter Inhalt besteht unter einem zweiten Dateinamen fort (`D-222` Nr. 6).
+fn external_copy(exceptions: &[ErasureException]) -> bool {
+    exceptions
+        .iter()
+        .any(|e| matches!(e, ErasureException::ExternalHardlink { .. }))
+}
+
+/// Exit-Code eines Löschauftrags (`D-230`). `7` bei Resten, Kopien unter zweitem Namen oder unklarem Ausgang einer Quelle,
+/// sonst der Code der ersten gescheiterten Quelle. Ohne Fehler zählt nur die erreichte Stufe:
+/// unterhalb von `target` (etwa früher gefundener Rest, gescheiterte Ableitung) ist es `7`.
+fn erase_exit(residue: bool, failed: &[u8], stage: Option<EraseStage>, target: EraseStage) -> u8 {
+    if residue || failed.contains(&EXIT_FINDING) {
+        EXIT_FINDING
+    } else if let Some(&first) = failed.first() {
+        first
+    } else if stage != Some(target) {
+        EXIT_FINDING
+    } else {
+        0
+    }
 }
 
 /// Führt `contextra purge` aus: entfernt alle zurückgezogenen Quellen und überschriebenen
@@ -266,7 +297,7 @@ pub async fn purge(
     let result = db.purge().await;
     let report = finish_db(db, result).await?;
     // Direkt statt über `PurgeSchedule`: Ein ausdrücklicher Aufruf wartet keine Frist ab.
-    let code = if report.stage != Some(EraseStage::Purged) {
+    let code = if report.stage != Some(EraseStage::Purged) || external_copy(&report.exceptions) {
         EXIT_FINDING
     } else {
         0
@@ -284,8 +315,8 @@ fn require_data_dir(data_dir: &Path) -> Result<(), CliError> {
     )))
 }
 
-/// Führt `contextra verify-erased` aus. Exit-Code für eine Quelle: `0` nur mit Löschbeleg, `3`
-/// wenn nichts über sie bekannt ist, sonst `7`. Für `--bytes`: `0` ohne Treffer, sonst `7`.
+/// Führt `contextra verify-erased` aus. Exit-Code für eine Quelle: `0` nur mit Löschbeleg ohne
+/// Kopie unter zweitem Dateinamen, `3` wenn nichts über sie bekannt ist, sonst `7`. Für `--bytes`: `0` ohne Treffer, sonst `7`.
 ///
 /// # Errors
 /// `NotFound` ohne Datenverzeichnis, `InvalidInput` bei leerem Ziel, sonst I/O- und Store-Fehler.
@@ -319,8 +350,10 @@ pub async fn verify_erased(
     let result = db.verify_erased(collection.as_ref(), &source).await;
     let report = finish_db(db, result).await?;
     let out = output::format_verify_erased(&report, args.json)?;
+    let external = !report.hardlinked_files.is_empty()
+        || report.exceptions.as_deref().is_some_and(external_copy);
     let code = match report.evidence {
-        ErasureEvidence::Purged { .. } => 0,
+        ErasureEvidence::Purged { .. } if !external => 0,
         ErasureEvidence::Unknown => exit_code(contextra::ErrorClass::NotFound),
         _ => EXIT_FINDING,
     };
@@ -334,8 +367,8 @@ pub const EXIT_FINDING: u8 = 7;
 
 /// Führt `contextra doctor` aus (`B-32`): öffnet den Store (prüft damit Format und
 /// Schlüsselkopf), danach rein lesende Diagnose. Liefert Text und Exit-Code
-/// (0 gesund, 6 Embedder nicht erreichbar oder Vektoren verloren, 7 WAL-Befund oder offene
-/// Löschungen).
+/// (0 gesund, 6 Embedder nicht erreichbar oder Vektoren verloren, 7 WAL-Befund, offene
+/// Löschungen oder überfällig Zurückgezogenes).
 ///
 /// # Errors
 /// Wenn der Store nicht geöffnet werden kann oder die Prüfung selbst scheitert.
@@ -348,14 +381,28 @@ pub async fn doctor(
     let result = db.doctor().await;
     let report = finish_db(db, result).await?;
     let out = output::format_doctor(&report, args.json)?;
-    let code = if output::wal_has_findings(&report.wal) || !report.erasures.is_empty() {
+    Ok((out, doctor_exit(&report, contextra::unix_timestamp_s())))
+}
+
+/// Exit-Code von `doctor`. Zurückgezogenes über der Löschfrist ist ein Befund (`D-230`).
+fn doctor_exit(report: &DoctorReport, now_s: u64) -> u8 {
+    // Profil `Regulated` ist noch an keinem Binary wählbar (`B-812`).
+    let deadline_s = PurgeDeadline::Base.duration().as_secs();
+    // Unbekanntes Alter gilt als fällig, ebenso ein Retire nach der jetzigen Wanduhr.
+    let overdue = report.retired_records > 0
+        && (report.retired_age_unknown > 0
+            || report.oldest_retired_at_ms.is_some_and(|ms| {
+                now_s
+                    .checked_sub(ms / 1000)
+                    .is_none_or(|age| age >= deadline_s)
+            }));
+    if output::wal_has_findings(&report.wal) || !report.erasures.is_empty() || overdue {
         EXIT_FINDING
     } else if report.provider_unreachable || report.lost_vector_segments > 0 {
         EXIT_DEGRADED
     } else {
         0
-    };
-    Ok((out, code))
+    }
 }
 
 /// Führt `contextra wal inspect` aus: rein lesend, ohne Schlüssel, ohne Klartext.
@@ -402,4 +449,61 @@ pub fn reembed(_data_dir: &Path, _args: &ReembedArgs) -> Result<String, CliError
             .into(),
         "Bis dahin Collection mit dem bisherigen Modell weiter nutzen".into(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn erase_exit_meldet_erfolg_nur_mit_erreichter_stufe() {
+        let purged = Some(EraseStage::Purged);
+        let target = EraseStage::Purged;
+        assert_eq!(erase_exit(false, &[], purged, target), 0);
+        let retired = EraseStage::Retired;
+        assert_eq!(erase_exit(false, &[], Some(retired), retired), 0);
+        // Ohne Fehler je Quelle, aber nicht am Ziel: nie Erfolg.
+        for stage in [
+            None,
+            Some(EraseStage::Purging),
+            Some(EraseStage::Restricted),
+        ] {
+            assert_eq!(
+                erase_exit(false, &[], stage, target),
+                EXIT_FINDING,
+                "{stage:?}"
+            );
+        }
+        assert_eq!(erase_exit(true, &[3], None, target), EXIT_FINDING);
+        assert_eq!(erase_exit(false, &[3, 10], None, target), 3);
+        assert_eq!(erase_exit(false, &[10], None, target), 10);
+        // Ein unklarer Ausgang verschwindet nicht hinter „nicht gefunden“.
+        assert_eq!(
+            erase_exit(false, &[3, EXIT_FINDING], None, target),
+            EXIT_FINDING
+        );
+    }
+
+    #[test]
+    fn doctor_meldet_ueberfaellige_daten() {
+        let frist = PurgeDeadline::Base.duration().as_secs();
+        let now = 10 * frist;
+        let mut report = DoctorReport::default();
+        report.retired_records = 1;
+        report.oldest_retired_at_ms = Some((now - frist + 1) * 1000);
+        assert_eq!(doctor_exit(&report, now), 0, "innerhalb der Frist");
+        report.oldest_retired_at_ms = Some(now * 1000 + 999);
+        assert_eq!(doctor_exit(&report, now), 0, "in derselben Sekunde");
+        report.oldest_retired_at_ms = Some((now - frist) * 1000);
+        assert_eq!(doctor_exit(&report, now), EXIT_FINDING, "Frist erreicht");
+        report.oldest_retired_at_ms = Some((now + 1) * 1000);
+        assert_eq!(
+            doctor_exit(&report, now),
+            EXIT_FINDING,
+            "Uhr zurückgestellt"
+        );
+        report.oldest_retired_at_ms = None;
+        report.retired_age_unknown = 1;
+        assert_eq!(doctor_exit(&report, now), EXIT_FINDING, "Alter unbekannt");
+    }
 }

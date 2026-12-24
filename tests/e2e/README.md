@@ -39,7 +39,7 @@ Die Tests setzen voraus:
 - `contextra mcp --data-dir <pfad> --allow-write`
 - Provider: `CONTEXTRA_EMBEDDING_PROVIDER=ollama`, `CONTEXTRA_EMBEDDING_BASE_URL=<url>`
 - Degradiert: Antwort von `contextra_search` enthält `degraded: ["vector"]`.
-- Exit-Codes aus `ErrorClass` (`D-110`): 0 ok, 2 `Input`, 3 `NotFound`, 4 `Conflict`, 5 `Overloaded`, 6 `Degraded`, 7 `Integrity`/`OutcomeUnknown`, 1 sonst. Die Tests prüfen heute nur 0 gegen ungleich 0.
+- Exit-Codes aus `ErrorClass` (`D-110`): 0 ok, 2 `Input`, 3 `NotFound`, 4 `Conflict`, 5 `Overloaded`, 6 `Degraded`, 7 `Integrity`/`OutcomeUnknown`, 9 `Deadline`, 10 Policy, 1 sonst (`D-230`). Die Tests prüfen heute nur 0 gegen ungleich 0.
 
 ## Diagnose gegen den Alt-Server (kein Abnahmenachweis)
 

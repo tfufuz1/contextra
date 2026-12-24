@@ -50,6 +50,7 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-227`](entscheidungen/D-227-loeschfrist-ab-retire-commit.md) | Die Löschfrist zählt ab dem Retire-Commit (Katalog + Zeitindex, kein neues Format); Fristlauf und CLI richten sich nach dem Alter |
 | [`D-228`](entscheidungen/D-228-worktree-je-auftrag.md) | Jeder Implementierungsauftrag läuft in einem eigenen Git-Worktree; Integration nur durch den Orchestrator als Fast-Forward |
 | [`D-229`](entscheidungen/D-229-dek-je-dokument.md) | Ein DEK je Dokument im Schreibpfad; Schutzart je Persistenzstelle, höchstens 519.178 Dokumente je Store, Bestandsstores nie `crypto_erased` (Entwurf) |
+| [`D-230`](entscheidungen/D-230-exit-codes.md) | Exit-Codes folgen der Fehlerklasse; `erase`/`delete` melden Erfolg nur bei erreichter Zielstufe |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 

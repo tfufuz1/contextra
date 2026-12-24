@@ -108,6 +108,16 @@ fn exception_labels(exceptions: &[ErasureException]) -> Vec<String> {
     exceptions.iter().map(|e| format!("{e:?}")).collect()
 }
 
+/// Ausnahmen eines Löschberichts. Ein Beleg ohne Liste macht sie unvollständig: Dann steht
+/// `unknown` darin, nie nur eine leere Liste (`B-742`).
+fn report_exceptions(report: &EraseReport, unknown: &str) -> Vec<String> {
+    let mut labels = exception_labels(&report.exceptions);
+    if report.exceptions_unknown {
+        labels.push(unknown.to_string());
+    }
+    labels
+}
+
 fn to_json<T: Serialize>(value: &T) -> Result<String, CliError> {
     serde_json::to_string(value).map_err(|e| {
         CliError::internal(
@@ -242,7 +252,7 @@ pub fn format_delete(report: &EraseReport, json: bool) -> Result<String, CliErro
             chunks: report.chunks,
             files_scanned: report.files_scanned,
             occurrences: report.occurrences,
-            exceptions: exception_labels(&report.exceptions),
+            exceptions: report_exceptions(report, "unknown"),
             derived_erased: report.derived_erased,
             derived_kept: report.derived_kept,
             disk_check,
@@ -269,11 +279,9 @@ fn notes(report: &EraseReport) -> String {
     if report.derived_kept > 0 {
         out.push_str(&format!(" derived_kept={}", report.derived_kept));
     }
-    if !report.exceptions.is_empty() {
-        out.push_str(&format!(
-            " exceptions={}",
-            exception_labels(&report.exceptions).join(",")
-        ));
+    let exceptions = report_exceptions(report, "unbekannt");
+    if !exceptions.is_empty() {
+        out.push_str(&format!(" exceptions={}", exceptions.join(",")));
     }
     out
 }
@@ -324,7 +332,7 @@ pub fn format_erase_batch(
             "shared_marks": report.shared_marks,
             "derived_erased": report.derived_erased,
             "derived_kept": report.derived_kept,
-            "exceptions": exception_labels(&report.exceptions),
+            "exceptions": report_exceptions(report, "unknown"),
             "sources": sources,
         }));
     }
@@ -372,7 +380,7 @@ pub fn format_delete_report(report: &EraseReport, timestamp: u64) -> Result<Stri
         bytes_scanned: report.bytes_scanned,
         hits: report.occurrences,
         timestamp,
-        exceptions: exception_labels(&report.exceptions),
+        exceptions: report_exceptions(report, "unknown"),
         derived_erased: report.derived_erased,
         derived_kept: report.derived_kept,
         disk_check: report.disk_check.map(disk_check_label),
@@ -440,6 +448,7 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
             "completed_at_ms": receipt.map(|(_, at)| at),
             "timestamp": report.timestamp,
             "hardlinked_files": report.hardlinked_files.len(),
+            "unchecked_own_keys": report.unchecked_own_keys,
         }));
     }
     let mut out = format!(
@@ -467,6 +476,12 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
             " hardlinked_files={}",
             report.hardlinked_files.len()
         ));
+    }
+    if report.unchecked_own_keys {
+        out.push_str(
+            " unchecked_own_keys=true (Dokumente mit eigenem Schlüssel sind über die Quelle nicht \
+             auffindbar; den Schlüssel als Quelle prüfen)",
+        );
     }
     Ok(out)
 }
@@ -724,6 +739,23 @@ mod tests {
         assert_eq!(results[0]["chunk_index"], 2);
         assert!(results[0].get("page").is_none());
         assert_eq!(results[1]["page"], 3);
+    }
+
+    #[test]
+    fn unbekannte_ausnahmen_sind_keine_leere_liste() {
+        let mut report = EraseReport::default();
+        report.exceptions_unknown = true;
+        assert!(format_delete(&report, false)
+            .unwrap()
+            .contains("exceptions=unbekannt"));
+        let unknown = serde_json::json!(["unknown"]);
+        for raw in [
+            format_delete(&report, true).unwrap(),
+            format_delete_report(&report, 1).unwrap(),
+        ] {
+            let v: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(v["exceptions"], unknown, "{raw}");
+        }
     }
 
     fn seg(tail_issue: bool, error: Option<&str>) -> WalSegment {

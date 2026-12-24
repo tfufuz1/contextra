@@ -203,6 +203,13 @@ fn rest_meldet_nie_purged_und_bericht_ohne_quelle() {
     assert!(!raw.contains("a.txt") && !raw.contains("gibt/es"), "{raw}");
     let written: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(written["sources"][1]["position"], 2);
+
+    // `D-230`: Die Wiederholung sucht nicht erneut und findet nichts, der Rest bleibt aber
+    // im Beleg. Weder `erase` noch `delete` dürfen dann Erfolg melden.
+    for befehl in ["erase", "delete"] {
+        let again = run(&[befehl, a.to_str().unwrap(), "--data-dir", data_dir]);
+        assert_eq!(again.status.code(), Some(7), "{befehl}: {again:?}");
+    }
 }
 
 /// `B-854`: `--resume` endet mit 7, solange eine Datei einen zweiten Namen hat.
@@ -253,4 +260,85 @@ fn vorschau_und_beleg() {
     let exceptions = json["exceptions"].as_array().unwrap();
     assert!(exceptions.iter().any(|e| e == "OutOfScopeExternalCopies"));
     assert_eq!(json["derived_kept"], 0);
+    assert_eq!(json["unchecked_own_keys"], false);
+
+    // `B-763`: Unbekanntes Ziel bei vorhandenen Belegen ist kein Nachweis des Nichts.
+    let unknown = ["verify-erased", "/gibt/es/nicht", "--data-dir", data];
+    let out = run(&unknown);
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("unchecked_own_keys=true"),
+        "{out:?}"
+    );
+    let out = run(&[&unknown[..], &["--json"]].concat());
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["unchecked_own_keys"], true, "{json}");
+}
+
+/// `D-230`: Besteht gelöschter Inhalt unter einem zweiten Namen fort, meldet weder `erase`
+/// noch `verify-erased` Erfolg.
+#[cfg(unix)]
+#[test]
+fn hardlink_ist_kein_erfolg() {
+    fn link_tree(from: &std::path::Path, to: &std::path::Path) {
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                std::fs::create_dir(&target).unwrap();
+                link_tree(&entry.path(), &target);
+            } else {
+                std::fs::hard_link(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let extern_dir = tempfile::tempdir().unwrap();
+    let a = docs.path().join("a.txt");
+    std::fs::write(&a, "kanarie-hardlink-8a2f liegt hier").unwrap();
+    let data_dir = data.path().to_str().unwrap();
+    let a = a.to_str().unwrap();
+    let docs = docs.path().to_str().unwrap();
+    assert!(
+        run(&["ingest", docs, "--data-dir", data_dir, "--embedder", "none"])
+            .status
+            .success()
+    );
+    link_tree(data.path(), extern_dir.path());
+
+    // Entfernte Dateien hatten einen zweiten Namen: Ausnahme im Beleg.
+    let out = run(&["erase", a, "--data-dir", data_dir, "--json"]);
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("ExternalHardlink"),
+        "{out:?}"
+    );
+    let verify = || run(&["verify-erased", a, "--data-dir", data_dir, "--json"]);
+    assert_eq!(verify().status.code(), Some(7), "Ausnahme im Beleg");
+
+    // Ohne Ausnahme im Beleg, aber mit zweitem Namen einer Datei im Datenverzeichnis.
+    let clean = tempfile::tempdir().unwrap();
+    let clean_dir = clean.path().to_str().unwrap();
+    assert!(run(&[
+        "ingest",
+        docs,
+        "--data-dir",
+        clean_dir,
+        "--embedder",
+        "none"
+    ])
+    .status
+    .success());
+    assert!(run(&["erase", a, "--data-dir", clean_dir]).status.success());
+    let verify = || run(&["verify-erased", a, "--data-dir", clean_dir]);
+    assert_eq!(verify().status.code(), Some(0));
+    std::fs::write(clean.path().join("fremd.bin"), b"x").unwrap();
+    std::fs::hard_link(
+        clean.path().join("fremd.bin"),
+        clean.path().join("zweiter-name.bin"),
+    )
+    .unwrap();
+    let out = verify();
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
 }

@@ -10,11 +10,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-861` | P2 | **Exit-Codes weichen von `SPEC §9.3` ab:** Die SPEC nennt `3` Config, `4` I/O, `5` Corruption, `6` Capacity; `src/error.rs` liefert `3` nicht gefunden, `4` Konflikt, `5` überlastet, `6` degradiert, `1` intern. Eine Fassung festlegen; Code, SPEC, Doku und Tests im selben Commit. | — | `SPEC §9.3` | Verifiziert |
-| `B-851` | P2 | CLI-Löschbefehl und Nachweis vereinheitlichen (`SPEC §9.3`): `delete` = logisches Retire, `erase <quelle> --stage purged` = physisches Löschen, `verify-proof <datei> --pubkey <datei>` (1.0), `export`/`import` (HPKE, 1.0), Exit-Codes `9` (Deadline) und `10` (Policy/`LegalHold`) ergänzen. | `B-301`, `B-302` | `D-203` | Soll |
+| `B-862` | P2 | `erase`/`delete` enden im Klartextspeicher mit `0` und `stage=purged`, wenn der Plattenscan nichts prüfen konnte (`disk_check=not_possible:not_confirmed|text_too_short|shared_text`); `verify-erased` meldet dann `unscanned`, Exit `7`. Widerspruch zu `L-5`; die Stufe kommt aus `contextra/src/erase.rs:check_disk`, `purge` ohne Arbeit muss `0` bleiben. | `contextra` | `L-5`, `D-230` | Statisch geprüft |
+| `B-851` | P2 | CLI-Löschbefehl und Nachweis vereinheitlichen (`SPEC §9.3`): `delete` = logisches Retire, `erase <quelle> --stage purged` = physisches Löschen, `verify-proof <datei> --pubkey <datei>` (1.0), `export`/`import` (HPKE, 1.0), Exit-Code `8` mit `verify-proof` vergeben. | `B-301`, `B-302` | `D-203` | Soll |
 | `B-852` | P2 | `contextra doctor` um Linux-Hardware-Prüfungen (`/proc/mounts` `barrier=1`/`data=ordered`, `/sys/block/<dev>/queue/fua`, NVMe-VWC, `fsync`-Latenzprobe `< 20 µs`, RTC-/NTS-Prüfung in `Regulated`) erweitern. | `B-203` | `D-201`, `D-203` | Soll |
 | `B-857` | P3 | Schlüssel auf unverschlüsseltem Bestand meldet der Store als `UnsupportedStoreVersion` „verschlüsselter Store ohne keys.hdr“ (`contextra-store/src/lsm/recovery.rs:preflight`), was in die Irre führt. CLI/MCP ergänzen nur einen Hinweis (`contextra-mcp/src/key_source.rs:explain_open_error`). | `store` | Audit F4 | Statisch geprüft |
-| `B-859` | P2 | `src/output.rs` an die Fassade aus AP2 anschließen: `EraseReport::exceptions_unknown` als „unbekannt“ statt leerer Liste (`B-742`); `VerifyReport::unchecked_own_keys` bei `verify-erased` nennen (`B-763`). Der Scan ohne Fund heißt dort schon `sample_clean` (`B-760`). | — | `L-5` | Statisch geprüft |
 | `B-39c` | P4 | Unterkommando `wal repair`. | — | `D-171` | Soll |
 | `B-32` | P4 | Unterkommando `reembed`. | `B-26` | `D-171` | Soll |
 
@@ -23,7 +22,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ### `B-851`: Eindeutige CLI-Semantik & Exit-Codes (`SPEC §9.3`)
 
 - **Zieldateien:** `src/lib.rs`, `src/commands.rs`.
-- **Verbindliche Exit-Codes:** `0` Erfolg, `2` Input, `3` Config, `4` I/O, `5` Corruption, `6` Capacity, `7` Fund bei `verify-erased`, `8` Nachweis ungültig, `9` Deadline überschritten, `10` Policy-Verletzung (`LegalHold`/`Regulated`).
+- **Verbindliche Exit-Codes:** Tabelle in `SPEC §9.3` und `README.md` (`D-230`, `B-861` erledigt 2026-12-24); offen ist nur `8` mit `verify-proof`.
 - **Nicht tun:** `delete` darf ab 1.0 kein stilles physisches Purge mehr auslösen (klare Trennung `delete` = Retire vs. `erase --stage purged`).
 
 ### `B-39c`: `wal repair`
@@ -33,13 +32,13 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ## Wissen für Änderungen
 
 - Keine Fachlogik: Das Crate übersetzt Argumente in Aufrufe der Fassade `contextra`.
-- Exit-Codes sind Vertrag (`D-110`, `tests/e2e/README.md`); Befehle, Codes und Variablen stehen in `README.md` und ändern sich mit dem Code.
+- Exit-Codes sind Vertrag (`D-110`, `D-230`, `tests/e2e/README.md`); Befehle, Codes und Variablen stehen in `README.md` und ändern sich mit dem Code.
 - Feature `ingest-office` (Default an): `contextra` und `contextra-mcp` werden mit `default-features = false` eingebunden, sonst bliebe die Abwahl wirkungslos.
 - Löschberichte (`--report`) nennen Quellen nur nach Position, ohne Klartext und Hash (`D-222` Nr. 8).
 
 ### Löschbefehle (Befunde L-01 bis L-14, Stand 2026-12-22)
 
-- **L-02:** `erase --resume` setzt angenommene Löschungen fort; `doctor` nennt den Rückstand und endet mit Exit 7, solange etwas offen ist.
+- **L-02:** `erase --resume` setzt angenommene Löschungen fort; `doctor` nennt den Rückstand und endet mit Exit 7, solange etwas offen oder Zurückgezogenes überfällig ist (`D-230`).
 - **L-04:** `verify-erased <QUELLE> [--collection]`: Exit 0 nur mit Beleg, 3 unbekannt, 7 vorhanden oder offen. `verify-erased --bytes <FOLGE>` sucht nur Bytes. Exit 3 heißt sonst Konfigurationsfehler (`D-110`), das gehört in die README aus `B-850`.
 - **L-06:** Im Bericht ist `stage` `null`, sobald eine Quelle scheitert.
 - **L-07, L-10:** `erase --reason`, `--cascade`, `--keep-derived`; Ausnahmen aus dem Siegel stehen im Bericht.

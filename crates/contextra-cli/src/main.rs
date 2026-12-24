@@ -91,7 +91,7 @@ fn finding_exit(code: u8, message: &str) -> Result<(), CliError> {
     let hint = if code == commands::EXIT_DEGRADED {
         "Embedder prüfen oder --embedder none"
     } else {
-        "Ausgabe prüfen; offene Löschungen mit erase --resume fortsetzen, WAL mit wal inspect --json"
+        "Ausgabe prüfen; offene Löschungen mit erase --resume fortsetzen, überfällige Daten mit purge entfernen, WAL mit wal inspect --json"
     };
     Err(CliError::finding(code, message.into(), hint.into()))
 }

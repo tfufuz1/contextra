@@ -1,9 +1,9 @@
 //! Fehler der CLI mit Exit-Code, Ursache und nächstem Schritt (PS §7.1).
 //!
-//! Die Exit-Codes folgen `ErrorClass` (CL-11): 0 ok, 1 intern (und `Expired`),
-//! 2 Eingabe, 3 nicht gefunden, 4 Konflikt, 5 überlastet, 6 degradiert,
-//! 7 Integrität bzw. unbekannter Ausgang, 9 Frist überschritten, 10 Policy-Verletzung
-//! (`SPEC §9.3`).
+//! Die Exit-Codes folgen `ErrorClass` (`SPEC §9.3`, `D-230`): 0 ok, 1 intern (und `Expired`),
+//! 2 Eingabe oder Konfiguration, 3 nicht gefunden, 4 Konflikt, 5 überlastet, 6 degradiert,
+//! 7 Integrität, unbekannter Ausgang oder nicht belegte Löschung, 8 reserviert (ungültiger
+//! Löschnachweis), 9 Frist überschritten, 10 Policy-Verletzung.
 
 use contextra::{ContextraError, ErrorClass};
 
@@ -31,6 +31,16 @@ pub const fn exit_code(class: ErrorClass) -> u8 {
         ErrorClass::Deadline => 9,
         // `ErrorClass` ist `non_exhaustive`: unbekannte künftige Klassen gelten als intern.
         _ => 1,
+    }
+}
+
+/// Exit-Code eines Fehlers der Fassade: Policy ist fachlich eine Eingabe-Klasse, hat in der
+/// CLI aber den eigenen Code 10.
+pub fn exit_code_for(error: &ContextraError) -> u8 {
+    if matches!(error, ContextraError::PolicyViolation(_)) {
+        EXIT_POLICY
+    } else {
+        exit_code(error.class())
     }
 }
 
@@ -89,17 +99,10 @@ impl CliError {
 
     /// Übernimmt Klasse und Meldung der Fassade; der Exit-Code folgt `ErrorClass`.
     pub fn from_contextra(error: &ContextraError) -> Self {
-        let class = error.class();
-        // Policy ist fachlich eine Eingabe-Klasse, hat in der CLI aber den eigenen Code 10.
-        let exit = if matches!(error, ContextraError::PolicyViolation(_)) {
-            EXIT_POLICY
-        } else {
-            exit_code(class)
-        };
         Self {
-            exit,
+            exit: exit_code_for(error),
             message: error.to_string(),
-            hint: hint(class).to_string(),
+            hint: hint(error.class()).to_string(),
         }
     }
 
@@ -140,6 +143,8 @@ mod tests {
         ];
         for (class, code) in cases {
             assert_eq!(exit_code(class), code, "{class:?}");
+            // Kein Fehler sieht wie Erfolg (0) oder wie ein Nachweis-Befund (8) aus.
+            assert!(!matches!(exit_code(class), 0 | 8), "{class:?}");
         }
     }
 
@@ -149,6 +154,7 @@ mod tests {
         assert_eq!(CliError::from_contextra(&timeout).exit, 9);
         let policy = ContextraError::PolicyViolation("x".into());
         assert_eq!(CliError::from_contextra(&policy).exit, EXIT_POLICY);
+        assert_eq!(exit_code_for(&policy), EXIT_POLICY);
     }
 
     #[test]
