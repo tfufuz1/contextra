@@ -171,20 +171,6 @@ class MediumTest(unittest.TestCase):
             self.assertEqual(s.status, "PASS")
 
 
-class FullAuditMediumTest(unittest.TestCase):
-    def test_audit_measures_on_real_medium_or_refuses(self):
-        import full_audit
-        with tempfile.TemporaryDirectory() as t:
-            ctx = SimpleNamespace(extra_env={}, target_dir=Path(t) / "target")
-            good = {"fstype": "ext4", "append": {"median_us": 4000.0}, "overwrite": {"median_us": 4000.0}}
-            with mock.patch.object(full_audit, "fsync_probe", return_value=good):
-                self.assertEqual(full_audit.use_real_medium(ctx), "")
-            self.assertEqual(ctx.extra_env["TMPDIR"], str(Path(t) / "target" / "audit-tmp"))
-            self.assertEqual(ctx.extra_env["BENCH_DATA_DIR"], ctx.extra_env["TMPDIR"])
-            with mock.patch.object(full_audit, "fsync_probe", return_value=dict(good, fstype="tmpfs")):
-                self.assertIn("wirkungslos", full_audit.use_real_medium(ctx))
-
-
 class EmptyEvidenceTest(unittest.TestCase):
     def test_filter_without_tests_is_not_green(self):
         s = runner.Step("deep", "power_loss__x")

@@ -41,7 +41,6 @@ AKTIONEN: dict[str, dict[str, tuple[str, str]]] = {
     },
     "Messen": {
         "bench": ("bench/bench_all.py", "alle Messungen in einem Lauf"),
-        "bench-audit": ("bench/full_audit.py", "Messung und Audit zusammen"),
         "bench-micro": ("bench/bench_micro.py", "Mikrobenchmarks"),
         "bench-scale": ("bench/bench_scale.py", "Skalierungsmessung"),
         "bench-compare": ("bench/bench_compare.py", "zwei Läufe vergleichen"),

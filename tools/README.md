@@ -13,7 +13,7 @@ python3 tools/ctx.py <aktion> --help     # Optionen einer Aktion
 | --- | --- | --- |
 | `extract/` | Code-Kontext, Signaturen, Kopplung, Funktionsinventar, Workspace-Karte | `kontext`, `kopplung`, `funktionen`, `crate`, `karte` |
 | `audit/` | Diagnosen am Quellcode (berichten, ändern nichts am Code) | `panics`, `unsafe`, `unsafe-spur`, `muster`, `toter-code`, `toter-code-probe`, `ringe`, `budget` |
-| `bench/` | Messen und Verifizieren | `bench`, `bench-audit`, `bench-micro`, `bench-scale`, `bench-compare`, `bench-verify`, `bench-doctor`, `bench-nacht` |
+| `bench/` | Messen und Verifizieren | `bench`, `bench-micro`, `bench-scale`, `bench-compare`, `bench-verify`, `bench-doctor`, `bench-nacht` |
 | `checks/` | Gates mit Exit-Code | `check-doku`, `check-loeschen`, `check-faults`, `check-bench`, `check-git`, `check-release` |
 | `cc/` | Cargo-Gates mit knapper Ausgabe, siehe unten | direkt aufrufen |
 | `tests/` | Tests der Python-Werkzeuge | `python3 -m unittest discover -s tools/tests` |

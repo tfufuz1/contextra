@@ -29,7 +29,7 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 
 `bench_all.py` meldet nur, was es nachweisen kann:
 
-- **Medium:** Geprüft wird das Verzeichnis, in das der Schritt wirklich schreibt. Ohne wirksames `fsync` (z. B. `tmpfs`) ist das Ergebnis `UNGUELTIG`. `full_audit.py` startet dann gar nicht.
+- **Medium:** Geprüft wird das Verzeichnis, in das der Schritt wirklich schreibt. Ohne wirksames `fsync` (z. B. `tmpfs`) ist das Ergebnis `UNGUELTIG`.
 - **Wärme:** Builds und Tests pausieren, bis das Gerät die Fortsetz-Temperatur erreicht (höchstens 15 Minuten). Kühlt es nicht ab oder wird eine Messung zu heiß, wird der Schritt bis zu zweimal wiederholt; danach läuft der Rest weiter. Messungen werden nie pausiert.
 - **Prozessbaum:** Speicherlimit, Pause und Abbruch gelten für alle Prozesse der Sitzung, auch für Tests unter `cargo nextest`.
 - **Leere Nachweise:** Ein Testfilter ohne Treffer, eine fehlende `storebench`-Größe oder noch lesbare gelöschte Daten sind `FAIL`. Weniger als 3.500 bestätigte Schreibvorgänge gelten nicht als Absturznachweis.

@@ -1,4 +1,4 @@
-"""Gemeinsame Auswertung fuer bench_all.py und full_audit.py (nur Standardbibliothek).
+"""Gemeinsame Auswertung fuer bench_all.py (nur Standardbibliothek).
 
 Enthaelt: nextest-/libtest-Parser, Test-Feature-Auswahl, Loom-cfg-Wahl, Produktionscode-Filter,
 Recall-Zeilen aus Bench-Ausgaben.
