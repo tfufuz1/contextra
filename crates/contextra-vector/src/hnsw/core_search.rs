@@ -529,7 +529,9 @@ impl HnswIndex {
             let mapped = old_to_new.get(old_idx).copied().unwrap_or(u32::MAX);
             if mapped == u32::MAX {
                 match &mut node.vector {
-                    super::types::VectorData::F32(v) => v.zeroize(),
+                    // Über den Slice, nicht den `Vec`: Der leerte sich, und der Knoten bleibt
+                    // Wegpunkt, zu dem Suchen Distanzen rechnen.
+                    super::types::VectorData::F32(v) => v.as_mut_slice().zeroize(),
                     super::types::VectorData::Shared(slot) => *slot = ChunkSlot(u32::MAX),
                 }
                 node.doc_id = ChunkSlot(u32::MAX);

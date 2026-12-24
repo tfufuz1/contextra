@@ -1640,6 +1640,44 @@ mod compact_tests {
         assert_eq!(ids(&w, &vector(20), &all).first(), Some(&20));
     }
 
+    /// Löschkette: Zurückgezogene Slots kommen auch dann nicht in den neuen Stand, wenn
+    /// `keep` und die Suche sie noch zulassen; ihre Graphknoten tragen keine Werte mehr.
+    #[test]
+    fn zurueckgezogene_slots_ueberleben_das_umschluesseln_nicht() {
+        use crate::hnsw::types::VectorData;
+        for store_raw in [true, false] {
+            let mut old = built_with(store_raw);
+            let retired: RoaringBitmap = (0..N).filter(|i| i % 20 == 3).collect();
+            for slot in &retired {
+                old.retire(ChunkSlot(slot)).unwrap();
+            }
+            let all: RoaringBitmap = (0..N).collect();
+            let identity: Vec<u32> = (0..N).collect();
+            let mut new = old.compact_into(&identity, &all).unwrap();
+            assert_eq!(new.len(), (u64::from(N) - retired.len()) as usize);
+            assert!(!new.work.segments.is_empty(), "Segment übernommen");
+            for seg in &new.work.segments {
+                for node in seg.index.inner.hot.nodes.read().iter() {
+                    if node.doc_id.0 != u32::MAX {
+                        assert!(!retired.contains(node.doc_id.0));
+                    } else if let VectorData::F32(v) = &node.vector {
+                        assert!(v.iter().all(|&x| x == 0.0));
+                    }
+                }
+            }
+            let check = |w: &VectorWriter| {
+                for slot in &retired {
+                    let got = ids(w, &vector(slot), &all);
+                    assert_eq!(got.len(), 5, "store_raw={store_raw}");
+                    assert!(got.iter().all(|&s| !retired.contains(s)), "{got:?}");
+                }
+            };
+            check(&new);
+            build_and_publish(&mut new, N);
+            check(&new);
+        }
+    }
+
     /// Der alte Stand bleibt während und nach `compact_into` unverändert lesbar; der neue
     /// liefert bitgleiche Distanzen und hält von entfernten Knoten keine Vektorwerte.
     #[test]
@@ -1688,7 +1726,8 @@ mod compact_tests {
                 }
                 removed += 1;
                 assert!(
-                    matches!(&node.vector, VectorData::F32(v) if v.iter().all(|&x| x == 0.0)),
+                    matches!(&node.vector, VectorData::F32(v)
+                        if v.len() == vector(0).len() && v.iter().all(|&x| x == 0.0)),
                     "entfernter Knoten trägt noch Werte"
                 );
             }

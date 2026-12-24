@@ -18,7 +18,6 @@ fn test_config(dim: usize) -> HnswConfig {
 
         distance_metric: DistanceMetric::Euclidean,
         rebuild_threshold: 0.8,
-        ..Default::default()
     }
 }
 
@@ -269,7 +268,6 @@ fn test_remap_cannot_renumber_slots_during_search() {
         let v = [i as f32, 1.0, 0.0, 0.0];
         index.insert_sync(ChunkSlot(i as u32), &v).expect("insert");
     }
-    // Ohne wegfallende Slots: deren Knoten sind heute nicht mehr durchsuchbar (`B-374`).
     let old_to_new: Vec<u32> = (100..164).collect();
 
     let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -298,6 +296,44 @@ fn test_remap_cannot_renumber_slots_during_search() {
         .search_for_test(&[60.0, 1.0, 0.0, 0.0], 3)
         .expect("search");
     assert_eq!(after[0].0, ChunkSlot(160u32), "neue Nummerierung");
+}
+
+/// `B-374`: Entfernte Knoten bleiben Wegpunkte (auch Einstiegspunkt) und behalten ihre
+/// Dimension, aber keine Werte, und erscheinen nie als Treffer.
+#[test]
+fn test_search_after_remap_with_removed_slots_skips_them() {
+    let index = HnswIndex::try_new(test_config(4)).expect("index");
+    for i in 0..64u32 {
+        let v = [i as f32, 1.0, 0.0, 0.0];
+        index.insert_sync(ChunkSlot(i), &v).expect("insert");
+    }
+    // Jeder zweite Slot und auf jeden Fall der Einstiegspunkt fallen weg.
+    let entry = index.inner.hot.get_entry_point().expect("entry point");
+    let entry_slot = index.inner.hot.nodes.read()[entry].doc_id.0;
+    let removed = |i: u32| i % 2 == 0 || i == entry_slot;
+    let old_to_new: Vec<u32> = (0..64u32)
+        .map(|i| if removed(i) { u32::MAX } else { 100 + i })
+        .collect();
+    index.remap_slots(&old_to_new).expect("remap");
+
+    for node in index.inner.hot.nodes.read().iter() {
+        if node.doc_id.0 == u32::MAX {
+            assert!(
+                matches!(&node.vector, super::types::VectorData::F32(v)
+                    if v.len() == 4 && v.iter().all(|&x| x == 0.0)),
+                "entfernter Knoten: Länge verloren oder Werte erhalten"
+            );
+        }
+    }
+    // Die Anfrage liegt auf dem Vektor des entfernten Einstiegspunkts.
+    let hits = index
+        .search_for_test(&[entry_slot as f32, 1.0, 0.0, 0.0], 3)
+        .expect("search");
+    assert_eq!(hits.len(), 3);
+    assert!(
+        hits.iter().all(|h| !removed(h.0 .0 - 100)),
+        "entfernter Slot in Treffern: {hits:?}"
+    );
 }
 
 // ── V-04: no read lock may be acquired twice by one search ────────────────────
