@@ -4,13 +4,19 @@
 //! ([`super::kernel::drive_job`]). Ihn benutzen `erase`, der Neustart und der
 //! Wiederaufnahme-Worker; [`ErasureDriver::run`] lässt immer nur einen davon arbeiten.
 //!
-//! Dauerhafte Marken im Store, beide als freie KV-Schlüssel außerhalb von `t:…:c:…`:
+//! Phasen, Absturzverhalten und Sperrordnung: [`super`].
+//!
+//! Dauerhafte Marken im Store, als freie KV-Schlüssel außerhalb von `t:…:c:…`:
 //!
 //! - **Absicht** (`erase-intent:`): entsteht im selben Commit wie das Retire einer Löschung bis
-//!   `Purged` und schließt die Lücke bis zum Journal-Auftrag. Ihr Schlüssel gehört zum Auftrag
-//!   und wird mit den Daten physisch entfernt.
-//! - **Löschbeleg** (`erase-receipt:`): entsteht nach `Completed`. Der Schlüssel ist ein MAC mit
-//!   dem Installationsschlüssel, der Beleg nennt also kein Dokument im Klartext.
+//!   `Purged` und schließt die Lücke bis zum Journal-Auftrag. Ihr Schlüssel nennt das Dokument
+//!   im Klartext, gehört deshalb zum Auftrag und wird mit den Daten physisch entfernt.
+//! - **Löschbeleg** (`erase-receipt:`): entsteht nach `Completed` und bleibt.
+//! - **Hilfsmarken** bis zum Beleg: Slots (`erase-slots:`), Zahl behaltener Ableitungen
+//!   (`erase-kept:`) und Ausnahmen geteilter Pläne (`erase-split:`).
+//!
+//! Alle außer der Absicht haben als Schlüssel einen MAC mit dem Installationsschlüssel und
+//! nennen kein Dokument im Klartext.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::AtomicU64;

@@ -1,5 +1,9 @@
 //! Physisches Entfernen im LSM-Store: MemTable-Retain, Erase-Compaction, WAL-Schnitt,
 //! PrivilegedRead und Store-Scanner (§7).
+//!
+//! Invarianten: Ersetzte Dateien gehen über die Pending-Delete-Liste. Der privilegierte Leser
+//! ist auf den Scope seines Auftrags beschränkt. Ein Scanner ohne bestandene Positivkontrolle
+//! liefert keinen Nachweis.
 
 use crate::compaction::deadline::Staleness;
 use crate::compaction::retain_key_versions_with_horizon;

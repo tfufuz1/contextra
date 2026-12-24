@@ -7,6 +7,22 @@
 //! - Physisches Entfernen in MemTable (`MemTable::retain`), SSTables (1:1-Rewrite) und WAL-Schnitt
 //! - Atomare Pending-Delete-Liste (`pending-delete.list`) für crashsichere Datei-Entsorgung
 //!
+//! ## Invarianten
+//! - Zustandswechsel gelten erst nach dauerhaftem Journal-Eintrag; ein Schreibfehler vergiftet
+//!   das Journal. Ist es beim Öffnen korrupt, sperrt das Gate fail-closed.
+//! - `Sealed` entsteht nur mit `purged`: je erwarteter Schicht ein Zeuge ohne Rest. Vorher sind
+//!   ausstehende Dateilöschungen erledigt, Quarantäne-Dateien mit möglichem Rest entsorgt und
+//!   das Dateiinventar geprüft.
+//! - Ein beendeter Plan bleibt im Journal, bis der Aufrufer ihn verwirft (`forget_completed`),
+//!   damit der Löschbeleg nach einem Absturz nachholbar ist.
+//! - Sperrordnung: `rewrite_gate` (50), `flush_mutex` (100), Kernel-Zustand (150), …,
+//!   Gate (960), siehe `lsm::lock_order`.
+//!
+//! ## Offene Lücken
+//! Kein Produktweg schreibt `KeysDestroying` (`crypto_erased` bleibt `false`) oder setzt
+//! `holds` (kein Legal Hold). Der Überblick über die ganze Kette steht in `contextra-engine`,
+//! Modul `erasure`.
+//!
 //! ## Öffentliche Fläche
 //! Ausschließlich [`StoreErasureKernel`], [`StoreErasureConfig`] und [`BootReport`] sind `pub`.
 
@@ -281,7 +297,7 @@ impl KernelState {
 
 /// Zentraler Erasure-Kernel des `contextra-store` (Ring 1).
 ///
-/// Implementiert [`ports::ErasureKernel`].
+/// Implementiert [`ErasureKernel`].
 pub struct StoreErasureKernel {
     cfg: StoreErasureConfig,
     health: Arc<crate::lsm::health::HealthState>,
@@ -1825,6 +1841,9 @@ pub struct CompletedErasure {
 impl StoreErasureKernel {
     /// Schreibt das Journal ohne die beendeten Aufträge (außer `keep`) neu. Der Speicherstand
     /// ändert sich erst, wenn das neue Journal dauerhaft ist.
+    ///
+    /// Verworfen wird auch ein anderer beendeter Plan, dessen Folgeschritte noch fehlen; die
+    /// Verdichtung aus `complete` schützt nur den eben beendeten Auftrag.
     async fn compact_journal(
         &self,
         ks: &mut KernelState,

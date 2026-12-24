@@ -6,6 +6,11 @@
 //! `Retire` lässt den Datensatz im Store stehen; er trägt seinen Dokumentschlüssel. Deshalb
 //! findet der Präfix-Scan auch weich gelöschte und überschriebene Fassungen, ohne dass ein
 //! eigener Quellendatensatz nötig wäre.
+//!
+//! Invarianten: Datensätze und Marken werden erst nach dem dauerhaften Retire unter den
+//! Dokumentsperren gelesen. [`CollectionHandle::purge_documents`] ist der gemeinsame letzte
+//! Schritt aller physischen Löschwege. Marken halten Inhaltsausschnitte nur im Speicher und
+//! werden nie gespeichert. Überblick über die Kette: [`crate::erasure`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

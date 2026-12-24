@@ -2,6 +2,10 @@
 //!
 //! Alle Zugriffe erfolgen ausschließlich über [`StoreIo`] und [`VfsFile`] in `spawn_blocking`.
 //! Handgeschriebenes Little-Endian-Binärlayout ohne `serde_json` oder `bincode`.
+//!
+//! Invarianten: Ein Satz gilt erst nach `append_batch`. Ein unvollständiger letzter Frame wird
+//! beim Öffnen abgeschnitten; eine Beschädigung davor macht das Journal korrupt. Der Plan
+//! enthält die gelöschten Schlüssel im Klartext, bis die Verdichtung des Journals ihn verwirft.
 
 use crate::io_seam::{write_all_at, StoreIo};
 use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, ResolvedScope, Verdict};

@@ -1,6 +1,10 @@
 //! ReadGate-Implementierung (`StoreGate`, `GateSnapshot`, `KeyIndex`, `DocIndex`) (§6).
 //!
 //! Synchron, I/O-frei und allokationsfrei auf dem `Open`-Fast-Path.
+//!
+//! Invarianten: Ein Auftrag trifft nur Versionen bis zu seiner `gated_seq` (`up_to`). Erst
+//! `GatePhase::Erased` (Bereinigung begonnen) erlaubt das Verwerfen von Daten. Die Epoche
+//! steigt monoton; der Fail-Closed-Modus wird in diesem Modul nur gesetzt, nie aufgehoben.
 
 use crate::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::sync::RwLock;

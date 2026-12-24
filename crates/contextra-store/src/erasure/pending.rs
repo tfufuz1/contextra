@@ -2,6 +2,10 @@
 //!
 //! Persistiert zu löschende Pfade vor dem `remove_file` über `StoreIo::write_atomic`,
 //! sodass Crashs zwischen Commit und Unlink/Sync beim nächsten Boot bereinigt werden.
+//!
+//! Invarianten: Ein Eintrag verlässt die Liste erst nach `remove_file` und erfolgreichem
+//! `sync_dir` (oder wenn das Manifest die Datei noch referenziert). Solange sie nicht leer ist,
+//! gibt es kein Siegel.
 
 use crate::erasure::journal::ByteReader;
 use crate::io_seam::StoreIo;

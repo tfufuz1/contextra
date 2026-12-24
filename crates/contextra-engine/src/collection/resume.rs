@@ -4,7 +4,13 @@
 //! Auftrag und Folgeschritte beendeter Aufträge (Quellenzustand, Löschbeleg). Aufgerufen von
 //! `erase`, vom Wiederaufnahme-Worker und von `Engine::resume_erasures`.
 //!
-//! Sperrreihenfolge überall: Dokumentsperren, dann [`ErasureDriver::run`](crate::erasure::driver::ErasureDriver).
+//! Sperrreihenfolge überall: Dokumentsperren, dann [`ErasureDriver::run`](crate::erasure::driver::ErasureDriver);
+//! die Wiederaufnahme hält davor `resume_check`. Offene Journal-Aufträge laufen nur unter `run`
+//! ([`CollectionHandle::drive_open_jobs`]).
+//!
+//! Invarianten: Ein Plan verlässt das Journal erst, wenn der Beleg committet ist. Eine Absicht
+//! verschwindet nur durch die Bereinigung selbst; nicht lesbare bleiben stehen und zählen als
+//! `stuck_documents` (`D-222` Nr. 10). Überblick: [`crate::erasure`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -222,8 +228,8 @@ impl CollectionHandle {
     }
 
     /// Löschbeleg eines Dokuments. Er entsteht nur nach `Completed` ([`Self::finish_completed`])
-    /// und hängt am dauerhaften Installationsschlüssel. Das Journal kann ihn nach einem Neustart
-    /// nicht bestätigen: Dessen MAC-Schlüssel gilt nur für einen Prozess.
+    /// und hängt am dauerhaften Installationsschlüssel. Das Journal kann ihn später nicht
+    /// bestätigen: Der Plan wird nach dem Beleg verworfen.
     pub(super) async fn receipt(&self, doc_key: &DocKey) -> Result<Option<Receipt>> {
         let key = Receipt::key(&self.install_key, self.tenant, self.col, &hex_key(doc_key))?;
         let Some(raw) = self.storage.get_tracked(TxId::new(0), &key).await? else {

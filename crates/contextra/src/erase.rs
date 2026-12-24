@@ -2,12 +2,16 @@
 //!
 //! **Zweck:** Quellen löschen und nachweisen (`D-158`, PS §6.4).
 //!
-//! Weich (`soft`) heißt Retire: unsichtbar, die Bytes bleiben bis [`Contextra::purge`]
-//! (crate::Contextra::purge). Sonst wird bis `Purged` gewartet und der Datenordner nach
-//! Marken aus den gelöschten Texten durchsucht. Das ist eine Stichprobe (`sample_clean`,
+//! Weich (`soft`) heißt Retire: unsichtbar, die Bytes bleiben bis
+//! [`Contextra::purge`](crate::Contextra::purge). Sonst wird bis `await_level` gewartet (Standard `Purged`) und nur
+//! bei `Purged` der Datenordner nach Marken aus den gelöschten Texten durchsucht. Das ist eine Stichprobe (`sample_clean`,
 //! `B-760`): je Text nur Fenster zu höchstens 64 Byte aus Anfang, Mitte und Ende, je Vektor
 //! ebenso. Externe Kopien, Auslagerungsdateien und die interne Verwaltung von SSDs deckt das
 //! auch nicht ab.
+//!
+//! Die Phasen davor führt die Engine aus. Diese Schicht liefert allein den Befund für die
+//! Löschbelege ([`record_check`]); bricht sie vorher ab, bleibt der Beleg „Scan offen“ und
+//! stützt sich auf das Siegel (`D-226`). Verschlüsselt gibt es nur diese Grundlage.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read};
@@ -662,6 +666,10 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
 
 /// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`, `B-747`). Bis dahin,
 /// auch wenn der Ablauf vorher abbricht, steht der Beleg auf „Scan offen“.
+///
+/// Bekannte Lücke: Der Befund gilt für alle `keys`, auch für solche, von denen der Scan keine
+/// Marke hatte (etwa `NotFound` mit älterem offenem Beleg im selben Stapel). `Clean` belegt
+/// für sie keine Suche.
 async fn record_check(
     col: &CollectionHandle,
     keys: &[DocKey],

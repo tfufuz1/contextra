@@ -1,7 +1,76 @@
 //! # Modul: erasure
 //!
-//! **Zweck:** Engine-seitige Löschkette (AP-13): G1-Sperr-Bitmap (`ErasureGate`),
-//! `EraseTarget`-Auflösung über das Manifest und `stage`-Markierung in Antworten (`D-101`).
+//! **Zweck:** Engine-seitige Löschkette (`D-101`, `D-222`, `D-226`): Ziele, Optionen und
+//! Ergebnisse, die G1-Sperre im Speicher ([`ErasureGate`]) und der Zustand, den alle Löschwege
+//! teilen ([`driver::ErasureDriver`]). Dieser Kommentar ist der Überblick über die ganze Kette.
+//!
+//! # Phasen einer physischen Löschung (`Purged`)
+//!
+//! 1. Sperren: je Dokument exklusiv, dann
+//!    [`ErasureDriver::run`](driver::ErasureDriver::run). Offene Aufträge zu denselben
+//!    Schlüsseln werden zuerst beendet
+//!    ([`drive_open_jobs`](crate::CollectionHandle::drive_open_jobs)).
+//! 2. [`retire_documents`](crate::CollectionHandle::retire_documents): Ein Commit blendet aus
+//!    und schreibt dabei die Absicht und die Slotmarke. Ab hier ist die Löschung angenommen.
+//! 3. Datensätze aller Generationen und ihre [`ErasureMarks`](crate::ErasureMarks) sammeln
+//!    ([`current_records`](crate::CollectionHandle::current_records),
+//!    [`older_generations`](crate::CollectionHandle::older_generations)); mit Marken folgt vor
+//!    der Bereinigung die Positivkontrolle
+//!    ([`confirm_marks`](crate::CollectionHandle::confirm_marks)).
+//! 4. [`purge_documents`](crate::CollectionHandle::purge_documents): Schlüssel zu Regeln
+//!    ([`scope_patterns`](kernel::scope_patterns), [`split_patterns`](kernel::split_patterns)),
+//!    je Teil [`accept_job`](kernel::accept_job) (Plan im Journal).
+//! 5. [`drive_job`](kernel::drive_job): `publish_gate` (Lesesperre des Stores), `begin_purge`,
+//!    `purge_store` (MemTable, SSTables, WAL-Schnitt, Vektor- und Text-Segmente), Scanner,
+//!    `seal`, `complete`.
+//! 6. [`finish_completed`](crate::CollectionHandle::finish_completed): Löschbeleg mit
+//!    [`DiskFinding::Open`], erst danach verwirft das Journal den Plan.
+//! 7. Fassade `contextra` (`erase.rs`): Plattenscan,
+//!    [`record_disk_check`](crate::CollectionHandle::record_disk_check). Die Engine allein
+//!    durchsucht die Platte nur bei einer Wiederaufnahme.
+//!
+//! `Retired` und `Gated` enden nach Schritt 2 (ohne Absicht).
+//!
+//! # Nach einem Absturz
+//!
+//! Der Worker ([`run_resume_worker`](crate::CollectionHandle::run_resume_worker)) und
+//! [`Engine::resume_erasures`](crate::Engine::resume_erasures) setzen fort.
+//!
+//! | Abbruch | Dauerhaft | Fortsetzung |
+//! | --- | --- | --- |
+//! | vor dem Commit aus 2 | nichts | keine, der Aufruf ist gescheitert |
+//! | nach 2, vor `accept` | Absicht | [`purge_intents`](crate::CollectionHandle::purge_intents) |
+//! | nach `accept`, vor `Completed` | Auftrag im Journal | [`drive_job`](kernel::drive_job) ab dem erreichten Zustand |
+//! | nach `Completed`, vor dem Beleg | Plan im Journal | [`finish_completed`](crate::CollectionHandle::finish_completed) |
+//! | nach dem Beleg, vor dem Scan | Beleg mit Befund „offen“ | keine: Der Beleg gilt allein aus dem Siegel (`D-226`) |
+//!
+//! # Was die Nachweise belegen
+//!
+//! - **Siegel** (`purged`): Für jede erwartete Schicht (MemTable, SSTables, WAL, Vektor- und
+//!   Text-Segmente) fand ein struktureller Scan keinen Schlüssel des Auftrags, keine
+//!   Dateilöschung stand aus, das Dateiinventar ging auf. Ausnahmen stehen daneben. Es belegt
+//!   nichts über Inhaltsbytes unter fremden Schlüsseln, Kopien außerhalb des `data_dir` oder
+//!   sonst etwas jenseits der Garantiegrenze (`SPEC §9.2` Nr. 7).
+//! - **`Purged`** ([`ErasureEvidence`]): kein lebendes Manifest, kein offener oder
+//!   unbelegter Auftrag, keine Absicht, keine lesbaren Datensätze und ein Beleg, den kein
+//!   Befund widerlegt.
+//! - **`content_scan`** ([`PurgeBasis::ContentScan`]): Stichprobe im Klartext mit Fenstern zu
+//!   höchstens 64 Byte, keine Vollabdeckung (`B-760`), je Stapel und nicht je Dokument
+//!   bewertet.
+//!
+//! # Sperrordnung
+//!
+//! `resume_check` (nur Wiederaufnahme) vor Dokumentsperren vor
+//! [`ErasureDriver::run`](driver::ErasureDriver::run) vor den Sperren des Stores. Die
+//! Wiederaufnahme offener Journal-Aufträge hält nur `run`.
+//!
+//! # Offene Lücken
+//!
+//! - **Kein Widerruf** (`B-308`, `B-573`): Kein Löschweg widerruft einen Schlüssel,
+//!   `crypto_erased` wird nie erreicht.
+//! - **Kein Legal Hold** (`D-222` Nr. 12): Er lässt sich weder setzen noch aufheben.
+//! - **Kein Löschweg für Collection oder Mandant**, auch kein `drop_collection`;
+//!   [`EraseTarget::Slots`] reicht höchstens bis `Gated`.
 
 pub(crate) mod driver;
 pub(crate) mod kernel;

@@ -1,4 +1,7 @@
 //! Zustandsloser Löschfilter für MemTable, Flush, Merge und Replay (§7.2).
+//!
+//! Invariante: Verworfen wird nur, was eine Verwerfregel des Gates (`DiscardRule::MayDrop`) oder
+//! der Version-Collapse erlaubt.
 
 use crate::erasure::gate::GateSnapshot;
 use contextra_ports::gate::DiscardRule;

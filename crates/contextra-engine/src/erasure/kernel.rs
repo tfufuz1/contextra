@@ -1,10 +1,10 @@
 //! Treiber für den Löschkern des Stores (`ErasureKernel`, SPEC §5.3, §5.5; engine Schritt 1).
 //!
 //! Ablauf je Auftrag: `accept` (Plan dauerhaft im Journal) → `publish_gate` (Store-Lesesperre
-//! dauerhaft) → `purge_store` bis der Cursor leer ist → Scanner-Nachweise → `seal` →
-//! `complete`. Jeder Schritt kehrt erst nach dem Journal-`fsync` zurück; ein Absturz
+//! dauerhaft) → `begin_purge` → `purge_store` bis der Cursor leer ist → Scanner-Nachweise →
+//! `seal` → `complete`. Zustandswechsel sind bei der Rückkehr im Journal dauerhaft; ein Absturz
 //! dazwischen hinterlässt einen offenen Auftrag, den [`drive_job`] beim erreichten Zustand
-//! fortsetzt.
+//! fortsetzt. Überblick über die ganze Kette: [`super`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
