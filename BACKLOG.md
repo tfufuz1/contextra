@@ -44,8 +44,8 @@ Ein Orchestrator plant die Wellen, Sonnet-Agenten setzen um, Haiku-Agenten messe
 
 | Welle | Inhalt | Voraussetzung | Stand |
 | --- | --- | --- | --- |
-| 0 | Baseline, Re-Verifikation (inkl. `AP0`), Spec-Addendum, `D-228`, Wellenplan (seriell) | — | läuft seit 2026-12-24 |
-| 1 | **Löschkette** `AP1` bis `AP8` (Abschnitt „Auftrag Löschkette“); darin `DR1-12` (Rest), `DR1-13` (Fristverdichtung), Anschluss `DR1-08`/`-09` | Welle 0 | offen |
+| 0 | Baseline, Re-Verifikation (inkl. `AP0`), Spec-Addendum, `D-228`, Wellenplan (seriell) | — | bis auf E2E-Ergebnis und Rot-Proben der alten Commits erledigt; Welle 1 auf Weisung vorgezogen |
+| 1 | **Löschkette** `AP1` bis `AP8` (Abschnitt „Auftrag Löschkette“); darin `DR1-12` (Rest), `DR1-13` (Fristverdichtung), Anschluss `DR1-08`/`-09` | Welle 0 | läuft (`AP1`) |
 | 2 | Synchroner Speicherkern: `DR1-11` (Rest), `-14` bis `-17`, `DR1-13` (Rest) | Welle 1 | offen |
 | 3 | `DR2-01`/`-02` (Reste), `B-536` im Store (`DR1-M2`) | Welle 2 | offen |
 | 4 | Vektor, SIMD, Engine-Suche: `DR2-05` bis `-11` | Welle 3, `DR1-M2` | offen |
@@ -93,7 +93,7 @@ Normativ zusätzlich: `D-203`, `D-215`, `D-216`, `D-221`, `D-222`, `D-225`, `D-2
 | `AP` | Inhalt | Kriterien, Kennungen | Stand |
 | --- | --- | --- | --- |
 | `AP0` | Realitätsabgleich: Lösch-Tests aller Crates, E2E, `erasure_gates.py`; Matrix `L-x → Test → Status`; je `AP` Dateien, Testweg, Risiken | alle | läuft (Teil von Welle 0) |
-| `AP1` | Nachweis-Harness: {Klartext, verschlüsselt} × {selber Prozess, Neustart, Abbruch an jeder mutierenden I/O und `SIGKILL`}, Kanarie je Schicht mit Positivkontrolle (auch `IndexCache`, HNSW, Vektoren, Ableitungen, Temp, Quarantäne, `orphan/`). Verschlüsselt zählt keine Bytesuche, sondern entschlüsselnde Strukturscanner plus Schlüssel-/Metadatenprüfung. Vorhandenes erweitern (`store/tests/fault/loeschkette_reste.rs`, `engine/tests/erase_recovery.rs`); die Matrix wächst mit jedem `AP` | `L-1`, `L-2`, `L-3` | offen |
+| `AP1` | Nachweis-Harness: {Klartext, verschlüsselt} × {selber Prozess, Neustart, Abbruch an jeder mutierenden I/O und `SIGKILL`}, Kanarie je Schicht mit Positivkontrolle (auch `IndexCache`, HNSW, Vektoren, Ableitungen, Temp, Quarantäne, `orphan/`). Verschlüsselt zählt keine Bytesuche, sondern entschlüsselnde Strukturscanner plus Schlüssel-/Metadatenprüfung. Vorhandenes erweitern (`store/tests/fault/loeschkette_reste.rs`, `engine/tests/erase_recovery.rs`); die Matrix wächst mit jedem `AP` | `L-1`, `L-2`, `L-3` | Engine erledigt (`03e4b75d8`), Store läuft |
 | `AP2` | Reste und Frist: Grabsteine und Altfassungen stempeln und fristgerecht verdichten, auch ruhend und über Neustarts; `Regulated` = 24 h wählbar; simulierte Uhr, Rücksprung verschiebt die Frist nicht unbegrenzt. Altbestand `ACT7`, Ausnahmen über Abbruch, `verify_erased` für eigene `DocKey`s. `B-760`: Vollabdeckung mit begrenztem RAM (Streaming-Scan) prüfen, sonst heißt das Ergebnis überall `sample_clean` und die Grenze steht in der SPEC | `L-3`, `L-4`, `L-5`; `B-593`, `B-761`, `B-812`, `B-575`, `B-742`, `B-762`, `B-763`, `B-760` | offen |
 | `AP3` | **DEK je Dokument im Schreibpfad**, Voraussetzung für `L-7`. Zuerst Entscheidungsdatei: `KIND_DOCUMENT` je Dokument (Subjekt-DEK nur mit Subjektzuordnung in der API); jede Persistenzstelle kanonischer Nutzdaten mit Schutzart gelistet, unklassifiziert ist ein Fehler, geteilte Indizes bleiben Store-DEK plus Bereinigung (`D-203`); DEK dauerhaft vor dem ersten Chiffrat, verwaiste einsammeln; Sammelanlage `ensure_keys` mit Messung vorher/nachher; typisierter Fehler vor der Obergrenze aus `MAX_SLOT_ENTRIES`/`MAX_ROOT_ENTRIES`/`MAX_LEAVES`; Format-Flag, alte Leser fail-closed, Altdaten ohne DEK nie `crypto_erased`; Upsert, Verdichtung und Cutover kopieren das Chiffrat mit demselben DEK. `B-304` (SSTable-AAD) im selben Formatschritt | `L-7`; `B-308`, `B-304` | offen |
 | `AP4` | LegalHold, **vor** Freischaltung des Widerrufs: setzen/aufheben über Sub-Handle `compliance()` (`I-FAS-2`), atomare Umschlüsselung auf `Hold-DEK`, Absturz in jeder Phase lässt die Daten für den Hold lesbar und regulär gesperrt; Ergebnis `Restricted`, nie `Purged`; Race `set_hold`/`erase` unter Loom oder Shuttle | `L-8`; `D-222` Nr. 12 | offen |
@@ -101,6 +101,22 @@ Normativ zusätzlich: `D-203`, `D-215`, `D-216`, `D-221`, `D-222`, `D-225`, `D-2
 | `AP6` | Alle Löschwege: `drop_collection` (und `EraseTarget::Tenant`, falls öffentlich) über denselben Journalautomaten, seitenweise, `KeyScope`-Grenzen (4096 Regeln / 1 MiB) teilen; offener Teilauftrag → nie `Purged`; paralleles `insert`/`upsert` definiert und getestet; Ableitungen nach `DerivedPolicy` | `L-8` | offen |
 | `AP7` | Schnittstellen: Fassade, CLI, MCP melden gleiche Stufen, Grundlage (`basis`), Ausnahmen und `Unscanned`; CLI `--stage crypto-erased`, `verify-proof <datei> --pubkey <datei>`, Exit-Codes nach `SPEC §9.3`; MCP `contextra_erase` mit `scope`, `drop_collection`, `B-810` entscheiden, `B-811`; `--allow-erase` mit `confirm: true` bleibt; Verschlüsselung in CLI und MCP per E2E | `L-5`, `L-6`; `B-851`, `B-810`, `B-811` | offen |
 | `AP8` | Abnahme: Release-Binary ohne Testfeatures, E2E mit `--test-threads=1`, Matrix aus `AP1` über CLI und MCP samt Vektoren, Ableitungen, Hold, Drop, Proof; alle Gates aus `CLAUDE.md`; `B-590` (`AB-6`) messen und berichten, Korrektheit vor Tempo | `L-9`; `B-1002`, `B-1003`, `B-590` | offen |
+
+**`AP0`/`AP1`, Engine-Teil (`03e4b75d8`, 2026-12-24).** Harness `engine/tests/support/loeschmatrix.rs`, Tests `matrix_*` in `tests/erase_recovery.rs` (rund 5 min; jeder Abbruchpunkt mit `CONTEXTRA_MATRIX_SCHRITT=1` beim Übersetzen, im Regellauf nur Klartext/`DropUnsynced` lückenlos). Behoben: `B-729` (beendeter Auftrag ohne Beleg meldete „leer“). V: Engine-Suite 257 grün, 4 ignoriert; `ps_loeschen` und `erase_batch` 21 grün.
+
+| Kriterium | Stand auf Engine- und Fassadenebene | Rot-Probe |
+| --- | --- | --- |
+| `L-1` | `matrix_{klartext,verschluesselt}_*` (V); `erase*.rs` nur Klartext | ja |
+| `L-2` | `matrix_*_abbruch_*`, `l01_*`, `purge_tests` (V, ohne `SIGKILL`); Absturz während der Wiederaufnahme fehlt | ja |
+| `L-3` | `matrix_*_untergeschobene_reste_*`, `wp1_*`, `wp2_*` (V) | ja |
+| `L-4` | Fassade `frist_*`, `fristlauf_*`; in der Engine kein Test | nein |
+| `L-5` | `purge_tests`, `ps_loeschen` (V); CLI/MCP U | nein |
+| `L-6` | `matrix_verschluesselt_*`, nur Bibliothek | nein |
+| `L-7` | fehlt | — |
+| `L-8` | nur Ableitungen (`relations.rs`); Hold und `drop_collection` fehlen | — |
+| `L-9` | E2E, Ergebnis offen | — |
+
+Ohne eigene Datei geprüft: HNSW (nur im RAM) und `IndexCache` (noch nicht angeschlossen).
 
 **Ausgangsstand (am HEAD `ee6071576`, S):** `record_crypto.rs` und `SubjectKeyStore` haben in `store`, `engine` und Fassade keinen Aufrufer, ein `revoke` allein macht also keine Nutzdaten unlesbar. `MANIFEST` v3 führt `store_id`, `epoch_kek_id`, `clock_hwm_unix_ms`, `oldest_tombstone_unix_ms`; letzteres setzt außerhalb von `manifest/v3.rs` niemand (`B-593`). `Rotation::manifest_written` → `overwrite_previous` steht. `revoke(Subject)` lässt Dokument-DEKs stehen (crypto, „Lücken der Registratur“). `B-573` wartet laut Store-Backlog auf `B-534` und die Hardware-Messung `B-1060`; die Messung blockiert die Umsetzung nicht (`D-223` hat den Bau entschieden).
 
