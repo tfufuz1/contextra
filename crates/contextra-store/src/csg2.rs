@@ -446,7 +446,13 @@ impl Csg2Reader {
             let cipher = slice
                 .get(CSG2_AEAD_OVERHEAD..)
                 .ok_or_else(|| corrupt(&self.file, idx, "encrypted block missing ciphertext"))?;
-            let aad = block_aad(&self.header.encode(), idx);
+            // Die Bytes aus der Datei, nicht `header.encode()`: Der Schreiber bindet auch den
+            // Analyzer-Fingerabdruck in `pad` (`B-594`).
+            let stored_header = self
+                .bytes
+                .first_chunk::<CSG2_HEADER_LEN>()
+                .ok_or_else(|| corrupt(&self.file, idx, "CSG2 header slice"))?;
+            let aad = block_aad(stored_header, idx);
             let plain = km
                 .decrypt_with_nonce_and_aad(&nonce, &aad, cipher, &tag)
                 .map_err(|_| corrupt(&self.file, idx, "AEAD decryption failed"))?;
