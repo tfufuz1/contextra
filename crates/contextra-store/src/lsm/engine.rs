@@ -18,7 +18,9 @@ use bytes::Bytes;
 use contextra_ports::{
     CommitApplier, CommitOutcome, CommitRequest, KvPair, ResourceTracker, StorageEngine,
 };
-use contextra_types::{CatalogColId, CommitSeq, ContextraError, DocKey, Result, TenantId};
+use contextra_types::{
+    CatalogColId, ChunkSlot, CommitSeq, ContextraError, DocKey, Result, TenantId,
+};
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -159,6 +161,19 @@ impl LsmStorage {
             .source_info(tenant, col, doc_key.clone())
             .await?
             .map(SourceRecord::from))
+    }
+
+    /// Beginn der Löschfrist (`INV-DELETE-5`) je Slot: Wanduhrzeit des Retire-Commits aus der
+    /// Uhr des Stores, in Unix-Millisekunden, auch nach einem Neustart. `None`: Der Slot ist in
+    /// der aktiven Generation nicht zurückgezogen oder die Zeit ist unbekannt.
+    pub async fn retired_at_unix_ms(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        slots: Vec<ChunkSlot>,
+    ) -> Result<Vec<Option<u64>>> {
+        self.ensure_open()?;
+        self.pipeline.retired_at_unix_ms(tenant, col, slots).await
     }
 
     /// Entfernt eine weich gelöschte Quelle aus dem Katalog; `source_record` liefert danach

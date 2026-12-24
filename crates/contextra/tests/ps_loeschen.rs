@@ -628,21 +628,35 @@ async fn fristlauf_entfernt_weich_geloeschtes_bis_zur_frist() {
     let datei = docs.path().join("geheim.txt");
     std::fs::write(&datei, format!("Notiz mit {CANARY} im Text.")).unwrap();
     let source = datei.to_str().unwrap();
-    let db = contextra::open(data.path()).await.unwrap();
-    db.ingest_path(&name(), docs.path()).await.unwrap();
-
     let uhr = Arc::new(Uhr::default());
     uhr.stelle(1000 * H, 0);
+    let db = oeffnen(data.path(), &uhr).await;
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+
     let mut plan = PurgeSchedule::with_clock(PurgeDeadline::Regulated, uhr.clone());
     assert_eq!(plan.interval(), Duration::from_secs(12 * H));
-    // Nach dem Start ist das Alter unbekannt: Der erste Aufruf läuft.
-    assert!(plan.run_if_due(&db).await.unwrap().is_some());
+    // Ohne Zurückgezogenes läuft nichts.
+    assert_eq!(plan.run_if_due(&db).await.unwrap(), None);
 
     db.delete_source(&name(), source, true).await.unwrap();
     uhr.stelle(1011 * H, 11 * H);
     assert_eq!(plan.run_if_due(&db).await.unwrap(), None);
     let davor = db.verify_erased(Some(&name()), source).await.unwrap();
     assert_eq!(davor.stage, Some(EraseStage::Retired), "{davor:?}");
+    let doctor = db.doctor().await.unwrap();
+    assert_eq!(
+        (doctor.retired_records, doctor.oldest_retired_at_ms),
+        (1, Some(1000 * H * 1000)),
+        "{doctor:?}"
+    );
+
+    // Verstellte Uhr: Rückwärts gilt als fällig. Stehende Wanduhr: Die monotone zählt.
+    uhr.stelle(999 * H, 11 * H);
+    assert!(plan.is_due(&db).await.unwrap());
+    uhr.stelle(1000 * H, 22 * H);
+    assert!(!plan.is_due(&db).await.unwrap());
+    uhr.stelle(1000 * H, 23 * H);
+    assert!(plan.is_due(&db).await.unwrap());
 
     uhr.stelle(1012 * H, 12 * H);
     let lauf = plan.run_if_due(&db).await.unwrap().unwrap();
@@ -651,17 +665,39 @@ async fn fristlauf_entfernt_weich_geloeschtes_bis_zur_frist() {
         (Some(EraseStage::Purged), 1),
         "{lauf:?}"
     );
+    assert_eq!(db.doctor().await.unwrap().retired_records, 0);
 
-    // Ruhezustand: Nur die Wanduhr lief. Verstellte Uhr: Rückwärts zählt als fällig.
-    uhr.stelle(1024 * H, 12 * H);
-    assert!(plan.is_due());
-    uhr.stelle(999 * H, 13 * H);
-    assert!(plan.is_due());
-    uhr.stelle(1013 * H, 24 * H);
-    assert!(plan.is_due());
-    uhr.stelle(1013 * H, 13 * H);
-    assert!(!plan.is_due());
+    db.close().await.unwrap();
+    assert_eq!(occurrences(data.path(), CANARY), 0);
+}
 
+/// `L-4`: Nach einer Verdichtung ist der Retire-Zeitpunkt unbekannt; die alte Fassung gilt
+/// als fällig und bleibt nicht unbemerkt liegen.
+#[tokio::test]
+async fn frist_nach_verdichtung_ist_sofort_faellig() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("geheim.txt");
+    std::fs::write(&datei, format!("Notiz mit {CANARY} im Text.")).unwrap();
+    std::fs::write(docs.path().join("bleibt.txt"), "Dieser Inhalt bleibt.").unwrap();
+    let uhr = Arc::new(Uhr::default());
+    uhr.stelle(T0, 0);
+    let db = oeffnen(data.path(), &uhr).await;
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    db.delete_source(&name(), datei.to_str().unwrap(), true)
+        .await
+        .unwrap();
+    assert!(db.compact_now(&name()).await.unwrap());
+    db.close().await.unwrap();
+
+    let db = oeffnen(data.path(), &uhr).await;
+    let doctor = db.doctor().await.unwrap();
+    assert!(doctor.retired_age_unknown > 0, "{doctor:?}");
+    let mut plan = PurgeSchedule::with_clock(PurgeDeadline::Regulated, uhr.clone());
+    let lauf = plan.run_if_due(&db).await.unwrap().unwrap();
+    assert_eq!(lauf.stage, Some(EraseStage::Purged), "{lauf:?}");
+    assert_eq!(db.doctor().await.unwrap().retired_records, 0);
+    assert_eq!(plan.run_if_due(&db).await.unwrap(), None);
     db.close().await.unwrap();
     assert_eq!(occurrences(data.path(), CANARY), 0);
 }
@@ -732,5 +768,99 @@ async fn verschluesselt_purged_bei_geteiltem_segment() {
         assert_eq!(hits.len(), 1, "{dim}: {hits:?}");
         assert_eq!(hits[0].source, "/akten/bleibt");
         db.close().await.unwrap();
+    }
+}
+
+const STUNDE: u64 = 3600;
+/// Fester Beginn der gestellten Zeit (Sekunden seit 1970), weit nach null.
+const T0: u64 = 500_000 * STUNDE;
+
+async fn oeffnen(data: &Path, uhr: &Arc<Uhr>) -> contextra::Contextra {
+    contextra::builder(data)
+        .with_clock(uhr.clone())
+        .build()
+        .await
+        .unwrap()
+}
+
+/// `L-4`: Die Frist zählt ab dem Retire-Commit, auch über Neustarts. Ein neuer Prozess bereinigt
+/// Junges nicht und Fälliges beim ersten Aufruf, weich Gelöschtes wie Altfassungen.
+#[tokio::test]
+async fn frist_zaehlt_ab_dem_zurueckziehen_auch_nach_neustart() {
+    // Weich gelöscht oder überschrieben; Klartext oder verschlüsselt. Nach dem Retire: sauber
+    // geschlossen, ohne Schließen (WAL-Replay) oder mit einer anderen Löschung, die den WAL
+    // schneidet.
+    for fall in 0..6_u32 {
+        let (upsert, encrypted) = (fall % 2 == 1, fall >= 4);
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let datei = docs.path().join("geheim.txt");
+        std::fs::write(&datei, format!("Notiz mit {CANARY} im Text.")).unwrap();
+        let andere = docs.path().join("andere.txt");
+        std::fs::write(&andere, "Anderes Dokument.").unwrap();
+        let uhr = Arc::new(Uhr::default());
+        let open = || async {
+            let builder = contextra::builder(data.path()).with_clock(uhr.clone());
+            let builder = if encrypted {
+                builder.with_encryption_passphrase("streng-geheim-passphrase")
+            } else {
+                builder
+            };
+            builder.build().await.unwrap()
+        };
+        uhr.stelle(T0, 0);
+        let db = open().await;
+        db.ingest_path(&name(), docs.path()).await.unwrap();
+        // Das Alter zählt ab dem Zurückziehen, nicht ab dem Anlegen.
+        uhr.stelle(T0 + 100 * STUNDE, 100 * STUNDE);
+        if upsert {
+            std::fs::write(&datei, "Neue Fassung ohne Marke.").unwrap();
+            db.ingest_path(&name(), docs.path()).await.unwrap();
+        } else {
+            db.delete_source(&name(), datei.to_str().unwrap(), true)
+                .await
+                .unwrap();
+        }
+        let weg = T0 + 100 * STUNDE;
+        uhr.stelle(weg + STUNDE, 101 * STUNDE);
+        match fall / 2 {
+            1 => drop(db),
+            0 => db.close().await.unwrap(),
+            _ => {
+                db.delete_source(&name(), andere.to_str().unwrap(), false)
+                    .await
+                    .unwrap();
+                db.close().await.unwrap();
+            }
+        }
+
+        // Neustart: noch nicht fällig (Frist 24 h, Lauf ab 12 h).
+        uhr.stelle(weg + 2 * STUNDE, 0);
+        let db = open().await;
+        let doctor = db.doctor().await.unwrap();
+        assert_eq!(
+            (doctor.retired_records, doctor.oldest_retired_at_ms),
+            (1, Some(weg * 1000)),
+            "{fall}: {doctor:?}"
+        );
+        let mut plan = PurgeSchedule::with_clock(PurgeDeadline::Regulated, uhr.clone());
+        assert_eq!(plan.run_if_due(&db).await.unwrap(), None, "{fall}");
+        db.close().await.unwrap();
+        assert_eq!(occurrences(data.path(), CANARY) > 0, !encrypted, "{fall}");
+
+        // Neustart nach der halben Frist: fällig beim ersten Aufruf.
+        uhr.stelle(weg + 12 * STUNDE, 0);
+        let db = open().await;
+        let mut plan = PurgeSchedule::with_clock(PurgeDeadline::Regulated, uhr.clone());
+        let lauf = plan.run_if_due(&db).await.unwrap().unwrap();
+        assert_eq!(
+            (lauf.stage, lauf.chunks),
+            (Some(EraseStage::Purged), 1),
+            "{fall}: {lauf:?}"
+        );
+        assert_eq!(plan.run_if_due(&db).await.unwrap(), None, "{fall}");
+        assert_eq!(db.doctor().await.unwrap().retired_records, 0, "{fall}");
+        db.close().await.unwrap();
+        assert_eq!(occurrences(data.path(), CANARY), 0, "{fall}");
     }
 }

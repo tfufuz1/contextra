@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 26 (synchronisiert mit SPEC v10.3, `HEAD 82611d4e0`)
+# Contextra – Entscheidungsregister Rev. 27 (synchronisiert mit SPEC v10.3, `HEAD 82611d4e0`)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-200`.
 
@@ -47,11 +47,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-224`](entscheidungen/D-224-loeschkette-vor-physical-ai.md) | Löschkette hat oberste Priorität, Physical AI und Release 1.1 sind zurückgestellt; überholt die Ausrichtung aus `D-180`, `D-195`, `D-200` |
 | [`D-225`](entscheidungen/D-225-eigenbau-nur-bei-gleichwertiger-loeschung.md) | Eigenbau bleibt nur bei mindestens gleichwertiger Löschung; `CSG2`/`ACT7`, `full_audit.py` und überflüssiges `unsafe` zum Entfernen freigegeben, kein Ersatz durch Fremdlösungen |
 | [`D-226`](entscheidungen/D-226-purged-aus-dem-siegel.md) | `Purged` nennt seine Grundlage; verschlüsselt und nach verlorenem Scan belegt allein das Siegel des Löschkerns (`basis=seal`) |
+| [`D-227`](entscheidungen/D-227-loeschfrist-ab-retire-commit.md) | Die Löschfrist zählt ab dem Retire-Commit (Katalog + Zeitindex, kein neues Format); Fristlauf und CLI richten sich nach dem Alter |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-226; D-218 ist reserviert.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-228; D-218 ist reserviert.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.

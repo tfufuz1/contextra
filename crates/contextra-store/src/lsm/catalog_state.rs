@@ -212,8 +212,10 @@ pub struct CatalogState {
     names: BTreeMap<(TenantId, CollectionName), CatalogColId>,
     cols: BTreeMap<ColKey, ColMeta>,
     docs: BTreeMap<DocMapKey, DocState>,
-    /// Retirete Slots der aktiven Generation; ein Generationswechsel leert sie.
-    retired: BTreeSet<SlotKey>,
+    /// Retirete Slots der aktiven Generation mit der Sequenz ihres Retire-Commits; über den
+    /// Zeitindex ergibt sie den Beginn der Löschfrist (`INV-DELETE-5`). Ein Generationswechsel
+    /// leert sie.
+    retired: BTreeMap<SlotKey, CommitSeq>,
     /// Abgeleitet aus `names`: nächste freie `CatalogColId` je Mandant.
     next_col_ids: BTreeMap<TenantId, u32>,
     changed: ChangedKeys,
@@ -238,7 +240,7 @@ enum Undo {
     Doc(DocMapKey, Option<DocState>),
     RetiredInserted(SlotKey),
     /// Slots, die der Wechsel weg von dieser Generation gegenstandslos macht.
-    RetiredRemoved(GenerationId, Vec<SlotKey>),
+    RetiredRemoved(GenerationId, Vec<(SlotKey, CommitSeq)>),
     NextColId(TenantId, Option<u32>),
 }
 
@@ -246,6 +248,16 @@ impl CatalogState {
     /// Collection-ID zu einem Namen.
     pub(crate) fn col_id(&self, tenant: TenantId, name: &CollectionName) -> Option<CatalogColId> {
         self.names.get(&(tenant, name.clone())).copied()
+    }
+
+    /// Sequenz des Retire-Commits eines Slots der aktiven Generation.
+    pub(crate) fn retired_seq(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        slot: ChunkSlot,
+    ) -> Option<CommitSeq> {
+        self.retired.get(&(tenant, col, slot)).copied()
     }
 
     /// Zustand einer Collection.
@@ -405,7 +417,7 @@ impl CatalogState {
                 }
                 CatalogKey::Retired(col, gen, slot) => {
                     let live = self.cols.get(col).is_some_and(|m| m.generation == *gen)
-                        && self.retired.contains(&(col.0, col.1, *slot));
+                        && self.retired.contains_key(&(col.0, col.1, *slot));
                     live.then(|| seq.as_u64().to_le_bytes().to_vec())
                 }
                 CatalogKey::TimeIndex(_) => continue,
@@ -438,13 +450,13 @@ impl CatalogState {
                 }
                 self.docs.insert((tenant, col, doc_key), doc);
             }
-            CatalogRow::Retired((tenant, col), gen, slot) => {
+            CatalogRow::Retired((tenant, col), gen, slot, seq) => {
                 let meta = self
                     .cols
                     .get(&(tenant, col))
                     .ok_or_else(|| not_found(tenant, col))?;
                 if meta.generation == gen {
-                    self.retired.insert((tenant, col, slot));
+                    self.retired.insert((tenant, col, slot), seq);
                 }
             }
             CatalogRow::TimeIndex(_) => {}
@@ -483,6 +495,7 @@ impl CatalogTxn<'_> {
                 }
                 Undo::RetiredInserted((tenant, col, slot)) => {
                     let col = (*tenant, *col);
+                    state.retired.insert((col.0, col.1, *slot), seq);
                     // Ausblenden prüft gegen die aktive Generation, die Collection gibt es also.
                     if let Some(meta) = state.cols.get(&col) {
                         let key = CatalogKey::Retired(col, meta.generation, *slot);
@@ -490,7 +503,7 @@ impl CatalogTxn<'_> {
                     }
                 }
                 Undo::RetiredRemoved(gen, slots) => {
-                    for (tenant, col, slot) in slots {
+                    for ((tenant, col, slot), _) in slots {
                         mark(CatalogKey::Retired((*tenant, *col), *gen, *slot));
                     }
                 }
@@ -584,7 +597,7 @@ impl CatalogTxn<'_> {
                 let meta = self.existing_col(*tenant, *col)?;
                 require_current_gen(&meta, *gen)?;
                 let key = (*tenant, *col, *slot);
-                if slot.as_u32() >= meta.next_slot || self.state.retired.contains(&key) {
+                if slot.as_u32() >= meta.next_slot || self.state.retired.contains_key(&key) {
                     return Err(ContextraError::invalid_input(format!(
                         "Retire slot {} for t:{}:c:{} is not live (next_slot {})",
                         slot.as_u32(),
@@ -593,7 +606,8 @@ impl CatalogTxn<'_> {
                         meta.next_slot
                     )));
                 }
-                self.state.retired.insert(key);
+                // Die Sequenz steht erst bei `commit` fest.
+                self.state.retired.insert(key, CommitSeq::ZERO);
                 self.undo.push(Undo::RetiredInserted(key));
                 Ok(())
             }
@@ -711,13 +725,13 @@ impl CatalogTxn<'_> {
                     }
                     let old_generation = std::mem::replace(&mut meta.generation, generation);
                     meta.next_slot = u32::from_le_bytes(next);
-                    let removed: Vec<SlotKey> = self
+                    let removed: Vec<(SlotKey, CommitSeq)> = self
                         .state
                         .retired
                         .range((tenant, col, ChunkSlot(0))..=(tenant, col, ChunkSlot(u32::MAX)))
-                        .copied()
+                        .map(|(key, seq)| (*key, *seq))
                         .collect();
-                    for k in &removed {
+                    for (k, _) in &removed {
                         self.state.retired.remove(k);
                     }
                     self.undo

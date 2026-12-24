@@ -1544,6 +1544,20 @@ async fn erase_status_verschluesselt_nennt_das_siegel_als_grundlage() {
     assert_eq!(status["basis"], "seal", "{status}");
 }
 
+/// Systemuhr, deren Wanduhr um acht Tage vorgeht.
+struct SpaeteUhr(contextra_ports::clock::SystemClock);
+
+impl contextra::Clock for SpaeteUhr {
+    fn now_unix_nanos(&self) -> u64 {
+        use contextra::Clock;
+        Clock::now_unix_nanos(&self.0) + 8 * 24 * 3600 * 1_000_000_000
+    }
+    fn monotonic_nanos(&self) -> u64 {
+        use contextra::Clock;
+        Clock::monotonic_nanos(&self.0)
+    }
+}
+
 /// `INV-DELETE-5`: Der Lauf des Servers entfernt ausgeblendete Dokumente von der Platte.
 #[tokio::test]
 async fn purge_tick_entfernt_ausgeblendete_bytes() {
@@ -1565,7 +1579,11 @@ async fn purge_tick_entfernt_ausgeblendete_bytes() {
     let hits = || contextra::scan_bytes(tmp.path(), MARKE).expect("scan").hits; // expect
     assert!(hits() > 0, "weich gelöscht: die Bytes liegen noch");
 
-    let mut schedule = contextra::PurgeSchedule::new(contextra::PurgeDeadline::Base);
+    // Die Uhr des Taktgebers steht vor der des Stores: Die halbe Frist ist damit erreicht.
+    let mut schedule = contextra::PurgeSchedule::with_clock(
+        contextra::PurgeDeadline::Base,
+        std::sync::Arc::new(SpaeteUhr(contextra_ports::clock::SystemClock::new())),
+    );
     server.purge_tick(&mut schedule).await;
     assert_eq!(*server.purge_failure.lock().await, None);
     assert_eq!(hits(), 0);

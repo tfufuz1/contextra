@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 #[cfg(feature = "http-embeddings")]
 use crate::provider::ProviderConfig;
 use crate::Contextra;
+use contextra_ports::clock::Clock;
 
 /// Größe der Memtable der Fassade; ein lokaler Bestand braucht keinen größeren Schreibpuffer.
 const MEMTABLE_BYTES: usize = 8 * 1024 * 1024;
@@ -33,6 +34,7 @@ pub struct ContextraBuilder {
     erasure: ErasureConfig,
     erase_reserve: bool,
     tenant: TenantId,
+    clock: Option<Arc<dyn Clock>>,
     #[cfg(feature = "http-embeddings")]
     provider: Option<ProviderConfig>,
 }
@@ -63,6 +65,7 @@ impl ContextraBuilder {
             erasure: ErasureConfig::default(),
             erase_reserve: false,
             tenant: TenantId::SYSTEM,
+            clock: None,
             #[cfg(feature = "http-embeddings")]
             provider: None,
         }
@@ -103,6 +106,14 @@ impl ContextraBuilder {
     /// Konfiguration des Löschpfads (`erase`).
     pub fn with_erasure_config(mut self, config: ErasureConfig) -> Self {
         self.erasure = config;
+        self
+    }
+
+    /// Uhr des Stores, sonst die Systemuhr. Aus ihr stammen die Zeitstempel der Commits und
+    /// damit der Beginn der Löschfrist (`INV-DELETE-5`); [`PurgeSchedule`](crate::PurgeSchedule)
+    /// braucht dieselbe Uhr.
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
         self
     }
 
@@ -155,6 +166,9 @@ impl ContextraBuilder {
         // Kleiner Schreibpuffer: Ersetzte Versionen liegen höchstens so lange im RAM (`PS-F01`).
         config.lsm.memtable_size_limit = MEMTABLE_BYTES;
         config.erasure = self.erasure;
+        if let Some(clock) = self.clock {
+            config.lsm.env.clock = clock;
+        }
         if self.erase_reserve {
             config.lsm.erase_reserve_bytes = contextra_engine::DEFAULT_ERASE_RESERVE_BYTES;
         }

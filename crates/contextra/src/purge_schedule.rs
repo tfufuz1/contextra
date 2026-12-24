@@ -3,12 +3,12 @@
 //! **Zweck:** Fristgesteuerte Bereinigung (`INV-DELETE-5`): Ausgeblendete Quellen, entfernte
 //! Dateien und überschriebene Fassungen verschwinden spätestens zur Löschfrist von der Platte.
 //!
-//! Engine und Store speichern nicht, wann ein Datensatz zurückgezogen wurde (`B-761`). Der Lauf
-//! bereinigt deshalb nicht „Fälliges“, sondern alles, und zwar im Abstand der halben Frist: Was
-//! direkt nach einem Lauf zurückgezogen wird, ist mit dem nächsten fort. Nach einem Neustart
-//! ist das Alter unbekannt, der erste Aufruf läuft immer. Zugesagt ist die Frist nur, solange
-//! der Aufrufer die Instanz offen hält und [`PurgeSchedule::run_if_due`] mindestens im Abstand
-//! der halben Frist aufruft; für Zeiten, in denen kein Prozess läuft, gibt es keine Zusage.
+//! Der Beginn der Frist ist die Wanduhrzeit des Retire-Commits aus der Uhr des Stores und gilt
+//! damit über Neustarts. Ein Lauf steht an, sobald die älteste zurückgezogene Fassung die halbe
+//! Frist erreicht hat; fällig ist auch Unbekanntes (nach einer Verdichtung) und alles, wenn die
+//! Wanduhr hinter den Retire zurückgestellt wurde. Zugesagt ist die Frist nur, wenn
+//! [`PurgeSchedule::run_if_due`] mindestens im Abstand der halben Frist aufgerufen wird; für
+//! Zeiten, in denen kein Prozess läuft, gibt es keine Zusage, der nächste Aufruf holt nach.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,13 +40,15 @@ impl PurgeDeadline {
     }
 }
 
-/// Taktgeber für [`Contextra::purge`]. Hält nur den Zeitpunkt des letzten gelungenen Laufs im
-/// Speicher; der Aufrufer (Server, Dienst) ruft [`Self::run_if_due`] regelmäßig auf.
+/// Taktgeber für [`Contextra::purge`]. Das Alter liest er aus dem Store; der Aufrufer (Server,
+/// Dienst, CLI) ruft [`Self::run_if_due`] regelmäßig auf.
 pub struct PurgeSchedule {
     clock: Arc<dyn Clock>,
     interval: Duration,
-    /// Wanduhr und monotone Uhr beim Beginn des letzten gelungenen Laufs.
-    last: Option<(u64, u64)>,
+    /// Monotone Uhr, als erstmals Zurückgezogenes vorlag: Frist trotz stehender Wanduhr.
+    pending_since: Option<u64>,
+    /// Der letzte Lauf erreichte `Purged` nicht.
+    retry: bool,
 }
 
 impl PurgeSchedule {
@@ -55,32 +57,41 @@ impl PurgeSchedule {
         Self::with_clock(deadline, Arc::new(SystemClock::new()))
     }
 
-    /// Taktgeber mit eigener Uhr.
+    /// Taktgeber mit eigener Uhr. Sie muss der Uhr des Stores entsprechen.
     pub fn with_clock(deadline: PurgeDeadline, clock: Arc<dyn Clock>) -> Self {
         Self {
             clock,
             interval: deadline.duration() / 2,
-            last: None,
+            pending_since: None,
+            retry: false,
         }
     }
 
-    /// Größter zulässiger Abstand zwischen zwei Läufen (halbe Frist).
+    /// Größter zulässiger Abstand zwischen zwei Aufrufen (halbe Frist).
     pub fn interval(&self) -> Duration {
         self.interval
     }
 
-    /// `true`, wenn der nächste Lauf ansteht. Es genügt eine der beiden Uhren: Die monotone
-    /// steht im Ruhezustand, die Wanduhr kann verstellt sein; läuft sie rückwärts, gilt das
-    /// Alter als unbekannt.
-    pub fn is_due(&self) -> bool {
-        let Some((wall, mono)) = self.last else {
-            return true;
-        };
-        let elapsed = |now: u64, then: u64| Duration::from_nanos(now.saturating_sub(then));
-        let now = self.clock.now_unix_nanos();
-        now < wall
-            || elapsed(now, wall) >= self.interval
-            || elapsed(self.clock.monotonic_nanos(), mono) >= self.interval
+    /// `true`, wenn ein Lauf ansteht.
+    ///
+    /// # Fehler
+    /// Store-Fehler beim Lesen des Rückstands.
+    pub async fn is_due(&mut self, db: &Contextra) -> Result<bool, ContextraError> {
+        let backlog = db.retired_backlog().await?;
+        if backlog.records == 0 {
+            self.pending_since = None;
+            return Ok(self.retry);
+        }
+        let mono = self.clock.monotonic_nanos();
+        let since = *self.pending_since.get_or_insert(mono);
+        let now_ms = self.clock.now_unix_nanos() / 1_000_000;
+        let aged = backlog.oldest_unix_ms.is_some_and(|retired| {
+            now_ms < retired || Duration::from_millis(now_ms - retired) >= self.interval
+        });
+        Ok(self.retry
+            || backlog.unknown_age > 0
+            || aged
+            || Duration::from_nanos(mono.saturating_sub(since)) >= self.interval)
     }
 
     /// Ruft [`Contextra::purge`] auf, wenn der Lauf ansteht, sonst `None`. Nur ein Lauf mit
@@ -92,14 +103,16 @@ impl PurgeSchedule {
         &mut self,
         db: &Contextra,
     ) -> Result<Option<EraseReport>, ContextraError> {
-        if !self.is_due() {
+        if !self.is_due(db).await? {
             return Ok(None);
         }
-        // Zeit vor dem Lauf: Was währenddessen zurückgezogen wird, zählt zum nächsten Abstand.
-        let started = (self.clock.now_unix_nanos(), self.clock.monotonic_nanos());
+        // Vorab gesetzt: Scheitert der Lauf, nachdem die Datensätze entfernt sind, steht er
+        // trotzdem wieder an.
+        self.retry = true;
         let report = db.purge().await?;
         if report.stage == Some(EraseStage::Purged) {
-            self.last = Some(started);
+            self.retry = false;
+            self.pending_since = None;
         }
         Ok(Some(report))
     }

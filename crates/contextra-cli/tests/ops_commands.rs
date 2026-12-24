@@ -191,3 +191,54 @@ fn purge_removes_retired_bytes() {
     ]);
     assert_eq!(scan.status.code(), Some(0), "{scan:?}");
 }
+
+/// Uhr weit in der Vergangenheit.
+struct AlteUhr;
+
+impl contextra::Clock for AlteUhr {
+    fn now_unix_nanos(&self) -> u64 {
+        1_000_000 * 1_000_000_000
+    }
+    fn monotonic_nanos(&self) -> u64 {
+        0
+    }
+}
+
+/// `L-4`: Ein kurzlebiger Aufruf holt eine überschrittene Löschfrist nach; `doctor` nennt den
+/// Rückstand und verändert nichts.
+#[tokio::test]
+async fn kurzlebiger_aufruf_holt_die_ueberschrittene_frist_nach() {
+    const MARKE: &str = "klartext-kanarie-frist-88213";
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("a.txt");
+    std::fs::write(&datei, format!("Notiz {MARKE}")).unwrap();
+    std::fs::write(docs.path().join("b.txt"), "bleibt").unwrap();
+    let col = contextra::CollectionName::try_new("default".to_string()).unwrap();
+    let db = contextra::builder(data.path())
+        .with_clock(std::sync::Arc::new(AlteUhr))
+        .build()
+        .await
+        .unwrap();
+    db.ingest_path(&col, docs.path()).await.unwrap();
+    db.delete_source(&col, datei.to_str().unwrap(), true)
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+    let hits = || contextra::scan_bytes(data.path(), MARKE).unwrap().hits;
+    let d = data.path().to_str().unwrap();
+
+    let out = run(&["doctor", "--data-dir", d, "--json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["retired_records"], 1, "{v}");
+    assert_eq!(v["oldest_retired_at_ms"], 1_000_000_000_u64, "{v}");
+    assert!(hits() > 0, "doctor bereinigt nicht");
+
+    let out = run(&["search", "bleibt", "--data-dir", d, "--embedder", "none"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(hits(), 0);
+}

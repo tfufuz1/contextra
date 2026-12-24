@@ -8,7 +8,7 @@ use std::path::Path;
 
 use contextra::{
     CollectionName, Contextra, ContextraError, EraseOptions, EraseStage, ErasureEvidence,
-    ProviderStatus, SourceEraseOptions,
+    ProviderStatus, PurgeDeadline, PurgeSchedule, SourceEraseOptions,
 };
 use contextra_mcp::key_source;
 
@@ -42,6 +42,24 @@ async fn open_db(
     Ok(db)
 }
 
+/// Holt eine überschrittene Löschfrist nach (`INV-DELETE-5`): Kurzlebige Aufrufe haben keinen
+/// Taktgeber. Ein Fehlschlag steht im Log; der nächste Aufruf versucht es wieder.
+async fn enforce_deadline(db: &Contextra) {
+    // Profil `Regulated` ist noch an keinem Binary wählbar (`B-812`).
+    match PurgeSchedule::new(PurgeDeadline::Base).run_if_due(db).await {
+        Ok(None) => {}
+        Ok(Some(report)) if report.stage == Some(EraseStage::Purged) => {}
+        Ok(Some(report)) => tracing::error!(
+            stage = ?report.stage,
+            residue_hits = report.occurrences,
+            "Löschfrist überschritten: Bereinigung unvollständig"
+        ),
+        Err(e) => {
+            tracing::error!(error = %e, "Löschfrist überschritten: Bereinigung gescheitert")
+        }
+    }
+}
+
 async fn finish_db<T>(db: Contextra, result: Result<T, ContextraError>) -> Result<T, CliError> {
     let close_res = db.close().await;
     match (result, close_res) {
@@ -68,6 +86,8 @@ pub async fn ingest(
     let json = args.json;
     let db = open_db(data_dir, Some(&args.embed), env).await?;
     let result = db.ingest_path(&collection, &args.path).await;
+    // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
+    enforce_deadline(&db).await;
     let report = finish_db(db, result).await?;
 
     output::format_ingest(&report, json)
@@ -86,6 +106,8 @@ pub async fn search(
     let json = args.json;
     let db = open_db(data_dir, Some(&args.embed), env).await?;
     let result = db.search_text(&collection, &args.query, args.k).await;
+    // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
+    enforce_deadline(&db).await;
     let response = finish_db(db, result).await?;
 
     output::format_search(&response, json)
@@ -108,6 +130,8 @@ pub async fn delete(
         ..SourceEraseOptions::default()
     };
     let result = db.delete_source(&collection, &args.source, options).await;
+    // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
+    enforce_deadline(&db).await;
     let report = finish_db(db, result).await?;
 
     if let Some(report_path) = &args.report {
@@ -196,6 +220,8 @@ pub async fn erase(
         ..SourceEraseOptions::default()
     };
     let result = db.erase_batch(&collection, args.sources, options).await;
+    // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
+    enforce_deadline(&db).await;
     let batch = finish_db(db, result).await?;
     let timestamp = contextra::unix_timestamp_s();
 

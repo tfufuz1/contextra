@@ -44,7 +44,8 @@ pub use builder::ContextraBuilder;
 use contextra_engine::Engine;
 pub use contextra_engine::{
     BatchEraseItem, DerivedPolicy, DiskFinding, EraseOptions, ErasePreview, ErasureBacklog,
-    ErasureEvidence, ErasureReceipt, PurgeBasis, QuiesceReport, MAX_ERASE_BATCH_DOCS,
+    ErasureEvidence, ErasureReceipt, PurgeBasis, QuiesceReport, RetiredBacklog,
+    MAX_ERASE_BATCH_DOCS,
 };
 pub use contextra_engine::{
     BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,
@@ -97,6 +98,12 @@ pub struct DoctorReport {
     pub documents_without_vector: usize,
     /// Rückstand der Löschkette: angenommene, noch nicht abgeschlossene Löschungen.
     pub erasures: ErasureBacklog,
+    /// Weich gelöschte und überschriebene Fassungen, die noch physisch vorhanden sind.
+    pub retired_records: u64,
+    /// Ältester Beginn einer Löschfrist (`INV-DELETE-5`) darunter, Unix-Millisekunden.
+    pub oldest_retired_at_ms: Option<u64>,
+    /// Davon ohne bekanntes Alter; sie gelten als fällig.
+    pub retired_age_unknown: u64,
 }
 
 impl DoctorReport {
@@ -378,6 +385,15 @@ impl Contextra {
         erase::purge(self.scan_context().await?).await
     }
 
+    /// Zurückgezogene, noch vorhandene Daten aller Collections dieses Tenants.
+    pub(crate) async fn retired_backlog(&self) -> Result<RetiredBacklog, ContextraError> {
+        let mut out = RetiredBacklog::default();
+        for col in self.scan_context().await?.collections {
+            out.absorb(col.retired_backlog().await?);
+        }
+        Ok(out)
+    }
+
     /// Betriebsprüfung: Provider, Collections und WAL (rein lesend, `B-32`).
     ///
     /// Befunde stehen im Bericht; Fehler nur, wenn die Prüfung selbst scheitert.
@@ -395,7 +411,11 @@ impl Contextra {
             }
         }
         let wal = wal_inspect(&self.data_dir)?;
+        let retired = self.retired_backlog().await?;
         Ok(DoctorReport {
+            retired_records: retired.records,
+            oldest_retired_at_ms: retired.oldest_unix_ms,
+            retired_age_unknown: retired.unknown_age,
             collections,
             provider_ready: self.provider.ready().is_some(),
             provider_unreachable: matches!(self.provider, ProviderStatus::Unreachable(_)),

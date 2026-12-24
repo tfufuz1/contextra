@@ -205,7 +205,8 @@ pub(crate) enum CatalogRow {
     TimeIndex(Vec<(u64, CommitSeq)>),
     Collection(ColRef, CollectionRow),
     Source(ColRef, DocKey, DocState),
-    Retired(ColRef, GenerationId, ChunkSlot),
+    /// Zurückgezogener Slot mit der Sequenz seines Retire-Commits.
+    Retired(ColRef, GenerationId, ChunkSlot, CommitSeq),
 }
 
 impl CatalogRow {
@@ -218,9 +219,9 @@ impl CatalogRow {
             CatalogKey::Source(col, doc_key) => Self::Source(col, doc_key, decode_source(value)?),
             CatalogKey::Retired(col, gen, slot) => {
                 let mut r = Reader(value);
-                r.u64()?;
+                let seq = CommitSeq::from_wire(r.u64()?);
                 r.finish()?;
-                Self::Retired(col, gen, slot)
+                Self::Retired(col, gen, slot, seq)
             }
         })
     }

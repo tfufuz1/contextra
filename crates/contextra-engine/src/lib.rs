@@ -51,8 +51,8 @@ pub mod loom_cutover {
 pub use apply::EngineApplier;
 
 pub use collection::{
-    BulkOutcome, CollectionHandle, ErasureMarks, ExplainResponse, LoadedDocument, SearchQuery,
-    SearchResponse, MAX_BATCH_DOCS, MAX_ERASE_BATCH_DOCS,
+    BulkOutcome, CollectionHandle, ErasureMarks, ExplainResponse, LoadedDocument, RetiredBacklog,
+    SearchQuery, SearchResponse, MAX_BATCH_DOCS, MAX_ERASE_BATCH_DOCS,
 };
 pub use commit::{DocumentWrite, ExpectedVersion, IngestChunk, WriteOutcome};
 pub use contextra_crypto::{

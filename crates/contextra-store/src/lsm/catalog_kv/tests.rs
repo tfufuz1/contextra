@@ -65,7 +65,7 @@ fn samples() -> Vec<(Vec<u8>, Vec<u8>, CatalogRow)> {
     out.push((
         CatalogKey::Retired(COL, gen, slot).encode(),
         8u64.to_le_bytes().to_vec(),
-        CatalogRow::Retired(COL, gen, slot),
+        CatalogRow::Retired(COL, gen, slot, CommitSeq::from_wire(8)),
     ));
     out
 }

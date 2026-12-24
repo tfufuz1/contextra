@@ -662,6 +662,9 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
             "lost_vector_segments": report.lost_vector_segments,
             "documents_without_vector": report.documents_without_vector,
             "erasures": backlog_json(&report.erasures),
+            "retired_records": report.retired_records,
+            "oldest_retired_at_ms": report.oldest_retired_at_ms,
+            "retired_age_unknown": report.retired_age_unknown,
         }));
     }
     let mut lines = vec![
@@ -671,6 +674,14 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
         format!("provider={provider}"),
         backlog_line(&report.erasures),
         "free_space=nicht_geprueft (Reserve von der Fassade nicht angeboten)".to_string(),
+        format!(
+            "retired_records={} oldest_retired_at_ms={} retired_age_unknown={}",
+            report.retired_records,
+            report
+                .oldest_retired_at_ms
+                .map_or_else(|| "-".to_string(), |ms| ms.to_string()),
+            report.retired_age_unknown
+        ),
     ];
     if report.lost_vector_segments > 0 {
         lines.push(format!(

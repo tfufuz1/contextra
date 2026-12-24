@@ -46,6 +46,15 @@ impl TimeIndex {
             .map(|&(_, seq)| seq)
     }
 
+    /// Wanduhrzeit des Commits `seq` in ms. Fehlt genau dieser Eintrag, gilt der letzte davor,
+    /// also eine eher ältere Zeit; vor dem ersten Eintrag ist sie unbekannt.
+    pub fn unix_ms_at(&self, seq: CommitSeq) -> Option<u64> {
+        let pos = self.entries.partition_point(|&(_, s)| s <= seq);
+        pos.checked_sub(1)
+            .and_then(|idx| self.entries.get(idx))
+            .map(|&(ts, _)| ts)
+    }
+
     /// Liefert die Einträge als Slice für den nächsten Flush.
     pub fn entries(&self) -> &[(u64, CommitSeq)] {
         &self.entries

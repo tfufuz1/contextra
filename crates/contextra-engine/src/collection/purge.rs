@@ -35,6 +35,29 @@ use crate::erasure::{
     EraseStage,
 };
 
+/// Zurückgezogene Datensätze, die noch physisch vorhanden sind (`INV-DELETE-5`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RetiredBacklog {
+    /// Weich gelöschte und überschriebene Fassungen.
+    pub records: u64,
+    /// Ältester Beginn einer Löschfrist in Unix-Millisekunden, soweit bekannt.
+    pub oldest_unix_ms: Option<u64>,
+    /// Davon ohne bekanntes Alter, etwa nach einer Verdichtung. Sie gelten als fällig.
+    pub unknown_age: u64,
+}
+
+impl RetiredBacklog {
+    /// Fasst zwei Stände zusammen.
+    pub fn absorb(&mut self, other: Self) {
+        self.records = self.records.saturating_add(other.records);
+        self.unknown_age = self.unknown_age.saturating_add(other.unknown_age);
+        self.oldest_unix_ms = [self.oldest_unix_ms, other.oldest_unix_ms]
+            .into_iter()
+            .flatten()
+            .min();
+    }
+}
+
 /// Längste und kürzeste Inhaltsmarke in Bytes für den blockweisen Plattenscan.
 const MARK_MAX: usize = 64;
 const MARK_MIN: usize = 8;
@@ -1240,6 +1263,50 @@ impl CollectionHandle {
         }
         self.purge_keys(target_key, record_keys, exact_keys, options, resumed)
             .await
+    }
+
+    /// Was [`Self::purge_retired`] zu entfernen hätte, samt Beginn der Löschfrist aus dem
+    /// Retire-Commit des Stores; gilt auch nach einem Neustart. Rein lesend.
+    ///
+    /// # Fehler
+    /// Store-Fehler beim Lesen.
+    pub async fn retired_backlog(&self) -> Result<RetiredBacklog> {
+        self.ensure_open()?;
+        let view = self.applier.view(self.tenant, self.col);
+        let gen = view.as_ref().map_or(GenerationId(0), |v| v.gen);
+        let mut slots = Vec::new();
+        self.scan_generation(gen, |_, slot, _| {
+            if view.as_ref().is_some_and(|v| v.vis.is_retired(slot)) {
+                slots.push(slot);
+            }
+        })
+        .await?;
+        let mut out = RetiredBacklog::default();
+        for time in self
+            .storage
+            .retired_at_unix_ms(self.tenant, self.col, slots)
+            .await?
+        {
+            out.absorb(RetiredBacklog {
+                records: 1,
+                oldest_unix_ms: time,
+                unknown_age: u64::from(time.is_none()),
+            });
+        }
+        // Nach einer Verdichtung kennt der Store den Retire-Zeitpunkt nicht mehr.
+        for gen in 0..self.current_gen().0 {
+            let mut records = 0u64;
+            self.scan_generation(GenerationId(gen), |_, _, _| {
+                records = records.saturating_add(1);
+            })
+            .await?;
+            out.absorb(RetiredBacklog {
+                records,
+                oldest_unix_ms: None,
+                unknown_age: records,
+            });
+        }
+        Ok(out)
     }
 
     /// Entfernt alle retirten Datensätze physisch: weich gelöschte Dokumente samt ihren

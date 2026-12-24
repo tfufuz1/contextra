@@ -200,6 +200,12 @@ enum WriterCmd {
         reply: oneshot::Sender<Result<StageInfo>>,
     },
     /// Quellendatensatz eines Dokuments (`B-20`).
+    RetiredSeqs {
+        tenant: TenantId,
+        col: CatalogColId,
+        slots: Vec<ChunkSlot>,
+        reply: oneshot::Sender<Result<Vec<Option<CommitSeq>>>>,
+    },
     SourceInfo {
         tenant: TenantId,
         col: CatalogColId,
@@ -634,6 +640,31 @@ impl Mfw5PipelineHandle {
             .await
             .map_err(|_| self.poisoned_error())?;
         reply_rx.await.map_err(|_| self.poisoned_error())?
+    }
+
+    /// Beginn der Löschfrist je Slot in Unix-Millisekunden (`INV-DELETE-5`).
+    pub(crate) async fn retired_at_unix_ms(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        slots: Vec<ChunkSlot>,
+    ) -> Result<Vec<Option<u64>>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.tx
+            .send(WriterCmd::RetiredSeqs {
+                tenant,
+                col,
+                slots,
+                reply: reply_tx,
+            })
+            .await
+            .map_err(|_| self.poisoned_error())?;
+        let seqs = reply_rx.await.map_err(|_| self.poisoned_error())??;
+        let time_index = self.time_index.read();
+        Ok(seqs
+            .into_iter()
+            .map(|seq| seq.and_then(|seq| time_index.unix_ms_at(seq)))
+            .collect())
     }
 
     /// Markiert eine weich gelöschte Quelle als physisch entfernt (`B-20`).
@@ -1920,6 +1951,20 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     .map(|()| ctx.catalog.source(tenant, col, &doc_key));
                 send_reply(reply, res);
             }
+            WriterCmd::RetiredSeqs {
+                tenant,
+                col,
+                slots,
+                reply,
+            } => {
+                let res = ensure_unpoisoned(&ctx.poisoned_code).map(|()| {
+                    slots
+                        .iter()
+                        .map(|&slot| ctx.catalog.retired_seq(tenant, col, slot))
+                        .collect()
+                });
+                send_reply(reply, res);
+            }
             WriterCmd::MarkSourcePurged {
                 tenant,
                 col,
@@ -2364,6 +2409,9 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                                 }
                                 WriterCmd::SetReadOnlyDegraded { .. } => {}
                                 WriterCmd::StageInfo { reply, .. } => {
+                                    send_reply(reply, Err(ContextraError::Poisoned { cause }));
+                                }
+                                WriterCmd::RetiredSeqs { reply, .. } => {
                                     send_reply(reply, Err(ContextraError::Poisoned { cause }));
                                 }
                                 WriterCmd::SourceInfo { reply, .. } => {
