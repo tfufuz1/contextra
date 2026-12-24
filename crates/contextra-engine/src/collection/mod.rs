@@ -1014,7 +1014,7 @@ impl CollectionHandle {
             query.k,
             stored,
             &|| guard.signals_expired(),
-        );
+        )?;
 
         let mut degraded_signals = BTreeSet::new();
         if vec_out.degraded {

@@ -920,7 +920,8 @@ async fn failfast_meldet_jeden_fristablauf() {
     assert!(complete && failed > 0);
 }
 
-/// `DR2-07`: Der Leser liefert je Slot den gespeicherten Vektor, unbekannte Slots als `None`.
+/// `DR2-07`: Der Leser liefert je Slot den gespeicherten Vektor. Ein fehlender Vektor und eine
+/// falsche Dimension sind Fehler, ein vom Löschgate gesperrter Slot ist `None`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rescore_liest_vektoren_aus_dem_store() {
     use contextra_vector::RescoreReader;
@@ -937,14 +938,36 @@ async fn rescore_liest_vektoren_aus_dem_store() {
     }
     col.insert(write).await.unwrap();
     let batch = col.storage.open_batch_reader(u64::MAX).await;
-    let reader = crate::search::rescore::StoreRescoreReader {
+    let gate = crate::erasure::ErasureGate::default();
+    let reader = |dim| crate::search::rescore::StoreRescoreReader {
         batch: &batch,
+        gate: &gate,
         tenant: col.tenant,
         col: col.col,
         gen: col.current_gen(),
+        dim,
+        cause: parking_lot::Mutex::new(None),
     };
     let mut out = vec![None; 7];
-    reader
+    reader(2)
+        .read_vectors_batch(&[ChunkSlot(0)], &mut out)
+        .unwrap();
+    assert_eq!(out, vec![Some(vec![0.25, -1.5])]);
+
+    for (dim, slot, want) in [(2, 99, "fehlt"), (3, 0, "Dimension")] {
+        let failing = reader(dim);
+        assert!(failing
+            .read_vectors_batch(&[ChunkSlot(slot)], &mut out)
+            .is_err());
+        let cause = failing.cause.lock().take();
+        assert!(
+            matches!(&cause, Some(ContextraError::Storage(reason)) if reason.contains(want)),
+            "{cause:?}"
+        );
+    }
+
+    gate.block_slots(col.tenant, col.col, col.current_gen(), &[ChunkSlot(99)]);
+    reader(2)
         .read_vectors_batch(&[ChunkSlot(0), ChunkSlot(99)], &mut out)
         .unwrap();
     assert_eq!(out, vec![Some(vec![0.25, -1.5]), None]);
@@ -1051,4 +1074,33 @@ async fn paralleler_upsert_liegt_nicht_hinter_dem_leser() {
     let found = searching.await.unwrap().unwrap();
     let docs: Vec<_> = found.hits.iter().map(|h| h.doc_key.clone()).collect();
     assert_eq!(docs, vec![DocKey::try_new(b"vorher".to_vec()).unwrap()]);
+}
+
+/// `B-717`: Ein Slot mit Vektor im Index, aber ohne Vektor im Store, ist ein Fehler. Liefert der
+/// Leser dafür still `None`, behielte der Treffer seine Schätzdistanz.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fehlender_vektor_im_store_ist_ein_fehler() {
+    let (_dir, engine, _, _) = setup(2).await;
+    let name = CollectionName::try_new("vektoren").unwrap();
+    let col = engine
+        .create_collection(TenantId::SYSTEM, name.clone(), 2, &[])
+        .await
+        .unwrap();
+    let view = col.applier.view(col.tenant, col.col).unwrap();
+    view.state.write().vectors = crate::apply::views::VectorState::sq8_only();
+    col.insert(doc_write(&name, "ohne", &[], false, "hallo"))
+        .await
+        .unwrap();
+    {
+        let mut state = view.state.write();
+        state.vectors.put(ChunkSlot(0), &[0.0, 1.0]).unwrap();
+        state.has_vector.insert(0);
+    }
+    let mut query = SearchQuery::new(TenantId::SYSTEM, 1);
+    query.vector = Some(vec![0.0, 1.0]);
+    let result = col.search(query).await;
+    assert!(
+        matches!(&result, Err(ContextraError::Storage(reason)) if reason.contains("fehlt")),
+        "{result:?}"
+    );
 }

@@ -6,7 +6,9 @@
 use contextra_store::BatchReader;
 use contextra_text::tail::PostingSource;
 use contextra_text::{analyze_query, Bm25Params, LOCAL_MAX_SEARCH_K};
+use contextra_types::{ContextraError, Result};
 use contextra_vector::index::{SearchRequest, SearchScratch};
+use contextra_vector::VectorError;
 
 use crate::apply::views::analyzer_config;
 use crate::search::fusion::SignalHit;
@@ -54,6 +56,9 @@ impl SignalOutput {
 
 /// Führt Vektor- und Textsignal parallel über `rayon::join` auf demselben `&QueryScope`
 /// aus (`I-ENG-2`, `P-17`).
+///
+/// # Errors
+/// Wie [`run_vector_signal`].
 pub fn run_signals_parallel(
     scope: &QueryScope,
     query_vector: Option<&[f32]>,
@@ -62,11 +67,12 @@ pub fn run_signals_parallel(
     end_k: usize,
     stored: Option<&BatchReader>,
     should_stop: &(dyn Fn() -> bool + Sync),
-) -> (SignalOutput, SignalOutput) {
-    crate::compute_pool::join(
+) -> Result<(SignalOutput, SignalOutput)> {
+    let (vector, text) = crate::compute_pool::join(
         || run_vector_signal(scope, query_vector, candidate_k, end_k, stored, should_stop),
         || run_text_signal_stoppable(scope, query_text, candidate_k, should_stop),
-    )
+    );
+    Ok((vector?, text))
 }
 
 /// Vektorsignal über `allowed ∩ has_vector` (`AP-5`).
@@ -76,6 +82,10 @@ pub fn run_signals_parallel(
 ///
 /// `end_k` ist die Trefferzahl nach der Fusion; nur so viele (mal Nachbewertungsfaktor)
 /// liest ein Index ohne Rohvektoren aus `stored` nach (`DR2-07`).
+///
+/// # Errors
+/// Scheitert das Nachlesen oder der Index selbst, mit der Ursache. Eine nicht bewertbare
+/// Anfrage (falsche Dimension, ungültiger Vektor) degradiert dagegen nur das Signal.
 pub fn run_vector_signal(
     scope: &QueryScope,
     query_vector: Option<&[f32]>,
@@ -83,16 +93,16 @@ pub fn run_vector_signal(
     end_k: usize,
     stored: Option<&BatchReader>,
     should_stop: &dyn Fn() -> bool,
-) -> SignalOutput {
+) -> Result<SignalOutput> {
     let Some(q) = query_vector else {
-        return SignalOutput::empty(false);
+        return Ok(SignalOutput::empty(false));
     };
     if q.is_empty() || candidate_k == 0 || scope.allowed.is_empty() {
-        return SignalOutput::empty(false);
+        return Ok(SignalOutput::empty(false));
     }
 
     if should_stop() {
-        return SignalOutput::cut_off();
+        return Ok(SignalOutput::cut_off());
     }
 
     // Leser und Sichtbarkeitsmenge unter kurzem Lock holen; die Suche selbst läuft ohne Lock.
@@ -109,15 +119,18 @@ pub fn run_vector_signal(
     let degraded = searchable.len() < scope.allowed.len();
 
     if searchable.is_empty() {
-        return SignalOutput::empty(degraded);
+        return Ok(SignalOutput::empty(degraded));
     }
 
     // ef_search großzügig: die Kandidaten werden danach fusioniert, Recall geht vor Latenz.
     let source = stored.map(|batch| StoreRescoreReader {
         batch,
+        gate: &scope.gate,
         tenant: scope.view.tenant,
         col: scope.view.col,
         gen: scope.view.gen,
+        dim: q.len(),
+        cause: parking_lot::Mutex::new(None),
     });
     let mut request = SearchRequest::new(q, candidate_k, &searchable)
         .with_ef(contextra_vector::recommended_ef(candidate_k))
@@ -128,10 +141,21 @@ pub fn run_vector_signal(
     }
     let mut scratch = SearchScratch::default();
     let mut found = Vec::new();
-    // Falsche Dimension oder ungültiger Vektor: kein Treffer, Signal als degradiert melden.
     if let Err(e) = reader.search_into(&request, &mut scratch, &mut found) {
-        tracing::warn!(error = %e, "Vektorsignal übersprungen, Anfrage ungültig");
-        return SignalOutput::empty(true);
+        if let Some(cause) = source.as_ref().and_then(|s| s.cause.lock().take()) {
+            return Err(cause);
+        }
+        // Falsche Dimension oder ungültiger Vektor: kein Treffer, Signal als degradiert melden.
+        if matches!(
+            e,
+            VectorError::InvalidInput(_) | VectorError::DimensionMismatch { .. }
+        ) {
+            tracing::warn!(error = %e, "Vektorsignal übersprungen, Anfrage ungültig");
+            return Ok(SignalOutput::empty(true));
+        }
+        return Err(ContextraError::Internal(
+            format!("Vektorsignal: {e}").into(),
+        ));
     }
     let hits = found
         .into_iter()
@@ -143,11 +167,11 @@ pub fn run_vector_signal(
         .collect();
     let stopped = scratch.stopped();
 
-    SignalOutput {
+    Ok(SignalOutput {
         hits,
         degraded: degraded || stopped,
         stopped,
-    }
+    })
 }
 
 /// Textsignal (BM25) ausschließlich über `scope.allowed` (`D-100`, `I-ENG-8`).
