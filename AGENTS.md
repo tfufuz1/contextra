@@ -1,6 +1,6 @@
 # AGENTS.md — Einstiegsleitfaden für Gemini & Coding-Agenten
 
-Contextra ist eine lokale, eingebettete Dual-Purpose-Wissens-, Retrieval- und Physical-AI-Langzeitgedächtnis-Engine in Rust (Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server; ab 1.1 C-ABI `contextra-ffi`). **Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.**
+Contextra ist eine lokale, eingebettete Wissens- und Retrieval-Engine für DSGVO-RAG in Rust (Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server). Oberste Priorität ist die vollständige, nachweisbare Löschung ohne Reste (`D-224`, `docs/SPEC.md` §9.2.1). Physical AI ist zurückgestellt, ohne Zusage. **Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.**
 
 ---
 
