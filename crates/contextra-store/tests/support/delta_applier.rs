@@ -27,6 +27,9 @@ pub(crate) struct DeltaApplier {
     pub(crate) applied: Mutex<u64>,
     /// Fingerabdruck des Text-Analyzers, den die Text-Segmente tragen.
     pub(crate) analyzer_fp: Option<u64>,
+    /// Liefert zusätzlich einen Index-Snapshot (`hnsw-*.bin`) mit den Vektoren aller nicht
+    /// ausgeblendeten Slots, wie ihn ein echter Index als Ableitung hielte.
+    pub(crate) index_snapshot: bool,
 }
 
 type TermPostings = BTreeMap<String, Vec<(ChunkSlot, u32)>>;
@@ -81,6 +84,18 @@ impl DeltaApplier {
             }
         }
         for (k, v) in cols.iter_mut() {
+            if self.index_snapshot {
+                let mut bytes = Vec::new();
+                for (_, st) in slots
+                    .iter()
+                    .filter(|((t, c, _), st)| (*t, *c) == *k && st.ret.is_none())
+                {
+                    for x in st.vector.iter().flatten() {
+                        bytes.extend_from_slice(&x.to_le_bytes());
+                    }
+                }
+                v.hnsw_snapshot = Some((0, Bytes::from(bytes)));
+            }
             v.next_slot = next.get(k).copied().unwrap_or(0);
             if let Some(p) = postings.remove(k) {
                 v.text_postings = p.into_iter().collect();

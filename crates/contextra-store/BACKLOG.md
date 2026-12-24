@@ -4,7 +4,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-store --locked --test core -- <filter>`, danach `cargo clippy` nur für dieses Crate (`-p contextra-store`).
 - **Änderungen wirken auf:** `engine`, Fassade, `bench`.
-- **Neue Kennungen:** `B-500` bis `B-599` (bis `B-595` vergeben).
+- **Neue Kennungen:** `B-500` bis `B-599` (bis `B-597` vergeben).
 
 ## Richtung (`D-211` — `O7 Single-Truth-8R`)
 
@@ -132,7 +132,35 @@ Jeder Schritt ist ein Commit mit grüner Store-Suite. „Wahrheit“ ist, woraus
 
 **Wer Dateien schreibt, die noch kein `MANIFEST` nennt, hält `rewrite_gate` lesend** (Rang unter `flush_mutex`, `B-595`), sofern er nicht `flush_mutex` hält: Verdichtung bis zum Entfernen ihrer Eingaben, Segment-Merge ab `staging/`, Erase-Umschreiben je Tabelle. `seal` hält sie schreibend vom Abbau der Pending-Liste bis zur Inventur. Beleg `erasure_crash_phases::seal_waits_for_a_running_compaction` (Verdichtung); Merge und Erase-Umschreiben sind nur statisch geprüft. Abgelehnte Dateien bleiben ein Fehler, das Siegel prüft unverändert.
 
-**Löschkette ohne Reste (`SPEC §9.2.1` `L-2`/`L-3`).** `tests/fault/loeschkette_reste.rs` bricht die Kette vom Annehmen bis zum Abschluss nach jeder mutierenden Operation ab, verschlüsselt und unverschlüsselt, setzt fort und sucht den Canary in jeder Datei. Grün auf `375d921ae` (vor dem Umbau, 2026-12-24) und danach; rote Probe: Abbau ohne `remove_file` färbt beide rot. Der Store-Test deckt weder `IndexCache` noch HNSW ab, und im verschlüsselten Lauf belegt nur der unverschlüsselte, dass die Bytesuche etwas findet.
+**Nachweis-Harness der Löschkette (`AP1-store`, `SPEC §9.2.1` `L-1` bis `L-3`).** `tests/fault/loeschkette_reste.rs` füllt SSTable, Vektor- und Textsegmente, WAL, MemTable, Index-Snapshot, `quarantine/`, `wal.quarantine/` und `orphan/` mit Kanarien (Term, Dokumentschlüssel, URI, Inhalts-Hash, Vektor) samt Positivkontrolle und löscht Klartext und verschlüsselt: im selben Prozess, nach Neustart, mit Abbruch nach jeder mutierenden Operation (`DropUnsynced`, `PartialNamespace`, `KeepAll`) und mit zweitem Abbruch während des Öffnens (CI: jede 11. bzw. 31. erste Stelle; alle Stellen im Klartext am 2026-12-24 einmal grün). Verschlüsselt zählen die fünf Strukturscanner und die Metadatenabfragen. `SIGKILL` bleibt E2E. Laufzeit im Debug-Build rund 15 Minuten, fast ganz die vier Absturzläufe.
+
+Rot-Proben (2026-12-24, Defekt eingebaut, rot gesehen, zurückgenommen):
+
+| Kriterium | Defekt | rot |
+| --- | --- | --- |
+| `L-1` | `quarantine.rs`: verschlüsselt gilt jede beiseitegelegte Datei als sauber | nur die verschlüsselten Läufe |
+| `L-2` | `erasure/mod.rs:accept` schreibt den Auftrag nicht ins Journal | nur der Absturzlauf, selber Prozess bleibt grün |
+| `L-3` | `quarantine.rs`: nicht prüfbare Datei bleibt liegen | Klartext und verschlüsselt, selber Prozess |
+| `L-3` | `inventory.rs`: Siegel trotz unbekannter Datei | `unknown_files_keep_the_order_open`, Temp-Test |
+
+Grün blieben (der Store fängt sie auf einem zweiten Weg auf, kein eigener Nachweis): nicht geschriebene Pending-Liste (das Öffnen räumt Unreferenziertes), fehlendes `sync_dir` in `drain_locked` (spätere `sync_dir` desselben Verzeichnisses), nicht verworfener Index-Snapshot (der Flush der Bereinigung ersetzt ihn).
+
+Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand gelaufen, Fehlt = kein Test in diesen Crates:
+
+| `L` | Beleg | Stand |
+| --- | --- | --- |
+| `L-1` | `loeschkette_reste` (alle Läufe doppelt), `wps_erase_segments::erase_purges_encrypted_text_segments_with_analyzer_fingerprint` | Verifiziert |
+| `L-2` | `loeschkette_reste::{erase_*, encrypted_erase_*, crash_at_every_step_*, second_crash_*}`, `erasure_crash_phases`, `wps_erase_segments::seg_crash_*`, `source_record` (Snapshot-Absturz) | Verifiziert ohne `SIGKILL` (E2E) |
+| `L-3` | `loeschkette_reste`, `erasure_canary_matrix`, `wps_erase_segments`, `data_dir_inventory`, `b583_segment_loss` | Verifiziert; `IndexCache` gibt es noch nicht (`B-536`), `MANIFEST`/Katalog nur über die Bytesuche über alle Dateien |
+| `L-4` | nur Quarantäne-Alter (`erasure/mod.rs:quarantine_restart_tests`); `retired_at_unix_ms` ohne Store-Test, Frist in `contextra/tests/ps_loeschen.rs` | Fehlt (`AP2`) |
+| `L-5` | `data_dir_inventory::fremde_datei_verhindert_nur_das_siegel`, `seg_rewrite_enospc_is_pending_never_sealed`, `loeschkette_reste::unknown_files_keep_the_order_open` | Verifiziert für das Siegel; `basis` erst Engine und Fassade |
+| `L-6` | keine Schnittstelle im Store außer `LsmConfig::encryption_passphrase` | Fehlt hier (`AP7`) |
+| `L-7` | `contextra-crypto`: `tests/subject_keys.rs` (Widerruf, Absturz je Schritt), `subject_keys_leaves.rs`, `deletion_proof.rs` | Statisch für Crypto; am Store nicht angeschlossen (`B-573`) |
+| `L-8` | `subject_keys.rs:widerruf_entfernt_nur_das_subjekt_und_hold_bleibt_lesbar`; im Store setzt niemand `holds` | Fehlt (`AP4`, `AP6`) |
+| `L-9` | keiner | Fehlt (`AP8`) |
+
+- **`B-596`** (P2, `L-3`): `lsm/ops/compaction.rs` schreibt `hnsw_snapshot` mit den Bytes des Appliers, ohne Store-Verschlüsselung. Heute liefert kein Produkt-Applier einen Snapshot. Roter Test (`#[ignore]`): `loeschkette_reste::encrypted_index_snapshot_is_not_stored_in_plaintext`. Vor `B-536` zu entscheiden.
+- **`B-597`** (`D-222` Nr. 3, behoben in `AP1`): Temp-Reste in `erasure/` und `keys/` überlebten `Purged`, weil das Öffnen nur die Wurzel räumte und die Positivliste sie zulässt. Test `crash_leftover_temps_in_every_directory_are_removed`. Rest (P3): Im laufenden Prozess lässt das Siegel Temp-Namen der Positivliste weiter zu, weil ein gleichzeitiger Schreiber sie gerade anlegen kann; ein Rest entsteht dort nur, wenn nach gescheiterter Ersetzung auch das Entfernen scheitert.
 
 **Fallstricke**
 

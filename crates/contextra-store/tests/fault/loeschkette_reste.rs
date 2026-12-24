@@ -1,6 +1,16 @@
-//! `SPEC §9.2.1` `L-2`/`L-3` (mit `L-1`): Nach einem Stromausfall an jeder Schreib- und
-//! Entfernungsstelle der Löschkette ist der Auftrag fortsetzbar, und am Ende trägt keine Datei
-//! mehr einen Rest, weder dauerhaft noch im Seitencache. Verschlüsselt und unverschlüsselt.
+//! Nachweis-Harness der Löschkette auf Store-Ebene (`SPEC §9.2.1` `L-1` bis `L-3`, `AP1`).
+//!
+//! - `L-1`: jede Prüfung im Klartext **und** verschlüsselt.
+//! - `L-2`: im selben Prozess, nach Neustart und nach einem Abbruch an jeder mutierenden
+//!   Operation (auch während des Öffnens nach einem Abbruch). Am Ende steht `Completed` ohne
+//!   Rest oder ein sichtbar offener Auftrag, der fortgesetzt wird.
+//! - `L-3`: je Persistenzschicht eine Kanarie mit Positivkontrolle.
+//!
+//! Im Klartext sucht der Harness die Kanarien in jeder Datei (dauerhaft und im Seitencache).
+//! Verschlüsselt sagt eine Bytesuche über Nutzdaten nichts; dort zählen die entschlüsselnden
+//! Strukturscanner (vor dem Löschen > 0, danach 0) und die Metadatenabfragen des Stores.
+//!
+//! `SIGKILL` gegen das Release-Binary gehört in die E2E-Abnahme, nicht hierher.
 
 use crate::delta_applier::{put_chunks, setup, DeltaApplier, DIM};
 use crate::fsync_sites::Disk;
@@ -14,15 +24,32 @@ use contextra_ports::erasure::{
 use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
 use contextra_ports::{
     BoxFuture, CatalogColId, CommitOutcome, CommitRequest, ErasureId, RequestContext, StagedOp,
-    StorageEngine,
+    StorageEngine, Vfs,
+};
+use contextra_store::record::{
+    manifest_key, record_key, ChunkSlotRef, ManifestSource, StagedDocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage};
 use contextra_testkit::crash_vfs::CrashPolicy;
-use contextra_types::{ChunkSlot, GenerationId, TenantId, TxId};
+use contextra_types::{ChunkSlot, DocKey, GenerationId, TenantId, TxId};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-const NEEDLE: &[u8] = b"zzcanaryterm4711";
-const VICTIM: u32 = 6;
+// Kanarien. Jede steht für eine Art von Rest aus `SPEC §9.2.1`.
+const TERM: &[u8] = b"zzcanaryterm4711";
+const DOC_KEY: &str = "zzcanarydockey4711";
+const URI: &str = "file:///zzcanaryuri4711";
+const CONTENT_HASH: [u8; 32] = [0xC7; 32];
+const VECTOR_VALUE: f32 = 4711.25;
+
+/// Slots der beiden Fassungen des Opfers (`put_chunks` davor bzw. dazwischen).
+const OLD_SLOT: u32 = 6;
+const NEW_SLOT: u32 = 10;
+/// Nachbar, der jede Löschung überleben muss.
+const NEIGHBOR_SLOT: u32 = 7;
+
+const JOURNAL_FILES: [&str; 2] = ["erasure/journal.log", "erasure/journal.new"];
 
 struct NoCancel;
 impl Cancel for NoCancel {
@@ -58,12 +85,16 @@ impl ProgressSink for Progress<'_> {
     }
 }
 
-fn victim_key() -> Vec<u8> {
-    contextra_store::record::record_key(
+fn doc_key() -> DocKey {
+    DocKey::try_new(DOC_KEY.as_bytes().to_vec()).expect("doc key")
+}
+
+fn slot_key(slot: u32) -> Vec<u8> {
+    record_key(
         TenantId::SYSTEM,
         CatalogColId(1),
         GenerationId(0),
-        ChunkSlot(VICTIM),
+        ChunkSlot(slot),
     )
     .to_vec()
 }
@@ -73,13 +104,22 @@ fn order() -> (EraseRequest, ResolvedScope) {
     let target = EraseTarget::Document {
         tenant: TenantId::SYSTEM,
         collection: "delta".to_string(),
-        key: "victim".to_string(),
+        key: DOC_KEY.to_string(),
     };
+    let mut rules: Vec<_> = [
+        slot_key(OLD_SLOT),
+        slot_key(NEW_SLOT),
+        manifest_key(TenantId::SYSTEM, CatalogColId(1), &doc_key()).to_vec(),
+    ]
+    .into_iter()
+    .map(|key| (KeyPattern::Exact(key), Verdict::In))
+    .collect();
+    rules.sort_by(|a, b| a.0.bytes().cmp(b.0.bytes()));
     let scope = ResolvedScope::new(
         id,
         TargetKind::Document,
         &target,
-        KeyScope::new(vec![(KeyPattern::Exact(victim_key()), Verdict::In)]).expect("scope"),
+        KeyScope::new(rules).expect("scope"),
         vec![],
         0,
     );
@@ -101,162 +141,588 @@ fn config(disk: &Disk, encrypted: bool) -> LsmConfig {
 }
 
 async fn open(disk: &Disk, encrypted: bool) -> Result<LsmStorage, contextra_types::ContextraError> {
-    LsmStorage::open_with_applier(config(disk, encrypted), Arc::new(DeltaApplier::default())).await
+    let mut applier = DeltaApplier::default();
+    applier.index_snapshot = true;
+    LsmStorage::open_with_applier(config(disk, encrypted), Arc::new(applier)).await
 }
 
-/// Dateien, die `NEEDLE` tragen: im Seitencache oder dauerhaft.
-fn residue(disk: &Disk) -> Vec<String> {
-    let holds = |b: &[u8]| b.windows(NEEDLE.len()).any(|w| w == NEEDLE);
-    disk.vfs
-        .inner
-        .snapshot_tree()
-        .files
-        .iter()
-        .filter(|(_, f)| {
-            f.volatile.as_deref().is_some_and(holds) || f.durable.as_deref().is_some_and(holds)
-        })
-        .map(|(path, _)| path.display().to_string())
-        .collect()
+fn vector_needle() -> Vec<u8> {
+    (0..DIM).flat_map(|_| VECTOR_VALUE.to_le_bytes()).collect()
 }
 
-/// Opfer in Tabelle und Segment, dazu eine ältere Fassung davor und Nachbarn danach im WAL.
+/// Kanarien, die vor dem Löschen nachweislich auf der Platte liegen.
+fn canaries() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("Term", TERM.to_vec()),
+        ("Dokumentschlüssel", DOC_KEY.as_bytes().to_vec()),
+        ("URI", URI.as_bytes().to_vec()),
+        ("Inhalts-Hash", CONTENT_HASH.to_vec()),
+        ("Vektor", vector_needle()),
+    ]
+}
+
+/// Ungeschlüsselte Hashes des Auftrags. Sie entstehen erst mit ihm und dürfen nach dem
+/// Abschluss ebenfalls nirgends mehr stehen.
+fn derived_canaries() -> Vec<(&'static str, Vec<u8>)> {
+    let (req, scope) = order();
+    vec![
+        (
+            "blake3(Dokumentschlüssel)",
+            blake3::hash(DOC_KEY.as_bytes()).as_bytes().to_vec(),
+        ),
+        (
+            "blake3(Ziel)",
+            blake3::hash(&req.target.canonical_bytes())
+                .as_bytes()
+                .to_vec(),
+        ),
+        ("Plan-Hash", scope.plan_hash.to_vec()),
+    ]
+}
+
+/// Bytesuche, die Nullblöcke (vorbelegte Reserven, WAL) blockweise überspringt: Ohne das
+/// dauert ein Absturzlauf im Debug-Build Minuten. Keine Kanarie besteht nur aus Nullen, und
+/// jeder Block prüft seine Ränder mit, ein Treffer über eine Blockgrenze geht also nicht
+/// verloren.
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    const BLOCK: usize = 4096;
+    let zero = [0u8; BLOCK];
+    let overlap = needle.len().saturating_sub(1);
+    haystack.chunks(BLOCK).enumerate().any(|(i, chunk)| {
+        if zero.starts_with(chunk) {
+            return false;
+        }
+        let start = (i * BLOCK).saturating_sub(overlap);
+        let end = ((i + 1) * BLOCK + overlap).min(haystack.len());
+        haystack[start..end]
+            .windows(needle.len())
+            .any(|w| w == needle)
+    })
+}
+
+/// Dateien (relativ zum Datenverzeichnis), die eine der Kanarien tragen, als Inhalt oder im
+/// Namen, im Seitencache oder dauerhaft.
+fn hits(disk: &Disk, needles: &[(&'static str, Vec<u8>)]) -> Vec<(String, &'static str)> {
+    let mut out = Vec::new();
+    for (path, file) in disk.vfs.inner.snapshot_tree().files {
+        let name = path
+            .strip_prefix(disk.dir())
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        for (label, needle) in needles {
+            let holds = |c: &Option<Vec<u8>>| c.as_deref().is_some_and(|b| contains(b, needle));
+            if holds(&file.volatile) || holds(&file.durable) || contains(name.as_bytes(), needle) {
+                out.push((name.clone(), *label));
+            }
+        }
+    }
+    out
+}
+
+fn residue(disk: &Disk) -> Vec<(String, &'static str)> {
+    let mut all = canaries();
+    all.extend(derived_canaries());
+    hits(disk, &all)
+}
+
+fn files_in(disk: &Disk) -> Vec<PathBuf> {
+    disk.vfs.inner.snapshot_tree().files.into_keys().collect()
+}
+
+/// Legt eine Datei dauerhaft in ein Unterverzeichnis des Datenverzeichnisses.
+fn plant(disk: &Disk, rel: &str, bytes: &[u8]) {
+    let path = disk.dir().join(rel);
+    let parent = path.parent().expect("parent");
+    let vfs = &disk.vfs.inner;
+    vfs.create_dir_all(parent).expect("mkdir");
+    vfs.write_atomic(&path, bytes).expect("plant");
+    vfs.sync_dir(disk.dir()).expect("sync_dir");
+}
+
+fn read(disk: &Disk, path: &Path) -> Vec<u8> {
+    disk.vfs.inner.read(path).expect("read")
+}
+
+async fn batch(store: &LsmStorage, ops: Vec<StagedOp>) {
+    let out = store
+        .submit_commit(CommitRequest::SubmitBatch { ops })
+        .await;
+    assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+}
+
+fn victim_version(expected: Option<u64>, version: u64) -> Vec<StagedOp> {
+    let manifest = StagedDocumentManifest {
+        content_hash: CONTENT_HASH,
+        chunk_slots: vec![ChunkSlotRef::New(0)],
+        source: ManifestSource {
+            uri: URI.to_owned(),
+            mime: "text/plain".to_owned(),
+            pages: 1,
+        },
+        acl_labels: Default::default(),
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+        version,
+    };
+    vec![
+        StagedOp::PutChunk {
+            tenant: TenantId::SYSTEM,
+            col: CatalogColId(1),
+            record_bytes: Bytes::from_static(b"zzcanaryterm4711 geheim"),
+            vector: Some((DIM, vec![VECTOR_VALUE; DIM as usize])),
+        },
+        StagedOp::PutManifest {
+            tenant: TenantId::SYSTEM,
+            col: CatalogColId(1),
+            expected_version: expected,
+            doc_key: doc_key(),
+            manifest_bytes: Bytes::from(manifest.encode().expect("manifest")),
+        },
+    ]
+}
+
+fn retire(slot: u32) -> StagedOp {
+    StagedOp::Retire {
+        tenant: TenantId::SYSTEM,
+        col: CatalogColId(1),
+        gen: GenerationId(0),
+        slot: ChunkSlot(slot),
+    }
+}
+
+async fn source(store: &LsmStorage) -> Option<contextra_store::lsm::SourceRecord> {
+    store
+        .source_record(TenantId::SYSTEM, CatalogColId(1), &doc_key())
+        .await
+        .expect("source_record")
+}
+
+/// Befüllt jede Persistenzschicht mit Resten des Opfers:
+///
+/// - Fassung 1: SSTable, Vektor- und Textsegment, Index-Snapshot (geflusht),
+/// - Fassung 2 (Upsert) und das Ausblenden: WAL und MemTable,
+/// - Kopien davon in `quarantine/`, `wal.quarantine/` und `orphan/` samt nicht prüfbarer Datei,
+/// - Nachbarn vor, zwischen und nach den Fassungen; ein unbetroffenes Segment in `orphan/`.
 async fn filled(disk: &Disk, encrypted: bool) -> LsmStorage {
     let store = open(disk, encrypted).await.expect("open");
     setup(&store).await;
-    put_chunks(&store, 0, VICTIM).await;
-    let out = store
-        .submit_commit(CommitRequest::SubmitBatch {
-            ops: vec![StagedOp::PutChunk {
-                tenant: TenantId::SYSTEM,
-                col: CatalogColId(1),
-                record_bytes: Bytes::from_static(b"zzcanaryterm4711 geheim"),
-                vector: Some((DIM, vec![4711.0; DIM as usize])),
-            }],
-        })
-        .await;
-    assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+    put_chunks(&store, 0, OLD_SLOT).await;
+    batch(&store, victim_version(None, 1)).await;
     store.force_flush().await.expect("flush");
-    put_chunks(&store, VICTIM + 1, 3).await;
+    let first_flush = files_in(disk);
+
+    put_chunks(&store, NEIGHBOR_SLOT, NEW_SLOT - NEIGHBOR_SLOT).await;
+    store.force_flush().await.expect("flush");
+    let second_flush = files_in(disk);
+
+    let rec = source(&store).await.expect("Quelle");
+    let mut ops = vec![retire(OLD_SLOT)];
+    ops.extend(victim_version(Some(rec.version), 2));
+    batch(&store, ops).await;
+    let rec = source(&store).await.expect("Quelle");
+    // Die Quellenzeile kennt beide Fassungen; die erste ist schon ausgeblendet.
+    assert_eq!(rec.slots, vec![ChunkSlot(OLD_SLOT), ChunkSlot(NEW_SLOT)]);
+    let mut ops = vec![retire(NEW_SLOT)];
+    ops.push(StagedOp::DeleteManifest {
+        tenant: TenantId::SYSTEM,
+        col: CatalogColId(1),
+        expected_version: rec.version,
+        doc_key: doc_key(),
+    });
+    batch(&store, ops).await;
+    put_chunks(&store, NEW_SLOT + 1, 3).await;
+
+    // Beiseitegelegte Kopien: echte Dateien mit dem Opfer, dazu je eine unlesbare.
+    let has_ext = |p: &PathBuf, ext: &str| p.extension().is_some_and(|e| e == ext);
+    let sst = first_flush.iter().find(|p| has_ext(p, "sst")).expect("sst");
+    plant(disk, "quarantine/victim.sst", &read(disk, sst));
+    for (i, seg) in first_flush.iter().filter(|p| has_ext(p, "csg")).enumerate() {
+        let name = format!("orphan/g00000000000000000001-victim{i}.csg");
+        plant(disk, &name, &read(disk, seg));
+    }
+    let clean = second_flush
+        .iter()
+        .find(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("vec-") && has_ext(p, "csg") && !first_flush.contains(p)
+        })
+        .expect("unbetroffenes Segment");
+    plant(
+        disk,
+        "orphan/g00000000000000000001-clean.csg",
+        &read(disk, clean),
+    );
+    let wal = files_in(disk)
+        .into_iter()
+        .filter(|p| has_ext(p, "wal"))
+        .max()
+        .expect("wal");
+    plant(disk, "wal.quarantine/1-0.bin", &read(disk, &wal));
+    for rel in [
+        "quarantine/opaque.bin",
+        "wal.quarantine/opaque.bin",
+        "orphan/g00000000000000000001-opaque.bin",
+    ] {
+        plant(disk, rel, TERM);
+    }
     store
 }
 
-/// Führt den Auftrag von seinem jetzigen Stand bis `Completed`.
-async fn erase(store: &LsmStorage) -> Result<(), ErasureError> {
-    let kernel = store.erasure_kernel();
-    let (req, scope) = order();
-    kernel.accept(&req, &scope).await?;
-    let state = kernel.status(req.id).map(|s| s.state);
-    // Nach dem Neustart steht der Auftrag irgendwo in der Kette: nur die offenen Schritte.
-    if matches!(
-        state,
-        None | Some(
-            ErasureState::Requested
-                | ErasureState::Planned
-                | ErasureState::Gating
-                | ErasureState::Failed { gated: false, .. }
-        )
-    ) {
-        kernel.publish_gate(req.id).await?;
-    }
-    if state == Some(ErasureState::Sealed) {
-        return kernel.complete(req.id).await;
-    }
-    let reader = kernel.privileged_reader(req.id)?;
-    let clock = SystemClock::new();
-    let progress = Progress {
-        kernel: kernel.as_ref(),
-        id: req.id,
-    };
-    let mut cursor = None;
-    loop {
-        let cx = PurgeCx {
-            erasure_id: req.id,
-            clock: &clock,
-            cancel: &NoCancel,
-            budget: &FreeBudget,
-            cursor: cursor.take(),
-            reader: reader.as_ref(),
-            progress: &progress,
-            max_units: 4,
-        };
-        let out = kernel.purge_store(req.id, &cx).await?;
-        if out.progress.cursor.is_none() {
-            break;
-        }
-        cursor = out.progress.cursor;
-    }
+/// Restmenge je Strukturscanner des Stores.
+fn remaining(store: &LsmStorage) -> Vec<(String, u64)> {
     let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
-    let mut witnesses = Vec::new();
-    for scanner in kernel.store_scanners() {
-        witnesses.push(
-            scanner
+    let (_, scope) = order();
+    let clock = SystemClock::new();
+    store
+        .erasure_kernel()
+        .store_scanners()
+        .iter()
+        .map(|s| {
+            let w = s
                 .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
-                .map_err(|e| ErasureError::Io(format!("scan: {e}")))?,
-        );
-    }
-    kernel.seal(req.id, &witnesses).await?;
-    kernel.complete(req.id).await
+                .expect("scan");
+            (w.layer().to_string(), w.remaining())
+        })
+        .collect()
 }
 
-/// Ob der Auftrag bereits abgeschlossen ist: Dann weist der Kern jeden weiteren Schritt ab.
-fn completed(store: &LsmStorage) -> bool {
-    matches!(
-        store.erasure_kernel().status(order().0.id).map(|s| s.state),
-        Some(ErasureState::Completed)
-    )
+/// Positivkontrolle: Ohne Treffer vor dem Löschen belegt die Prüfung danach nichts.
+async fn assert_positive_controls(disk: &Disk, store: &LsmStorage, encrypted: bool) {
+    let layers = remaining(store);
+    assert_eq!(layers.len(), 5, "{layers:?}");
+    assert!(
+        layers.iter().all(|(_, n)| *n > 0),
+        "jeder Strukturscanner muss das Opfer vorher sehen: {layers:?}"
+    );
+    let found = hits(disk, &canaries());
+    let has = |label: &str, matches: &dyn Fn(&str) -> bool| {
+        found.iter().any(|(f, l)| *l == label && matches(f))
+    };
+    for dir in ["quarantine/", "wal.quarantine/", "orphan/"] {
+        assert!(has("Term", &|f| f.starts_with(dir)), "{dir}: {found:?}");
+    }
+    if encrypted {
+        // Außerhalb der bewusst im Klartext abgelegten Dateien darf nichts lesbar sein. Der
+        // Index-Snapshot ist ausgenommen: Er sind die Bytes des Appliers, der Store schreibt
+        // sie unverändert (`B-596`).
+        let plain: Vec<_> = found
+            .iter()
+            .filter(|(f, _)| !f.contains("opaque") && !f.starts_with("hnsw-"))
+            .collect();
+        assert!(
+            plain.is_empty(),
+            "Klartext im verschlüsselten Store: {plain:?}"
+        );
+        return;
+    }
+    let expected: [(&str, &[&str]); 5] = [
+        ("Term", &[".sst", ".csg", ".wal"]),
+        ("Dokumentschlüssel", &[".sst", ".wal"]),
+        ("URI", &[".sst", ".wal"]),
+        ("Inhalts-Hash", &[".sst", ".wal"]),
+        ("Vektor", &[".csg", ".wal", ".bin"]),
+    ];
+    for (label, suffixes) in expected {
+        for suffix in suffixes {
+            assert!(
+                has(label, &|f| !f.contains('/') && f.ends_with(suffix)),
+                "Positivkontrolle {label} in *{suffix}: {found:?}"
+            );
+        }
+    }
+    assert!(
+        has("Vektor", &|f| f.starts_with("hnsw-")),
+        "Positivkontrolle Index-Snapshot: {found:?}"
+    );
+}
+
+/// Führt den Auftrag von seinem jetzigen Stand bis `Completed` und verwirft danach den Plan.
+/// `accepted` wird gesetzt, sobald die Annahme dauerhaft quittiert ist.
+async fn erase(store: &LsmStorage, accepted: &AtomicBool) -> Result<(), ErasureError> {
+    let kernel = store.erasure_kernel();
+    let (req, scope) = order();
+    let state = kernel.status(req.id).map(|s| s.state);
+    if state != Some(ErasureState::Completed) {
+        kernel.accept(&req, &scope).await?;
+        accepted.store(true, Ordering::SeqCst);
+        // Nach dem Neustart steht der Auftrag irgendwo in der Kette: nur die offenen Schritte.
+        if matches!(
+            state,
+            None | Some(
+                ErasureState::Requested
+                    | ErasureState::Planned
+                    | ErasureState::Gating
+                    | ErasureState::Failed { gated: false, .. }
+            )
+        ) {
+            kernel.publish_gate(req.id).await?;
+        }
+        if state != Some(ErasureState::Sealed) {
+            let reader = kernel.privileged_reader(req.id)?;
+            let clock = SystemClock::new();
+            let progress = Progress {
+                kernel: kernel.as_ref(),
+                id: req.id,
+            };
+            let mut cursor = None;
+            loop {
+                let cx = PurgeCx {
+                    erasure_id: req.id,
+                    clock: &clock,
+                    cancel: &NoCancel,
+                    budget: &FreeBudget,
+                    cursor: cursor.take(),
+                    reader: reader.as_ref(),
+                    progress: &progress,
+                    max_units: 4,
+                };
+                let out = kernel.purge_store(req.id, &cx).await?;
+                if out.progress.cursor.is_none() {
+                    break;
+                }
+                cursor = out.progress.cursor;
+            }
+            let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+            let mut witnesses = Vec::new();
+            for scanner in kernel.store_scanners() {
+                witnesses.push(
+                    scanner
+                        .scan(&ctx, &scope, ScanTechnique::Structural, &clock)
+                        .map_err(|e| ErasureError::Io(format!("scan: {e}")))?,
+                );
+            }
+            kernel.seal(req.id, &witnesses).await?;
+        }
+        kernel.complete(req.id).await?;
+    }
+    store.forget_completed_erasures().await
+}
+
+/// Endzustand: keine Kanarie in irgendeiner Datei, kein Strukturfund, keine Metadaten des
+/// Opfers, Nachbar unverändert.
+async fn assert_erased(disk: &Disk, store: &LsmStorage, case: &str) {
+    assert_eq!(residue(disk), Vec::<(String, &str)>::new(), "{case}");
+    let layers = remaining(store);
+    assert!(layers.iter().all(|(_, n)| *n == 0), "{case}: {layers:?}");
+    for slot in [OLD_SLOT, NEW_SLOT] {
+        let got = store.get(&slot_key(slot)).await.expect("get");
+        assert_eq!(got, None, "{case}: Slot {slot}");
+    }
+    assert!(source(store).await.is_none(), "{case}: Quellenzeile");
+    assert!(store.completed_erasures().await.is_empty(), "{case}");
+    let neighbor = store.get(&slot_key(NEIGHBOR_SLOT)).await.expect("get");
+    assert!(neighbor.is_some(), "{case}: Nachbar verloren");
+}
+
+/// Stand nach einem Abbruch, vor dem Fortsetzen: fertig ohne Rest, oder sichtbar offen, oder
+/// nie angenommen und dann unverändert vorhanden.
+async fn assert_visible(disk: &Disk, store: &LsmStorage, accepted: bool, case: &str) {
+    let left = residue(disk);
+    match store.erasure_kernel().status(order().0.id).map(|s| s.state) {
+        Some(ErasureState::Completed) => {
+            // Nur der noch nicht verworfene Plan darf Kennungen des Auftrags tragen.
+            assert!(
+                left.iter()
+                    .all(|(f, _)| JOURNAL_FILES.contains(&f.as_str())),
+                "{case}: Completed mit Rest {left:?}"
+            );
+            assert!(
+                left.is_empty() || !store.completed_erasures().await.is_empty(),
+                "{case}: Rest im Journal ohne offenen Folgeschritt {left:?}"
+            );
+        }
+        Some(_) => {}
+        None if left.is_empty() => {}
+        None => {
+            assert!(
+                !accepted,
+                "{case}: angenommener Auftrag nach Neustart unsichtbar, Rest {left:?}"
+            );
+            assert!(
+                source(store).await.is_some(),
+                "{case}: Rest ohne Auftrag und ohne Quellenzeile {left:?}"
+            );
+        }
+    }
+}
+
+/// Stromausfall nach `policy`: Der alte Store kann nichts mehr schreiben.
+fn power_loss(disk: &mut Disk, store: LsmStorage, policy: CrashPolicy) {
+    let after = disk.vfs.inner.restart(policy);
+    disk.vfs.inner.crash_after(0);
+    drop(store);
+    disk.vfs.inner = after;
+}
+
+async fn same_process(encrypted: bool) {
+    let disk = Disk::new();
+    let store = filled(&disk, encrypted).await;
+    assert_positive_controls(&disk, &store, encrypted).await;
+    erase(&store, &AtomicBool::new(false)).await.expect("erase");
+    let case = format!("selber Prozess, verschlüsselt {encrypted}");
+    assert_erased(&disk, &store, &case).await;
+    let clean = disk.dir().join("orphan/g00000000000000000001-clean.csg");
+    assert!(
+        files_in(&disk).contains(&clean),
+        "{case}: unbetroffene Datei entfernt"
+    );
+    store.close().await.expect("close");
+    assert_eq!(
+        residue(&disk),
+        Vec::<(String, &str)>::new(),
+        "{case}, close"
+    );
+}
+
+async fn after_restart(encrypted: bool) {
+    // Neustart zwischen Befüllen und Löschen (sauber und als Stromausfall) und danach.
+    for clean_close in [true, false] {
+        let case = format!("Neustart sauber {clean_close}, verschlüsselt {encrypted}");
+        let mut disk = Disk::new();
+        let store = filled(&disk, encrypted).await;
+        if clean_close {
+            store.close().await.expect("close");
+            drop(store);
+        } else {
+            power_loss(&mut disk, store, CrashPolicy::DropUnsynced);
+        }
+        let store = open(&disk, encrypted).await.expect("open");
+        assert!(source(&store).await.is_some(), "{case}: Quelle fehlt");
+        erase(&store, &AtomicBool::new(false)).await.expect("erase");
+        assert_erased(&disk, &store, &case).await;
+        store.close().await.expect("close");
+        drop(store);
+        let store = open(&disk, encrypted).await.expect("reopen");
+        assert_erased(&disk, &store, &format!("{case}, erneut geöffnet")).await;
+        store.close().await.expect("close");
+    }
+}
+
+/// Zahl der mutierenden Operationen eines ungestörten Laufs.
+async fn erase_ops(encrypted: bool) -> u64 {
+    let disk = Disk::new();
+    let store = filled(&disk, encrypted).await;
+    let start = disk.vfs.inner.op_count();
+    erase(&store, &AtomicBool::new(false)).await.expect("erase");
+    let ops = disk.vfs.inner.op_count() - start;
+    store.close().await.expect("close");
+    assert!(ops > 10, "Vorbedingung: {ops} Operationen");
+    ops
+}
+
+/// Befüllt und bricht die Löschung nach `at` Operationen ab. Liefert, ob die Annahme
+/// quittiert war, und ob der Lauf gescheitert ist.
+async fn crashed_erase(
+    encrypted: bool,
+    at: u64,
+    policy: CrashPolicy,
+) -> (Disk, bool, Result<(), ErasureError>) {
+    let mut disk = Disk::seeded(at);
+    let store = filled(&disk, encrypted).await;
+    let start = disk.vfs.inner.op_count();
+    disk.vfs.inner.crash_after(start + at);
+    let accepted = AtomicBool::new(false);
+    let first = erase(&store, &accepted).await;
+    power_loss(&mut disk, store, policy);
+    (disk, accepted.load(Ordering::SeqCst), first)
+}
+
+async fn resume_and_verify(disk: &Disk, encrypted: bool, accepted: bool, case: &str) {
+    let store = open(disk, encrypted)
+        .await
+        .unwrap_or_else(|e| panic!("{case}: Öffnen: {e}"));
+    assert_visible(disk, &store, accepted, case).await;
+    erase(&store, &AtomicBool::new(false))
+        .await
+        .unwrap_or_else(|e| panic!("{case}: Fortsetzen: {e}"));
+    assert_erased(disk, &store, case).await;
+    store.close().await.expect("close");
+    assert_eq!(residue(disk), Vec::<(String, &str)>::new(), "{case}, close");
 }
 
 async fn sweep(encrypted: bool) {
-    let ops = {
-        let disk = Disk::new();
-        let store = filled(&disk, encrypted).await;
-        if !encrypted {
-            let before = residue(&disk);
-            for suffix in [".sst", ".csg"] {
-                assert!(
-                    before.iter().any(|f| f.ends_with(suffix)),
-                    "Positivkontrolle {suffix}: {before:?}"
-                );
-            }
-        }
-        let start = disk.vfs.inner.op_count();
-        erase(&store).await.expect("erase");
-        let ops = disk.vfs.inner.op_count() - start;
-        store.close().await.expect("close");
-        assert_eq!(residue(&disk), Vec::<String>::new(), "ohne Absturz");
-        ops
-    };
-    assert!(ops > 10, "Vorbedingung: {ops} Operationen");
-
+    let ops = erase_ops(encrypted).await;
     let mut interrupted = 0u64;
     for at in 0..=ops {
-        for policy in [CrashPolicy::DropUnsynced, CrashPolicy::PartialNamespace] {
+        for policy in [
+            CrashPolicy::DropUnsynced,
+            CrashPolicy::PartialNamespace,
+            CrashPolicy::KeepAll,
+        ] {
             let case = format!("verschlüsselt {encrypted}, Op {at}/{ops}, {policy:?}");
-            let mut disk = Disk::seeded(at);
-            let store = filled(&disk, encrypted).await;
-            let start = disk.vfs.inner.op_count();
-            disk.vfs.inner.crash_after(start + at);
-            let first = erase(&store).await;
+            let (disk, accepted, first) = crashed_erase(encrypted, at, policy).await;
             interrupted += u64::from(first.is_err());
-            let after = disk.vfs.inner.restart(policy.clone());
-            disk.vfs.inner.crash_after(0);
-            drop(store);
-            disk.vfs.inner = after;
-
-            let store = open(&disk, encrypted)
-                .await
-                .unwrap_or_else(|e| panic!("{case}, {first:?}: Öffnen: {e}"));
-            if !completed(&store) {
-                erase(&store)
-                    .await
-                    .unwrap_or_else(|e| panic!("{case}, {first:?}: Fortsetzen: {e}"));
-            }
-            assert_eq!(store.get(&victim_key()).await.expect("get"), None, "{case}");
-            store.close().await.expect("close");
-            assert_eq!(residue(&disk), Vec::<String>::new(), "{case}");
+            resume_and_verify(&disk, encrypted, accepted, &format!("{case}, {first:?}")).await;
         }
     }
-    assert!(interrupted > ops, "Absturz traf zu selten: {interrupted}");
+    assert!(
+        interrupted > 2 * ops,
+        "Absturz traf zu selten: {interrupted}"
+    );
+}
+
+/// Zweiter Abbruch: während des Öffnens (Wiederanlauf), an jeder seiner Operationen.
+/// `step` wählt die Stellen des ersten Abbruchs; alle Stellen dauern im Debug-Build rund
+/// 20 Minuten (am 2026-12-24 mit `step = 1` im Klartext einmal grün gelaufen).
+async fn double_crash(encrypted: bool, step: usize) {
+    let ops = erase_ops(encrypted).await;
+    let policy = CrashPolicy::KeepAll;
+    let mut cases = 0u64;
+    for at in (0..=ops).step_by(step) {
+        let (probe, _, _) = crashed_erase(encrypted, at, policy.clone()).await;
+        let start = probe.vfs.inner.op_count();
+        let store = open(&probe, encrypted).await.expect("open");
+        let open_ops = probe.vfs.inner.op_count() - start;
+        drop(store);
+        for during_open in 0..open_ops {
+            let (mut disk, accepted, _) = crashed_erase(encrypted, at, policy.clone()).await;
+            let start = disk.vfs.inner.op_count();
+            disk.vfs.inner.crash_after(start + during_open);
+            let second = open(&disk, encrypted).await;
+            let after = disk.vfs.inner.restart(policy.clone());
+            disk.vfs.inner.crash_after(0);
+            drop(second);
+            disk.vfs.inner = after;
+            let case = format!(
+                "verschlüsselt {encrypted}, Op {at}/{ops}, Öffnen {during_open}/{open_ops}"
+            );
+            resume_and_verify(&disk, encrypted, accepted, &case).await;
+            cases += 1;
+        }
+    }
+    assert!(cases > 0, "kein Abbruch während des Öffnens");
+}
+
+#[test]
+fn bytesuche_findet_treffer_ueber_blockgrenzen() {
+    let needle = [0u8, 7, 0];
+    for at in [0, 4093, 4094, 4095, 4096, 8190] {
+        let mut data = vec![0u8; 3 * 4096];
+        data[at..at + needle.len()].copy_from_slice(&needle);
+        assert!(contains(&data, &needle), "Versatz {at}");
+    }
+    assert!(!contains(&vec![0u8; 8192], &needle));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_in_same_process_leaves_no_residue() {
+    same_process(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_erase_in_same_process_leaves_no_residue() {
+    same_process(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erase_after_restart_leaves_no_residue() {
+    after_restart(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_erase_after_restart_leaves_no_residue() {
+    after_restart(true).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -267,4 +733,157 @@ async fn crash_at_every_step_of_purge_leaves_no_residue() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn crash_at_every_step_of_encrypted_purge_stays_resumable() {
     sweep(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn second_crash_during_recovery_leaves_no_residue() {
+    double_crash(false, 11).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn second_crash_during_encrypted_recovery_leaves_no_residue() {
+    double_crash(true, 31).await;
+}
+
+/// Was der Store nicht selbst räumen kann, hält den Auftrag sichtbar offen; nie `Completed`
+/// mit Rest.
+async fn blocked_by_unknown_files(encrypted: bool) {
+    for rel in [
+        "segment-loss/rest.bin",
+        "staging/rest.csg",
+        "zzunbekannt.dat",
+        "keys/zzunbekannt",
+    ] {
+        let case = format!("{rel}, verschlüsselt {encrypted}");
+        let disk = Disk::new();
+        let store = filled(&disk, encrypted).await;
+        plant(&disk, rel, TERM);
+        erase(&store, &AtomicBool::new(false))
+            .await
+            .expect_err(&case);
+        let state = store.erasure_kernel().status(order().0.id).map(|s| s.state);
+        assert!(
+            state.is_some() && state != Some(ErasureState::Completed),
+            "{case}: {state:?}"
+        );
+        assert!(
+            residue(&disk).iter().any(|(f, _)| f == rel),
+            "{case}: die fremde Datei wird nicht still gelöscht"
+        );
+        disk.vfs
+            .inner
+            .remove_file(&disk.dir().join(rel))
+            .expect("remove");
+        erase(&store, &AtomicBool::new(false)).await.expect(&case);
+        assert_erased(&disk, &store, &case).await;
+        store.close().await.expect("close");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unknown_files_keep_the_order_open() {
+    blocked_by_unknown_files(false).await;
+    blocked_by_unknown_files(true).await;
+}
+
+/// Reste abgebrochener atomarer Ersetzungen im Wurzelverzeichnis: Im laufenden Prozess hält
+/// eine SSTable-Temp-Datei den Auftrag offen, das nächste Öffnen räumt sie.
+async fn temp_files(encrypted: bool) {
+    let case = format!("Temp-Datei, verschlüsselt {encrypted}");
+    let disk = Disk::new();
+    let store = filled(&disk, encrypted).await;
+    let rel = ".sst-00000000000000000099.sst.1.1.tmp";
+    plant(&disk, rel, TERM);
+    erase(&store, &AtomicBool::new(false))
+        .await
+        .expect_err(&case);
+    store.close().await.expect("close");
+    drop(store);
+    let store = open(&disk, encrypted).await.expect("open");
+    assert!(
+        !files_in(&disk).contains(&disk.dir().join(rel)),
+        "{case}: nicht geräumt"
+    );
+    erase(&store, &AtomicBool::new(false)).await.expect(&case);
+    assert_erased(&disk, &store, &case).await;
+    store.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn leftover_temp_files_keep_the_order_open_until_reopen() {
+    temp_files(false).await;
+    temp_files(true).await;
+}
+
+/// Ein Rest der Journal-Ersetzung (`erasure/journal.new`) trägt den Plan mit den
+/// Dokumentschlüsseln im Klartext, auch im verschlüsselten Store. Die Positivliste des Siegels
+/// lässt ihn zu; er muss deshalb im Lauf selbst verschwinden.
+async fn journal_temp(encrypted: bool) {
+    let case = format!("Journal-Temp, verschlüsselt {encrypted}");
+    let disk = Disk::new();
+    let store = filled(&disk, encrypted).await;
+    let rel = "erasure/journal.new";
+    plant(&disk, rel, DOC_KEY.as_bytes());
+    store.close().await.expect("close");
+    drop(store);
+    let store = open(&disk, encrypted).await.expect("open");
+    erase(&store, &AtomicBool::new(false)).await.expect(&case);
+    assert_erased(&disk, &store, &case).await;
+    store.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn leftover_journal_rewrite_does_not_survive_erasure() {
+    journal_temp(false).await;
+    journal_temp(true).await;
+}
+
+/// `B-597` (`D-222` Nr. 3): Ein Absturz mitten in einer atomaren Ersetzung lässt eine
+/// Temp-Datei zurück. Die Positivliste des Siegels lässt sie zu, also muss das Öffnen sie in
+/// jedem Verzeichnis räumen, nicht nur in der Wurzel.
+async fn crash_temps(encrypted: bool) {
+    let case = format!("Temp-Reste, verschlüsselt {encrypted}");
+    let disk = Disk::new();
+    let store = filled(&disk, encrypted).await;
+    store.close().await.expect("close");
+    drop(store);
+    let temps = [
+        ".MANIFEST.1.1.tmp",
+        "erasure/.journal.log.1.1.tmp",
+        "erasure/.pending-delete.list.1.1.tmp",
+        "keys/.subjects.kdb.1.1.tmp",
+    ];
+    for rel in temps {
+        plant(&disk, rel, DOC_KEY.as_bytes());
+    }
+    let store = open(&disk, encrypted).await.expect("open");
+    erase(&store, &AtomicBool::new(false)).await.expect(&case);
+    let left: Vec<_> = temps
+        .iter()
+        .filter(|rel| files_in(&disk).contains(&disk.dir().join(rel)))
+        .collect();
+    assert!(left.is_empty(), "{case}: nach Purged noch da {left:?}");
+    assert_erased(&disk, &store, &case).await;
+    store.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn crash_leftover_temps_in_every_directory_are_removed() {
+    crash_temps(false).await;
+    crash_temps(true).await;
+}
+
+/// `B-596`: Der Index-Snapshot (`hnsw-*.bin`) wird mit den Bytes des Appliers geschrieben,
+/// ohne Verschlüsselung durch den Store. Heute liefert kein Produkt-Applier einen Snapshot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "B-596: Index-Snapshot liegt im verschlüsselten Store im Klartext"]
+async fn encrypted_index_snapshot_is_not_stored_in_plaintext() {
+    let disk = Disk::new();
+    let store = filled(&disk, true).await;
+    let plain: Vec<_> = hits(&disk, &canaries())
+        .into_iter()
+        .filter(|(f, _)| f.starts_with("hnsw-"))
+        .collect();
+    assert!(plain.is_empty(), "{plain:?}");
+    store.close().await.expect("close");
 }

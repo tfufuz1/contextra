@@ -633,6 +633,36 @@ impl LsmStorage {
                 }
             }
         }
+        // `B-597` (`D-222` Nr. 3): Die Positivliste des Siegels lässt Temp-Reste in diesen
+        // Verzeichnissen zu; vor dem ersten Schreiber müssen die eines Absturzes weg.
+        for sub in ["erasure", "keys"] {
+            let dir = config.path.join(sub);
+            let entries = match store_io.read_dir(&dir).await {
+                Ok(entries) => entries,
+                Err(ContextraError::NotFound(_)) => continue,
+                Err(ContextraError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            let mut removed = false;
+            for path in entries {
+                if path.extension().is_none_or(|ext| ext != "tmp") {
+                    continue;
+                }
+                match store_io.remove_file(&path).await {
+                    Ok(()) => removed = true,
+                    Err(e) => {
+                        note_cleanup_failure(&mut cleanup_failed_total, &path, &e);
+                        unremoved.push(path);
+                    }
+                }
+            }
+            if removed {
+                if let Err(e) = store_io.sync_dir(&dir).await {
+                    cleanup_sync_dir_failed = cleanup_sync_dir_failed.saturating_add(1);
+                    tracing::warn!(dir = ?dir, error = %e, "B-597: sync_dir nach Temp-Aufräumen fehlgeschlagen");
+                }
+            }
+        }
         if !unremoved.is_empty() {
             erasure
                 .pending_ref()
