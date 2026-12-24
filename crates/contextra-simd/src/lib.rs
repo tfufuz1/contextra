@@ -26,7 +26,6 @@
 
 #![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
-#![allow(unused_unsafe)]
 
 // Kanonischer, FMA-freier f64-Reduktionspfad und exakte i32-SQ8-Akkumulation (B-58a).
 pub mod canonical;

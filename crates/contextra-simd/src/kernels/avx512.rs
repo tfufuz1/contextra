@@ -41,12 +41,9 @@ pub(crate) unsafe fn cosine_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
     let len = a.len();
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm512_setzero_ps() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_a_v = unsafe { _mm512_setzero_ps() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_b_v = unsafe { _mm512_setzero_ps() };
+    let mut dot_v = _mm512_setzero_ps();
+    let mut norm_a_v = _mm512_setzero_ps();
+    let mut norm_b_v = _mm512_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY:
@@ -60,12 +57,9 @@ pub(crate) unsafe fn cosine_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
             )
         };
 
-        // SAFETY: Target feature `avx512f` is enabled and vector registers are valid `__m512`.
-        dot_v = unsafe { _mm512_fmadd_ps(va, vb, dot_v) };
-        // SAFETY: Target feature `avx512f` is enabled and vector registers are valid `__m512`.
-        norm_a_v = unsafe { _mm512_fmadd_ps(va, va, norm_a_v) };
-        // SAFETY: Target feature `avx512f` is enabled and vector registers are valid `__m512`.
-        norm_b_v = unsafe { _mm512_fmadd_ps(vb, vb, norm_b_v) };
+        dot_v = _mm512_fmadd_ps(va, vb, dot_v);
+        norm_a_v = _mm512_fmadd_ps(va, va, norm_a_v);
+        norm_b_v = _mm512_fmadd_ps(vb, vb, norm_b_v);
 
         i += 16;
     }
@@ -111,8 +105,7 @@ pub(crate) unsafe fn euclidean_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
     let len = a.len();
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum_v = unsafe { _mm512_setzero_ps() };
+    let mut sum_v = _mm512_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY:
@@ -125,11 +118,9 @@ pub(crate) unsafe fn euclidean_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
                 _mm512_loadu_ps(b.as_ptr().add(i)),
             )
         };
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        let diff = unsafe { _mm512_sub_ps(va, vb) };
+        let diff = _mm512_sub_ps(va, vb);
 
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        sum_v = unsafe { _mm512_fmadd_ps(diff, diff, sum_v) };
+        sum_v = _mm512_fmadd_ps(diff, diff, sum_v);
 
         i += 16;
     }
@@ -162,8 +153,7 @@ pub(crate) unsafe fn dot_product_avx512(a: &[f32], b: &[f32]) -> f32 {
     let len = a.len();
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm512_setzero_ps() };
+    let mut dot_v = _mm512_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY:
@@ -177,8 +167,7 @@ pub(crate) unsafe fn dot_product_avx512(a: &[f32], b: &[f32]) -> f32 {
             )
         };
 
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        dot_v = unsafe { _mm512_fmadd_ps(va, vb, dot_v) };
+        dot_v = _mm512_fmadd_ps(va, vb, dot_v);
 
         i += 16;
     }
@@ -210,12 +199,9 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u8])
     let len = a.len();
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm512_setzero_ps() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_a_v = unsafe { _mm512_setzero_ps() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_b_v = unsafe { _mm512_setzero_ps() };
+    let mut dot_v = _mm512_setzero_ps();
+    let mut norm_a_v = _mm512_setzero_ps();
+    let mut norm_b_v = _mm512_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY:
@@ -229,12 +215,9 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u8])
             )
         };
 
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        dot_v = unsafe { _mm512_fmadd_ps(va, vb, dot_v) };
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        norm_a_v = unsafe { _mm512_fmadd_ps(va, va, norm_a_v) };
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        norm_b_v = unsafe { _mm512_fmadd_ps(vb, vb, norm_b_v) };
+        dot_v = _mm512_fmadd_ps(va, vb, dot_v);
+        norm_a_v = _mm512_fmadd_ps(va, va, norm_a_v);
+        norm_b_v = _mm512_fmadd_ps(vb, vb, norm_b_v);
 
         i += 16;
     }
@@ -292,8 +275,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u
     let len = a.len();
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum_v = unsafe { _mm512_setzero_ps() };
+    let mut sum_v = _mm512_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY:
@@ -306,11 +288,9 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u
                 _mm512_loadu_ps(b_bytes.as_ptr().add(i * 4) as *const f32),
             )
         };
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        let diff = unsafe { _mm512_sub_ps(va, vb) };
+        let diff = _mm512_sub_ps(va, vb);
 
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        sum_v = unsafe { _mm512_fmadd_ps(diff, diff, sum_v) };
+        sum_v = _mm512_fmadd_ps(diff, diff, sum_v);
 
         i += 16;
     }
@@ -355,8 +335,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> 
     let len = a.len();
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm512_setzero_ps() };
+    let mut dot_v = _mm512_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY:
@@ -370,8 +349,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> 
             )
         };
 
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512`.
-        dot_v = unsafe { _mm512_fmadd_ps(va, vb, dot_v) };
+        dot_v = _mm512_fmadd_ps(va, vb, dot_v);
 
         i += 16;
     }
@@ -410,25 +388,18 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> 
 #[target_feature(enable = "avx512f")]
 // SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
 pub(crate) unsafe fn hsum512_ps_avx(v: __m512) -> f32 {
-    // SAFETY: Target feature `avx512f` is enabled. `_mm512_castps512_ps256`, `_mm512_castps_pd`,
-    // `_mm512_extractf64x4_pd`, and `_mm256_castpd_ps` require only `avx512f` (avoiding `avx512dq`).
-    let v256 = unsafe {
+    // Alle vier Intrinsics brauchen nur `avx512f` (nicht `avx512dq`).
+    let v256 = {
         let lo256 = _mm512_castps512_ps256(v);
         let hi256 = _mm256_castpd_ps(_mm512_extractf64x4_pd(_mm512_castps_pd(v), 1));
         _mm256_add_ps(lo256, hi256)
     };
-    // SAFETY: Target feature `avx512f` is enabled and `v256` is a valid `__m256` register.
-    let vlow = unsafe { _mm256_castps256_ps128(v256) };
-    // SAFETY: Target feature `avx512f` is enabled and `v256` is a valid `__m256` register.
-    let vhigh = unsafe { _mm256_extractf128_ps(v256, 1) };
-    // SAFETY: Target feature `avx512f` is enabled and `vlow`, `vhigh` are valid `__m128` registers.
-    let v128 = unsafe { _mm_add_ps(vlow, vhigh) };
-    // SAFETY: Target feature `avx512f` is enabled and `v128` is a valid `__m128` register.
-    let v64 = unsafe { _mm_add_ps(v128, _mm_movehl_ps(v128, v128)) };
-    // SAFETY: Target feature `avx512f` is enabled and `v64` is a valid `__m128` register.
-    let v32 = unsafe { _mm_add_ss(v64, _mm_shuffle_ps(v64, v64, 0x55)) };
-    // SAFETY: Target feature `avx512f` is enabled and `v32` contains a valid scalar float at lane 0.
-    unsafe { _mm_cvtss_f32(v32) }
+    let vlow = _mm256_castps256_ps128(v256);
+    let vhigh = _mm256_extractf128_ps(v256, 1);
+    let v128 = _mm_add_ps(vlow, vhigh);
+    let v64 = _mm_add_ps(v128, _mm_movehl_ps(v128, v128));
+    let v32 = _mm_add_ss(v64, _mm_shuffle_ps(v64, v64, 0x55));
+    _mm_cvtss_f32(v32)
 }
 
 // ANCHOR[contextra-simd:AVX512-DOT-U8-BW]
@@ -443,10 +414,8 @@ pub(crate) unsafe fn dot_product_u8_avx512bw(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum0 = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum1 = unsafe { _mm512_setzero_si512() };
+    let mut sum0 = _mm512_setzero_si512();
+    let mut sum1 = _mm512_setzero_si512();
 
     while i + 64 <= len {
         // SAFETY:
@@ -467,8 +436,7 @@ pub(crate) unsafe fn dot_product_u8_avx512bw(a: &[u8], b: &[u8]) -> u32 {
         i += 64;
     }
 
-    // SAFETY: Target feature `avx512f` is enabled and `sum0`, `sum1` are valid `__m512i` registers.
-    let mut sum_v = unsafe { _mm512_add_epi32(sum0, sum1) };
+    let mut sum_v = _mm512_add_epi32(sum0, sum1);
 
     while i + 32 <= len {
         // SAFETY: `i + 32 <= len` guarantees 32 readable `u8` elements in `a` and `b`.
@@ -509,14 +477,10 @@ pub(crate) unsafe fn dot_product_u8_avx512vnni(a: &[u8], b: &[u8]) -> u32 {
     // `_mm512_dpbusd_epi32(acc, u8_vec, i8_vec)` treats the second vector as signed `i8`.
     // Flipping the MSB (`b ^ 0x80`) maps `b` in `[0, 255]` to `b - 128` in `[-128, 127]`,
     // so `sum(a * b) == sum(a * (b - 128)) + 128 * sum(a) (mod 2^32)`.
-    // SAFETY: Target features `avx512f` and `avx512bw` are enabled via function attribute.
-    let sign_flip = unsafe { _mm512_set1_epi8(i8::MIN) };
-    // SAFETY: Target features `avx512f` and `avx512bw` are enabled via function attribute.
-    let ones = unsafe { _mm512_set1_epi8(1) };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum_a_v = unsafe { _mm512_setzero_si512() };
+    let sign_flip = _mm512_set1_epi8(i8::MIN);
+    let ones = _mm512_set1_epi8(1);
+    let mut dot_v = _mm512_setzero_si512();
+    let mut sum_a_v = _mm512_setzero_si512();
 
     while i + 64 <= len {
         // SAFETY:
@@ -530,12 +494,9 @@ pub(crate) unsafe fn dot_product_u8_avx512vnni(a: &[u8], b: &[u8]) -> u32 {
             )
         };
 
-        // SAFETY: Target features `avx512f` and `avx512vnni` are enabled and registers are valid `__m512i`.
-        unsafe {
-            let vb_signed = _mm512_xor_si512(vb, sign_flip);
-            dot_v = _mm512_dpbusd_epi32(dot_v, va, vb_signed);
-            sum_a_v = _mm512_dpbusd_epi32(sum_a_v, va, ones);
-        }
+        let vb_signed = _mm512_xor_si512(vb, sign_flip);
+        dot_v = _mm512_dpbusd_epi32(dot_v, va, vb_signed);
+        sum_a_v = _mm512_dpbusd_epi32(sum_a_v, va, ones);
 
         i += 64;
     }
@@ -571,10 +532,8 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_avx512(a: &[u8], b: &[u8]) -> u32 
     let len = a.len().min(b.len());
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let zero = unsafe { _mm512_setzero_si512() };
+    let mut sum_v = _mm512_setzero_si512();
+    let zero = _mm512_setzero_si512();
 
     while i + 64 <= len {
         // SAFETY:
@@ -588,28 +547,18 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_avx512(a: &[u8], b: &[u8]) -> u32 
             )
         };
 
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let va_lo = unsafe { _mm512_unpacklo_epi8(va, zero) };
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let vb_lo = unsafe { _mm512_unpacklo_epi8(vb, zero) };
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let diff_lo = unsafe { _mm512_sub_epi16(va_lo, vb_lo) };
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let prod_lo = unsafe { _mm512_madd_epi16(diff_lo, diff_lo) };
+        let va_lo = _mm512_unpacklo_epi8(va, zero);
+        let vb_lo = _mm512_unpacklo_epi8(vb, zero);
+        let diff_lo = _mm512_sub_epi16(va_lo, vb_lo);
+        let prod_lo = _mm512_madd_epi16(diff_lo, diff_lo);
 
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let va_hi = unsafe { _mm512_unpackhi_epi8(va, zero) };
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let vb_hi = unsafe { _mm512_unpackhi_epi8(vb, zero) };
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let diff_hi = unsafe { _mm512_sub_epi16(va_hi, vb_hi) };
-        // SAFETY: Target feature `avx512bw` is enabled and registers are valid `__m512i`.
-        let prod_hi = unsafe { _mm512_madd_epi16(diff_hi, diff_hi) };
+        let va_hi = _mm512_unpackhi_epi8(va, zero);
+        let vb_hi = _mm512_unpackhi_epi8(vb, zero);
+        let diff_hi = _mm512_sub_epi16(va_hi, vb_hi);
+        let prod_hi = _mm512_madd_epi16(diff_hi, diff_hi);
 
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512i`.
-        sum_v = unsafe { _mm512_add_epi32(sum_v, prod_lo) };
-        // SAFETY: Target feature `avx512f` is enabled and registers are valid `__m512i`.
-        sum_v = unsafe { _mm512_add_epi32(sum_v, prod_hi) };
+        sum_v = _mm512_add_epi32(sum_v, prod_lo);
+        sum_v = _mm512_add_epi32(sum_v, prod_hi);
 
         i += 64;
     }
@@ -643,12 +592,9 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx512bw(
     let len = a.len().min(b.len());
     let mut i = 0;
 
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_a_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_b_v = unsafe { _mm512_setzero_si512() };
+    let mut dot_v = _mm512_setzero_si512();
+    let mut norm_a_v = _mm512_setzero_si512();
+    let mut norm_b_v = _mm512_setzero_si512();
 
     while i + 32 <= len {
         // SAFETY:
@@ -708,20 +654,13 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx512vnni(
     let len = a.len().min(b.len());
     let mut i = 0;
 
-    // SAFETY: Target features `avx512f` and `avx512bw` are enabled via function attribute.
-    let sign_flip = unsafe { _mm512_set1_epi8(i8::MIN) };
-    // SAFETY: Target features `avx512f` and `avx512bw` are enabled via function attribute.
-    let ones = unsafe { _mm512_set1_epi8(1) };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_a_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut norm_b_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum_a_v = unsafe { _mm512_setzero_si512() };
-    // SAFETY: Target feature `avx512f` is verified by caller and enabled on function attribute.
-    let mut sum_b_v = unsafe { _mm512_setzero_si512() };
+    let sign_flip = _mm512_set1_epi8(i8::MIN);
+    let ones = _mm512_set1_epi8(1);
+    let mut dot_v = _mm512_setzero_si512();
+    let mut norm_a_v = _mm512_setzero_si512();
+    let mut norm_b_v = _mm512_setzero_si512();
+    let mut sum_a_v = _mm512_setzero_si512();
+    let mut sum_b_v = _mm512_setzero_si512();
 
     while i + 64 <= len {
         // SAFETY:
@@ -735,16 +674,13 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx512vnni(
             )
         };
 
-        // SAFETY: Target features `avx512f` and `avx512vnni` are enabled and registers are valid `__m512i`.
-        unsafe {
-            let va_signed = _mm512_xor_si512(va, sign_flip);
-            let vb_signed = _mm512_xor_si512(vb, sign_flip);
-            dot_v = _mm512_dpbusd_epi32(dot_v, va, vb_signed);
-            norm_a_v = _mm512_dpbusd_epi32(norm_a_v, va, va_signed);
-            norm_b_v = _mm512_dpbusd_epi32(norm_b_v, vb, vb_signed);
-            sum_a_v = _mm512_dpbusd_epi32(sum_a_v, va, ones);
-            sum_b_v = _mm512_dpbusd_epi32(sum_b_v, vb, ones);
-        }
+        let va_signed = _mm512_xor_si512(va, sign_flip);
+        let vb_signed = _mm512_xor_si512(vb, sign_flip);
+        dot_v = _mm512_dpbusd_epi32(dot_v, va, vb_signed);
+        norm_a_v = _mm512_dpbusd_epi32(norm_a_v, va, va_signed);
+        norm_b_v = _mm512_dpbusd_epi32(norm_b_v, vb, vb_signed);
+        sum_a_v = _mm512_dpbusd_epi32(sum_a_v, va, ones);
+        sum_b_v = _mm512_dpbusd_epi32(sum_b_v, vb, ones);
 
         i += 64;
     }
@@ -790,22 +726,14 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx512vnni(
 #[target_feature(enable = "avx512f")]
 // SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
 pub(crate) unsafe fn hsum512_epi32_avx512(v: __m512i) -> i32 {
-    let v256 =
-        // SAFETY: `avx512f` ist per `target_feature` aktiv; `_mm512_extracti64x4_epi64` braucht
-        // nur `avx512f` (nicht `avx512dq`), beide Operationen arbeiten allein auf Registern.
-        unsafe { _mm256_add_epi32(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1)) };
-    // SAFETY: Target feature `avx512f` is enabled and `v256` is a valid `__m256i` register.
-    let vlow = unsafe { _mm256_castsi256_si128(v256) };
-    // SAFETY: Target feature `avx512f` is enabled and `v256` is a valid `__m256i` register.
-    let vhigh = unsafe { _mm256_extracti128_si256(v256, 1) };
-    // SAFETY: Target feature `avx512f` is enabled and `vlow`, `vhigh` are valid `__m128i` registers.
-    let v128 = unsafe { _mm_add_epi32(vlow, vhigh) };
-    // SAFETY: Target feature `avx512f` is enabled and `v128` is a valid `__m128i` register.
-    let v64 = unsafe { _mm_add_epi32(v128, _mm_srli_si128(v128, 8)) };
-    // SAFETY: Target feature `avx512f` is enabled and `v64` is a valid `__m128i` register.
-    let v32 = unsafe { _mm_add_epi32(v64, _mm_srli_si128(v64, 4)) };
-    // SAFETY: Target feature `avx512f` is enabled and `v32` contains a valid 32-bit int at lane 0.
-    unsafe { _mm_cvtsi128_si32(v32) }
+    // `_mm512_extracti64x4_epi64` braucht nur `avx512f` (nicht `avx512dq`).
+    let v256 = _mm256_add_epi32(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
+    let vlow = _mm256_castsi256_si128(v256);
+    let vhigh = _mm256_extracti128_si256(v256, 1);
+    let v128 = _mm_add_epi32(vlow, vhigh);
+    let v64 = _mm_add_epi32(v128, _mm_srli_si128(v128, 8));
+    let v32 = _mm_add_epi32(v64, _mm_srli_si128(v64, 4));
+    _mm_cvtsi128_si32(v32)
 }
 
 // ANCHOR[contextra-simd:AVX512-BATCH-DOT-U8-I8-X4]
@@ -831,15 +759,12 @@ pub(crate) unsafe fn batch_dot_u8_i8_x4_avx512vnni(
         .min(vecs_u8[3].len());
     let mut i = 0usize;
 
-    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
-    let (mut acc0, mut acc1, mut acc2, mut acc3) = unsafe {
-        (
-            _mm512_setzero_si512(),
-            _mm512_setzero_si512(),
-            _mm512_setzero_si512(),
-            _mm512_setzero_si512(),
-        )
-    };
+    let (mut acc0, mut acc1, mut acc2, mut acc3) = (
+        _mm512_setzero_si512(),
+        _mm512_setzero_si512(),
+        _mm512_setzero_si512(),
+        _mm512_setzero_si512(),
+    );
 
     while i + 64 <= len {
         // SAFETY: `i + 64 <= len` garantiert 64 lesbare Bytes in allen fünf Slices.
@@ -922,8 +847,7 @@ unsafe fn madd_x4_avx512bw(
     full: usize,
     load_q: impl Fn(usize) -> __m512i,
 ) -> [i32; 4] {
-    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
-    let mut acc = unsafe { [_mm512_setzero_si512(); 4] };
+    let mut acc = [_mm512_setzero_si512(); 4];
     let mut i = 0usize;
     while i < full {
         let q = load_q(i);
@@ -1039,15 +963,12 @@ pub(crate) unsafe fn batch_dot_u8_u8_x4_avx512vnni(
         .iter()
         .fold(query_u8.len(), |len, v| len.min(v.len()));
     let mut i = 0usize;
-    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
-    let (sign_flip, ones, mut sum_q, mut acc) = unsafe {
-        (
-            _mm512_set1_epi8(i8::MIN),
-            _mm512_set1_epi8(1),
-            _mm512_setzero_si512(),
-            [_mm512_setzero_si512(); 4],
-        )
-    };
+    let (sign_flip, ones, mut sum_q, mut acc) = (
+        _mm512_set1_epi8(i8::MIN),
+        _mm512_set1_epi8(1),
+        _mm512_setzero_si512(),
+        [_mm512_setzero_si512(); 4],
+    );
     while i + 64 <= len {
         // SAFETY: `i + 64 <= len` garantiert 64 lesbare Bytes in der Anfrage und allen Vektoren;
         // `_mm512_loadu_si512` verlangt keine Ausrichtung. `avx512vnni` ist aktiv.
@@ -1109,8 +1030,7 @@ pub(crate) unsafe fn euclidean_distance_sq_f32_u8_avx512(
 ) -> f32 {
     let len = a.len().min(b.len()).min(alphas.len()).min(mins.len());
     let mut i = 0usize;
-    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
-    let mut sum_v = unsafe { _mm512_setzero_ps() };
+    let mut sum_v = _mm512_setzero_ps();
     while i + 16 <= len {
         // SAFETY: `i + 16 <= len` garantiert 16 lesbare Elemente in allen vier Slices.
         unsafe {
@@ -1149,23 +1069,17 @@ unsafe fn cosine_parts_avx512(
     load: impl Fn(usize) -> (__m512, __m512),
     scalar: impl Fn(usize) -> (f32, f32),
 ) -> CosineSimilarityPartsF32U8 {
-    // SAFETY: `avx512f` ist per Attribut aktiv; reine Registerinitialisierung.
-    let (mut dot_v, mut na_v, mut nb_v) = unsafe {
-        (
-            _mm512_setzero_ps(),
-            _mm512_setzero_ps(),
-            _mm512_setzero_ps(),
-        )
-    };
+    let (mut dot_v, mut na_v, mut nb_v) = (
+        _mm512_setzero_ps(),
+        _mm512_setzero_ps(),
+        _mm512_setzero_ps(),
+    );
     let mut i = 0usize;
     while i + 16 <= len {
         let (x, y) = load(i);
-        // SAFETY: `avx512f` ist per Attribut aktiv; reine Registeroperationen.
-        unsafe {
-            dot_v = _mm512_add_ps(dot_v, _mm512_mul_ps(x, y));
-            na_v = _mm512_add_ps(na_v, _mm512_mul_ps(x, x));
-            nb_v = _mm512_add_ps(nb_v, _mm512_mul_ps(y, y));
-        }
+        dot_v = _mm512_add_ps(dot_v, _mm512_mul_ps(x, y));
+        na_v = _mm512_add_ps(na_v, _mm512_mul_ps(x, x));
+        nb_v = _mm512_add_ps(nb_v, _mm512_mul_ps(y, y));
         i += 16;
     }
     // SAFETY: `avx512f` ist per Attribut aktiv; alle Register sind gültig.

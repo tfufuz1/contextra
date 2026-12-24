@@ -11,7 +11,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-250` | P1 | **Rest aus `WS-2` (DR2-03/04 umgesetzt):** (1) AVX-512-Kerne und Norm auf AVX-512-Hardware ausführen (`--features simd-avx512`, `--ignored`); (2) NEON und `udot` auf aarch64-Hardware oder QEMU ausführen. | Hardware bzw. `qemu-aarch64` | `D-201`, `D-208`, `D-211` | Statisch geprüft |
-| `B-254` | P3 | Überflüssige `unsafe`-Blöcke entfernen (`D-225` F-3): `#![allow(unused_unsafe)]` in `src/lib.rs` und die gemeldeten Blöcke samt `// SAFETY:`, auch in `contextra-sys`. Vorgabe, Nicht-Ziele und Abnahme in `D-225`. | — | `D-225` | Statisch geprüft |
+| `B-254` | P3 | **Rest aus `D-225` F-3** (Blöcke entfernt): `simd_bench` als Kontrolle auf ruhigem Gerät fahren. | messbereites Gerät | `D-225` | Ungeprüft |
 
 ## Wissen für Änderungen
 
@@ -24,3 +24,4 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - Nicht ausführbare Pfade meldet die Suite als `UNGEPRÜFT` auf stderr; `CONTEXTRA_SIMD_PFLICHT=avx512vnni,neon` macht sie zum Fehler. `avx512_hardware_is_exercised` zählt ohne Hardware als `ignored`.
 - Miri kann die aarch64-Kerne interpretieren, außer `vabdq_u8` (`euclidean_distance_sq_u8_neon`) und Inline-Assembler (`udot`).
 - Das Gate `tests/arch/tests/safety_kommentare.rs` prüft Funktionszeigertypen `unsafe fn(…)` nicht.
+- **`unsafe` nur um Speicherzugriffe (`D-225`, seit Rust 1.87):** Wertbasierte `std::arch`-Intrinsics stehen in `#[target_feature]`-Funktionen ohne `unsafe`; Blöcke bleiben für Zeiger-Loads/-Stores, `get_unchecked` und Aufrufe von `unsafe fn`. `unused_unsafe` ist nicht mehr abgeschaltet. NEON und AVX-512 lassen sich ohne Hardware per `cargo clippy -p contextra-simd --all-features --all-targets [--target aarch64-unknown-linux-gnu]` prüfen.

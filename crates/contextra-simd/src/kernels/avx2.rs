@@ -40,18 +40,12 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
 
     // 2-fach entrollte Akkumulatoren (6 unabhängige __m256-Register, 16 f32/Iteration)
     // vermeiden FMA-Pipeline-Stalls ohne YMM-Register-Spilling.
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut dot_v0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut dot_v1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_a_v0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_a_v1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_b_v0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_b_v1 = unsafe { _mm256_setzero_ps() };
+    let mut dot_v0 = _mm256_setzero_ps();
+    let mut dot_v1 = _mm256_setzero_ps();
+    let mut norm_a_v0 = _mm256_setzero_ps();
+    let mut norm_a_v1 = _mm256_setzero_ps();
+    let mut norm_b_v0 = _mm256_setzero_ps();
+    let mut norm_b_v1 = _mm256_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY: `i + 16 <= len` and `len == a.len() == b.len()` guarantee 16 readable `f32`s from `i`.
@@ -64,28 +58,19 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
             )
         };
 
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v0 = unsafe { _mm256_fmadd_ps(va0, vb0, dot_v0) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v1 = unsafe { _mm256_fmadd_ps(va1, vb1, dot_v1) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_a_v0 = unsafe { _mm256_fmadd_ps(va0, va0, norm_a_v0) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_a_v1 = unsafe { _mm256_fmadd_ps(va1, va1, norm_a_v1) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_b_v0 = unsafe { _mm256_fmadd_ps(vb0, vb0, norm_b_v0) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_b_v1 = unsafe { _mm256_fmadd_ps(vb1, vb1, norm_b_v1) };
+        dot_v0 = _mm256_fmadd_ps(va0, vb0, dot_v0);
+        dot_v1 = _mm256_fmadd_ps(va1, vb1, dot_v1);
+        norm_a_v0 = _mm256_fmadd_ps(va0, va0, norm_a_v0);
+        norm_a_v1 = _mm256_fmadd_ps(va1, va1, norm_a_v1);
+        norm_b_v0 = _mm256_fmadd_ps(vb0, vb0, norm_b_v0);
+        norm_b_v1 = _mm256_fmadd_ps(vb1, vb1, norm_b_v1);
 
         i += 16;
     }
 
-    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
-    let mut dot_v = unsafe { _mm256_add_ps(dot_v0, dot_v1) };
-    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
-    let mut norm_a_v = unsafe { _mm256_add_ps(norm_a_v0, norm_a_v1) };
-    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
-    let mut norm_b_v = unsafe { _mm256_add_ps(norm_b_v0, norm_b_v1) };
+    let mut dot_v = _mm256_add_ps(dot_v0, dot_v1);
+    let mut norm_a_v = _mm256_add_ps(norm_a_v0, norm_a_v1);
+    let mut norm_b_v = _mm256_add_ps(norm_b_v0, norm_b_v1);
 
     while i + 8 <= len {
         // SAFETY: `i + 8 <= len` where `len == a.len() == b.len()` guarantees 8 readable `f32`s from `i`.
@@ -96,12 +81,9 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
             )
         };
 
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v = unsafe { _mm256_fmadd_ps(va, vb, dot_v) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_a_v = unsafe { _mm256_fmadd_ps(va, va, norm_a_v) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_b_v = unsafe { _mm256_fmadd_ps(vb, vb, norm_b_v) };
+        dot_v = _mm256_fmadd_ps(va, vb, dot_v);
+        norm_a_v = _mm256_fmadd_ps(va, va, norm_a_v);
+        norm_b_v = _mm256_fmadd_ps(vb, vb, norm_b_v);
 
         i += 8;
     }
@@ -148,14 +130,10 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration) zur Sättigung beider FMA-Ports.
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut sum0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum2 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum3 = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = _mm256_setzero_ps();
+    let mut sum1 = _mm256_setzero_ps();
+    let mut sum2 = _mm256_setzero_ps();
+    let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
         // SAFETY: `i + 32 <= len` where `len == a.len() == b.len()` guarantees 32 readable `f32`s from `i`.
@@ -184,8 +162,7 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
         i += 32;
     }
 
-    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
-    let mut sum_v = unsafe {
+    let mut sum_v = {
         let s01 = _mm256_add_ps(sum0, sum1);
         let s23 = _mm256_add_ps(sum2, sum3);
         _mm256_add_ps(s01, s23)
@@ -199,10 +176,8 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
                 _mm256_loadu_ps(b.as_ptr().add(i)),
             )
         };
-        // SAFETY: Target feature `avx2` is enabled and `va`, `vb` are valid `__m256` vector registers.
-        let diff = unsafe { _mm256_sub_ps(va, vb) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        sum_v = unsafe { _mm256_fmadd_ps(diff, diff, sum_v) };
+        let diff = _mm256_sub_ps(va, vb);
+        sum_v = _mm256_fmadd_ps(diff, diff, sum_v);
 
         i += 8;
     }
@@ -236,14 +211,10 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration) zur Sättigung beider FMA-Ports.
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut sum0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum2 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum3 = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = _mm256_setzero_ps();
+    let mut sum1 = _mm256_setzero_ps();
+    let mut sum2 = _mm256_setzero_ps();
+    let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
         // SAFETY: `i + 32 <= len` where `len == a.len() == b.len()` guarantees 32 readable `f32`s from `i`.
@@ -272,8 +243,7 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
         i += 32;
     }
 
-    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
-    let mut dot_v = unsafe {
+    let mut dot_v = {
         let s01 = _mm256_add_ps(sum0, sum1);
         let s23 = _mm256_add_ps(sum2, sum3);
         _mm256_add_ps(s01, s23)
@@ -287,8 +257,7 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
                 _mm256_loadu_ps(b.as_ptr().add(i)),
             )
         };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v = unsafe { _mm256_fmadd_ps(va, vb, dot_v) };
+        dot_v = _mm256_fmadd_ps(va, vb, dot_v);
 
         i += 8;
     }
@@ -321,18 +290,12 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
     let mut i = 0;
 
     // 2-fach entrollte Akkumulatoren (6 unabhängige __m256-Register, 16 f32/Iteration).
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut dot_v0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut dot_v1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_a_v0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_a_v1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_b_v0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut norm_b_v1 = unsafe { _mm256_setzero_ps() };
+    let mut dot_v0 = _mm256_setzero_ps();
+    let mut dot_v1 = _mm256_setzero_ps();
+    let mut norm_a_v0 = _mm256_setzero_ps();
+    let mut norm_a_v1 = _mm256_setzero_ps();
+    let mut norm_b_v0 = _mm256_setzero_ps();
+    let mut norm_b_v1 = _mm256_setzero_ps();
 
     while i + 16 <= len {
         // SAFETY: `i + 16 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 64 readable bytes in `b_bytes` from `i * 4`.
@@ -345,28 +308,19 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
             )
         };
 
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v0 = unsafe { _mm256_fmadd_ps(va0, vb0, dot_v0) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v1 = unsafe { _mm256_fmadd_ps(va1, vb1, dot_v1) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_a_v0 = unsafe { _mm256_fmadd_ps(va0, va0, norm_a_v0) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_a_v1 = unsafe { _mm256_fmadd_ps(va1, va1, norm_a_v1) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_b_v0 = unsafe { _mm256_fmadd_ps(vb0, vb0, norm_b_v0) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_b_v1 = unsafe { _mm256_fmadd_ps(vb1, vb1, norm_b_v1) };
+        dot_v0 = _mm256_fmadd_ps(va0, vb0, dot_v0);
+        dot_v1 = _mm256_fmadd_ps(va1, vb1, dot_v1);
+        norm_a_v0 = _mm256_fmadd_ps(va0, va0, norm_a_v0);
+        norm_a_v1 = _mm256_fmadd_ps(va1, va1, norm_a_v1);
+        norm_b_v0 = _mm256_fmadd_ps(vb0, vb0, norm_b_v0);
+        norm_b_v1 = _mm256_fmadd_ps(vb1, vb1, norm_b_v1);
 
         i += 16;
     }
 
-    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
-    let mut dot_v = unsafe { _mm256_add_ps(dot_v0, dot_v1) };
-    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
-    let mut norm_a_v = unsafe { _mm256_add_ps(norm_a_v0, norm_a_v1) };
-    // SAFETY: Target feature `avx2` is enabled and all registers are valid `__m256`.
-    let mut norm_b_v = unsafe { _mm256_add_ps(norm_b_v0, norm_b_v1) };
+    let mut dot_v = _mm256_add_ps(dot_v0, dot_v1);
+    let mut norm_a_v = _mm256_add_ps(norm_a_v0, norm_a_v1);
+    let mut norm_b_v = _mm256_add_ps(norm_b_v0, norm_b_v1);
 
     while i + 8 <= len {
         // SAFETY: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 32 readable bytes from `i * 4`.
@@ -377,12 +331,9 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
             )
         };
 
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v = unsafe { _mm256_fmadd_ps(va, vb, dot_v) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_a_v = unsafe { _mm256_fmadd_ps(va, va, norm_a_v) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        norm_b_v = unsafe { _mm256_fmadd_ps(vb, vb, norm_b_v) };
+        dot_v = _mm256_fmadd_ps(va, vb, dot_v);
+        norm_a_v = _mm256_fmadd_ps(va, va, norm_a_v);
+        norm_b_v = _mm256_fmadd_ps(vb, vb, norm_b_v);
 
         i += 8;
     }
@@ -439,14 +390,10 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration), identische Schleifenstruktur wie euclidean_distance_avx2.
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut sum0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum2 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum3 = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = _mm256_setzero_ps();
+    let mut sum1 = _mm256_setzero_ps();
+    let mut sum2 = _mm256_setzero_ps();
+    let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
         // SAFETY: `i + 32 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 128 readable bytes in `b_bytes` from `i * 4`.
@@ -476,8 +423,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
         i += 32;
     }
 
-    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
-    let mut sum_v = unsafe {
+    let mut sum_v = {
         let s01 = _mm256_add_ps(sum0, sum1);
         let s23 = _mm256_add_ps(sum2, sum3);
         _mm256_add_ps(s01, s23)
@@ -491,10 +437,8 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
                 _mm256_loadu_ps(b_bytes.as_ptr().add(i * 4) as *const f32),
             )
         };
-        // SAFETY: Target feature `avx2` is enabled and `va`, `vb` are valid `__m256` vector registers.
-        let diff = unsafe { _mm256_sub_ps(va, vb) };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        sum_v = unsafe { _mm256_fmadd_ps(diff, diff, sum_v) };
+        let diff = _mm256_sub_ps(va, vb);
+        sum_v = _mm256_fmadd_ps(diff, diff, sum_v);
 
         i += 8;
     }
@@ -538,14 +482,10 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration).
-    // SAFETY: Target features `avx2` and `fma` are verified by caller and enabled on function attribute.
-    let mut sum0 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum1 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum2 = unsafe { _mm256_setzero_ps() };
-    // SAFETY: Target features `avx2` and `fma` are enabled via function attribute.
-    let mut sum3 = unsafe { _mm256_setzero_ps() };
+    let mut sum0 = _mm256_setzero_ps();
+    let mut sum1 = _mm256_setzero_ps();
+    let mut sum2 = _mm256_setzero_ps();
+    let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
         // SAFETY: `i + 32 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 128 readable bytes from `i * 4`.
@@ -575,8 +515,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
         i += 32;
     }
 
-    // SAFETY: Target feature `avx2` is enabled and `sum0..sum3` are valid `__m256` registers.
-    let mut dot_v = unsafe {
+    let mut dot_v = {
         let s01 = _mm256_add_ps(sum0, sum1);
         let s23 = _mm256_add_ps(sum2, sum3);
         _mm256_add_ps(s01, s23)
@@ -590,8 +529,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
                 _mm256_loadu_ps(b_bytes.as_ptr().add(i * 4) as *const f32),
             )
         };
-        // SAFETY: Target features `avx2` and `fma` are enabled and vector registers are valid `__m256`.
-        dot_v = unsafe { _mm256_fmadd_ps(va, vb, dot_v) };
+        dot_v = _mm256_fmadd_ps(va, vb, dot_v);
 
         i += 8;
     }
@@ -628,18 +566,12 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
 #[target_feature(enable = "avx2")]
 // SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
 pub(crate) unsafe fn hsum256_ps_avx(v: __m256) -> f32 {
-    // SAFETY: Target feature `avx2` is enabled and `v` is a valid `__m256` register.
-    let vlow = unsafe { _mm256_castps256_ps128(v) };
-    // SAFETY: Target feature `avx2` is enabled and `v` is a valid `__m256` register.
-    let vhigh = unsafe { _mm256_extractf128_ps(v, 1) };
-    // SAFETY: Target feature `avx2` is enabled and `vlow`, `vhigh` are valid `__m128` registers.
-    let v128 = unsafe { _mm_add_ps(vlow, vhigh) };
-    // SAFETY: Target feature `avx2` is enabled and `v128` is a valid `__m128` register.
-    let v64 = unsafe { _mm_add_ps(v128, _mm_movehl_ps(v128, v128)) };
-    // SAFETY: Target feature `avx2` is enabled and `v64` is a valid `__m128` register.
-    let v32 = unsafe { _mm_add_ss(v64, _mm_shuffle_ps(v64, v64, 0x55)) };
-    // SAFETY: Target feature `avx2` is enabled and `v32` contains a valid scalar float at lane 0.
-    unsafe { _mm_cvtss_f32(v32) }
+    let vlow = _mm256_castps256_ps128(v);
+    let vhigh = _mm256_extractf128_ps(v, 1);
+    let v128 = _mm_add_ps(vlow, vhigh);
+    let v64 = _mm_add_ps(v128, _mm_movehl_ps(v128, v128));
+    let v32 = _mm_add_ss(v64, _mm_shuffle_ps(v64, v64, 0x55));
+    _mm_cvtss_f32(v32)
 }
 
 // ANCHOR[contextra-simd:AVX2-DOT-U8]
@@ -654,10 +586,8 @@ pub(crate) unsafe fn dot_product_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
 
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let mut sum_v = unsafe { _mm256_setzero_si256() };
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let zero = unsafe { _mm256_setzero_si256() };
+    let mut sum_v = _mm256_setzero_si256();
+    let zero = _mm256_setzero_si256();
 
     while i + 32 <= len {
         // SAFETY:
@@ -671,24 +601,16 @@ pub(crate) unsafe fn dot_product_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
             )
         };
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let va_lo = unsafe { _mm256_unpacklo_epi8(va, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let vb_lo = unsafe { _mm256_unpacklo_epi8(vb, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let prod_lo = unsafe { _mm256_madd_epi16(va_lo, vb_lo) };
+        let va_lo = _mm256_unpacklo_epi8(va, zero);
+        let vb_lo = _mm256_unpacklo_epi8(vb, zero);
+        let prod_lo = _mm256_madd_epi16(va_lo, vb_lo);
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let va_hi = unsafe { _mm256_unpackhi_epi8(va, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let vb_hi = unsafe { _mm256_unpackhi_epi8(vb, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let prod_hi = unsafe { _mm256_madd_epi16(va_hi, vb_hi) };
+        let va_hi = _mm256_unpackhi_epi8(va, zero);
+        let vb_hi = _mm256_unpackhi_epi8(vb, zero);
+        let prod_hi = _mm256_madd_epi16(va_hi, vb_hi);
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        sum_v = unsafe { _mm256_add_epi32(sum_v, prod_lo) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        sum_v = unsafe { _mm256_add_epi32(sum_v, prod_hi) };
+        sum_v = _mm256_add_epi32(sum_v, prod_lo);
+        sum_v = _mm256_add_epi32(sum_v, prod_hi);
 
         i += 32;
     }
@@ -718,10 +640,8 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
 
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let mut sum_v = unsafe { _mm256_setzero_si256() };
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let zero = unsafe { _mm256_setzero_si256() };
+    let mut sum_v = _mm256_setzero_si256();
+    let zero = _mm256_setzero_si256();
 
     while i + 32 <= len {
         // SAFETY:
@@ -735,28 +655,18 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
             )
         };
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let va_lo = unsafe { _mm256_unpacklo_epi8(va, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let vb_lo = unsafe { _mm256_unpacklo_epi8(vb, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let diff_lo = unsafe { _mm256_sub_epi16(va_lo, vb_lo) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let prod_lo = unsafe { _mm256_madd_epi16(diff_lo, diff_lo) };
+        let va_lo = _mm256_unpacklo_epi8(va, zero);
+        let vb_lo = _mm256_unpacklo_epi8(vb, zero);
+        let diff_lo = _mm256_sub_epi16(va_lo, vb_lo);
+        let prod_lo = _mm256_madd_epi16(diff_lo, diff_lo);
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let va_hi = unsafe { _mm256_unpackhi_epi8(va, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let vb_hi = unsafe { _mm256_unpackhi_epi8(vb, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let diff_hi = unsafe { _mm256_sub_epi16(va_hi, vb_hi) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let prod_hi = unsafe { _mm256_madd_epi16(diff_hi, diff_hi) };
+        let va_hi = _mm256_unpackhi_epi8(va, zero);
+        let vb_hi = _mm256_unpackhi_epi8(vb, zero);
+        let diff_hi = _mm256_sub_epi16(va_hi, vb_hi);
+        let prod_hi = _mm256_madd_epi16(diff_hi, diff_hi);
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        sum_v = unsafe { _mm256_add_epi32(sum_v, prod_lo) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        sum_v = unsafe { _mm256_add_epi32(sum_v, prod_hi) };
+        sum_v = _mm256_add_epi32(sum_v, prod_lo);
+        sum_v = _mm256_add_epi32(sum_v, prod_hi);
 
         i += 32;
     }
@@ -790,14 +700,10 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx2(
     let len = a.len().min(b.len());
     let mut i = 0;
 
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let mut dot_v = unsafe { _mm256_setzero_si256() };
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let mut norm_a_v = unsafe { _mm256_setzero_si256() };
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let mut norm_b_v = unsafe { _mm256_setzero_si256() };
-    // SAFETY: Target feature `avx2` is verified by caller and enabled on function attribute.
-    let zero = unsafe { _mm256_setzero_si256() };
+    let mut dot_v = _mm256_setzero_si256();
+    let mut norm_a_v = _mm256_setzero_si256();
+    let mut norm_b_v = _mm256_setzero_si256();
+    let zero = _mm256_setzero_si256();
 
     while i + 32 <= len {
         // SAFETY:
@@ -811,27 +717,17 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx2(
             )
         };
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let va_lo = unsafe { _mm256_unpacklo_epi8(va, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let vb_lo = unsafe { _mm256_unpacklo_epi8(vb, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        dot_v = unsafe { _mm256_add_epi32(dot_v, _mm256_madd_epi16(va_lo, vb_lo)) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        norm_a_v = unsafe { _mm256_add_epi32(norm_a_v, _mm256_madd_epi16(va_lo, va_lo)) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        norm_b_v = unsafe { _mm256_add_epi32(norm_b_v, _mm256_madd_epi16(vb_lo, vb_lo)) };
+        let va_lo = _mm256_unpacklo_epi8(va, zero);
+        let vb_lo = _mm256_unpacklo_epi8(vb, zero);
+        dot_v = _mm256_add_epi32(dot_v, _mm256_madd_epi16(va_lo, vb_lo));
+        norm_a_v = _mm256_add_epi32(norm_a_v, _mm256_madd_epi16(va_lo, va_lo));
+        norm_b_v = _mm256_add_epi32(norm_b_v, _mm256_madd_epi16(vb_lo, vb_lo));
 
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let va_hi = unsafe { _mm256_unpackhi_epi8(va, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        let vb_hi = unsafe { _mm256_unpackhi_epi8(vb, zero) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        dot_v = unsafe { _mm256_add_epi32(dot_v, _mm256_madd_epi16(va_hi, vb_hi)) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        norm_a_v = unsafe { _mm256_add_epi32(norm_a_v, _mm256_madd_epi16(va_hi, va_hi)) };
-        // SAFETY: Target feature `avx2` is enabled and registers are valid `__m256i`.
-        norm_b_v = unsafe { _mm256_add_epi32(norm_b_v, _mm256_madd_epi16(vb_hi, vb_hi)) };
+        let va_hi = _mm256_unpackhi_epi8(va, zero);
+        let vb_hi = _mm256_unpackhi_epi8(vb, zero);
+        dot_v = _mm256_add_epi32(dot_v, _mm256_madd_epi16(va_hi, vb_hi));
+        norm_a_v = _mm256_add_epi32(norm_a_v, _mm256_madd_epi16(va_hi, va_hi));
+        norm_b_v = _mm256_add_epi32(norm_b_v, _mm256_madd_epi16(vb_hi, vb_hi));
 
         i += 32;
     }
@@ -870,18 +766,12 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx2(
 #[target_feature(enable = "avx2")]
 // SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
 pub(crate) unsafe fn hsum256_epi32_avx2(v: __m256i) -> i32 {
-    // SAFETY: Target feature `avx2` is enabled and `v` is a valid `__m256i` register.
-    let vlow = unsafe { _mm256_castsi256_si128(v) };
-    // SAFETY: Target feature `avx2` is enabled and `v` is a valid `__m256i` register.
-    let vhigh = unsafe { _mm256_extracti128_si256(v, 1) };
-    // SAFETY: Target feature `avx2` is enabled and `vlow`, `vhigh` are valid `__m128i` registers.
-    let v128 = unsafe { _mm_add_epi32(vlow, vhigh) };
-    // SAFETY: Target feature `avx2` is enabled and `v128` is a valid `__m128i` register.
-    let v64 = unsafe { _mm_add_epi32(v128, _mm_srli_si128(v128, 8)) };
-    // SAFETY: Target feature `avx2` is enabled and `v64` is a valid `__m128i` register.
-    let v32 = unsafe { _mm_add_epi32(v64, _mm_srli_si128(v64, 4)) };
-    // SAFETY: Target feature `avx2` is enabled and `v32` contains a valid 32-bit int at lane 0.
-    unsafe { _mm_cvtsi128_si32(v32) }
+    let vlow = _mm256_castsi256_si128(v);
+    let vhigh = _mm256_extracti128_si256(v, 1);
+    let v128 = _mm_add_epi32(vlow, vhigh);
+    let v64 = _mm_add_epi32(v128, _mm_srli_si128(v128, 8));
+    let v32 = _mm_add_epi32(v64, _mm_srli_si128(v64, 4));
+    _mm_cvtsi128_si32(v32)
 }
 
 // ANCHOR[contextra-simd:AVX2-BATCH-DOT-U8-I8-X4]
@@ -910,15 +800,12 @@ pub(crate) unsafe fn batch_dot_u8_i8_x4_avx2(
         .min(vecs_u8[3].len());
     let mut i = 0usize;
 
-    // SAFETY: `avx2` ist per Attribut aktiv; reine Registerinitialisierung.
-    let (mut acc0, mut acc1, mut acc2, mut acc3) = unsafe {
-        (
-            _mm256_setzero_si256(),
-            _mm256_setzero_si256(),
-            _mm256_setzero_si256(),
-            _mm256_setzero_si256(),
-        )
-    };
+    let (mut acc0, mut acc1, mut acc2, mut acc3) = (
+        _mm256_setzero_si256(),
+        _mm256_setzero_si256(),
+        _mm256_setzero_si256(),
+        _mm256_setzero_si256(),
+    );
 
     while i + 16 <= len {
         // SAFETY: `i + 16 <= len` garantiert 16 lesbare Elemente in allen fünf Slices;
@@ -986,8 +873,7 @@ pub(crate) unsafe fn euclidean_distance_sq_f32_u8_avx2(
     let len = a.len().min(b.len()).min(alphas.len()).min(mins.len());
     let mut i = 0usize;
 
-    // SAFETY: `avx2` ist aktiv; reine Registerinitialisierung.
-    let mut sum_v = unsafe { _mm256_setzero_ps() };
+    let mut sum_v = _mm256_setzero_ps();
 
     while i + 8 <= len {
         // SAFETY: `i + 8 <= len` garantiert 8 lesbare Elemente in `a`, `b`, `alphas`, `mins`.
@@ -1005,8 +891,7 @@ pub(crate) unsafe fn euclidean_distance_sq_f32_u8_avx2(
         i += 8;
     }
 
-    // SAFETY: `avx2` ist aktiv; `sum_v` ist ein gültiges `__m256`-Register.
-    let mut sum = unsafe {
+    let mut sum = {
         let lo = _mm256_castps256_ps128(sum_v);
         let hi = _mm256_extractf128_ps(sum_v, 1);
         let s128 = _mm_add_ps(lo, hi);
@@ -1056,15 +941,12 @@ pub(crate) unsafe fn batch_dot_u8_u8_x4_avx2(
         .min(vecs_u8[3].len());
     let mut i = 0usize;
 
-    // SAFETY: `avx2` ist per Attribut aktiv; reine Registerinitialisierung.
-    let (mut acc0, mut acc1, mut acc2, mut acc3) = unsafe {
-        (
-            _mm256_setzero_si256(),
-            _mm256_setzero_si256(),
-            _mm256_setzero_si256(),
-            _mm256_setzero_si256(),
-        )
-    };
+    let (mut acc0, mut acc1, mut acc2, mut acc3) = (
+        _mm256_setzero_si256(),
+        _mm256_setzero_si256(),
+        _mm256_setzero_si256(),
+        _mm256_setzero_si256(),
+    );
 
     while i + 32 <= len {
         // SAFETY: `i + 32 <= len` garantiert 32 lesbare Bytes in allen fünf Slices;
@@ -1188,14 +1070,11 @@ pub(crate) unsafe fn cosine_parts_f32_u8_scaled_avx2(
         .min(mins.len());
     let mut i = 0usize;
 
-    // SAFETY: `avx2` ist aktiv; reine Registerinitialisierung.
-    let (mut dot_v, mut na_v, mut nb_v) = unsafe {
-        (
-            _mm256_setzero_ps(),
-            _mm256_setzero_ps(),
-            _mm256_setzero_ps(),
-        )
-    };
+    let (mut dot_v, mut na_v, mut nb_v) = (
+        _mm256_setzero_ps(),
+        _mm256_setzero_ps(),
+        _mm256_setzero_ps(),
+    );
 
     while i + 8 <= len {
         // SAFETY: `i + 8 <= len` garantiert 8 lesbare Elemente in allen vier Slices.
@@ -1213,17 +1092,13 @@ pub(crate) unsafe fn cosine_parts_f32_u8_scaled_avx2(
         i += 8;
     }
 
-    // SAFETY: `avx2` ist aktiv; alle Vektorregister sind gültig.
     let hsum = |v: __m256| -> f32 {
-        // SAFETY: `avx2` ist per Funktionsattribut aktiv; `v` ist ein gültiges `__m256`-Register.
-        unsafe {
-            let lo = _mm256_castps256_ps128(v);
-            let hi = _mm256_extractf128_ps(v, 1);
-            let s128 = _mm_add_ps(lo, hi);
-            let s64 = _mm_add_ps(s128, _mm_movehl_ps(s128, s128));
-            let s32 = _mm_add_ss(s64, _mm_shuffle_ps(s64, s64, 1));
-            _mm_cvtss_f32(s32)
-        }
+        let lo = _mm256_castps256_ps128(v);
+        let hi = _mm256_extractf128_ps(v, 1);
+        let s128 = _mm_add_ps(lo, hi);
+        let s64 = _mm_add_ps(s128, _mm_movehl_ps(s128, s128));
+        let s32 = _mm_add_ss(s64, _mm_shuffle_ps(s64, s64, 1));
+        _mm_cvtss_f32(s32)
     };
     let mut dot = hsum(dot_v);
     let mut norm_a_sq = hsum(na_v);
@@ -1267,14 +1142,11 @@ pub(crate) unsafe fn cosine_parts_u8_u8_scaled_avx2(
     let len = a.len().min(b.len()).min(inv_scales.len()).min(mins.len());
     let mut i = 0usize;
 
-    // SAFETY: `avx2` ist aktiv; reine Registerinitialisierung.
-    let (mut dot_v, mut na_v, mut nb_v) = unsafe {
-        (
-            _mm256_setzero_ps(),
-            _mm256_setzero_ps(),
-            _mm256_setzero_ps(),
-        )
-    };
+    let (mut dot_v, mut na_v, mut nb_v) = (
+        _mm256_setzero_ps(),
+        _mm256_setzero_ps(),
+        _mm256_setzero_ps(),
+    );
 
     while i + 8 <= len {
         // SAFETY: `i + 8 <= len` garantiert 8 lesbare Elemente in allen vier Slices.
@@ -1294,17 +1166,13 @@ pub(crate) unsafe fn cosine_parts_u8_u8_scaled_avx2(
         i += 8;
     }
 
-    // SAFETY: `avx2` ist aktiv; alle Vektorregister sind gültig.
     let hsum = |v: __m256| -> f32 {
-        // SAFETY: `avx2` ist per Funktionsattribut aktiv; `v` ist ein gültiges `__m256`-Register.
-        unsafe {
-            let lo = _mm256_castps256_ps128(v);
-            let hi = _mm256_extractf128_ps(v, 1);
-            let s128 = _mm_add_ps(lo, hi);
-            let s64 = _mm_add_ps(s128, _mm_movehl_ps(s128, s128));
-            let s32 = _mm_add_ss(s64, _mm_shuffle_ps(s64, s64, 1));
-            _mm_cvtss_f32(s32)
-        }
+        let lo = _mm256_castps256_ps128(v);
+        let hi = _mm256_extractf128_ps(v, 1);
+        let s128 = _mm_add_ps(lo, hi);
+        let s64 = _mm_add_ps(s128, _mm_movehl_ps(s128, s128));
+        let s32 = _mm_add_ss(s64, _mm_shuffle_ps(s64, s64, 1));
+        _mm_cvtss_f32(s32)
     };
     let mut dot = hsum(dot_v);
     let mut norm_a_sq = hsum(na_v);
