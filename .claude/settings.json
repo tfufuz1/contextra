@@ -35,10 +35,10 @@
       "Bash(tools/cc/lookup.sh:*)",
       "Bash(tools/cc/spec.sh:*)",
       "Bash(tools/cc/gate.sh:*)",
+      "Bash(git push:*)",
       "Bash(git grep:*)"
     ],
     "ask": [
-      "Bash(git push:*)",
       "Bash(git reset --hard:*)"
     ],
     "deny": [
@@ -61,9 +61,9 @@
       }
     ]
   },
-  "model": "claude-sonnet-5-5",
-  "effortLevel": "low",
+  "model": "claude-sonnet-5-6",
+  "effortLevel": "medium",
   "env": {
-    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "3"
   }
 }

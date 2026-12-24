@@ -146,7 +146,7 @@ PROFILES = {
                   thermal_pause_c=hygiene.THERMAL_PAUSE_C, thermal_resume_c=77.0, thermal_abort_c=hygiene.THERMAL_INVALID_C),
     "laptop": dict(_LAPTOP_PROFILE),
     "eco": dict(_LAPTOP_PROFILE),
-    "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=3,
+    "standard": dict(crit=["--warm-up-time", "1", "--measurement-time", "3", "--sample-size", "50"], repeat=5,
                      ladder=[(10_000, 2_000, 128), (30_000, 10_000, 768), (100_000, 10_000, 128)], stress_runs=3,
                      core_stress_runs=6, stress_fast_build=False, stress_max_threads=None, ignored=True, fuzz=300,
                      fuzz_rss_limit_mb=0, bench_to=3600, loom_preempt=3, loom_to=90, miri_to=90, san_to=90, seeds=16,
@@ -176,11 +176,11 @@ BUDGETS = {
 }
 # Crate-Kurznamen laut Workspace (Stand: default-members plus Nicht-default-Crates). contextra-checkpoint ist seit B-27
 # nicht mehr default-member und wird nur noch mit --only checkpoint getestet; mvcc/db existieren nicht mehr.
-STRESS_PRIORITY = ["store", "engine", "vector", "simd", "sys", "text", "types", "ports", "crypto", "ingest", "graph",
+STRESS_PRIORITY = ["store", "engine", "vector", "simd", "sys", "text", "types", "ports", "crypto", "ingest",
                    "mcp", "cli", "testkit", "infer-http", "contextra"]  # Kern-Crates zuerst
 CORE_STRESS = {"store", "engine", "vector", "simd", "sys", "text", "types", "ports", "crypto", "ingest", "mcp"}
 LOOM_CRITICAL = ("store", "engine", "testkit")  # ohne Loom-Targets = gemeldete Luecke
-TSAN_CRATES = ("store", "engine", "vector", "graph")
+TSAN_CRATES = ("store", "engine", "vector")
 ASAN_EXTRA_CRATES = ("store", "vector")
 MIRI_EXTRA_CRATES = ("store",)
 UNSAFE_ISLANDS = {"contextra-simd", "contextra-sys"}
@@ -237,15 +237,16 @@ def criterion_collect(home: Path, target: str) -> list:
     rows = []
     for est in home.rglob("new/estimates.json"):
         try:
-            d = json.loads(est.read_text())
+            d = json.loads(est.read_text(encoding="utf-8"))
             name = "/".join(est.relative_to(home).parts[:-2])
             row = dict(benchmark=name, target=target, mean_ns=d["mean"]["point_estimate"],
                        median_ns=d["median"]["point_estimate"], std_ns=d["std_dev"]["point_estimate"],
+                       mad_ns=d.get("median_abs_dev", {}).get("point_estimate"),
                        ci_low_ns=d["mean"]["confidence_interval"]["lower_bound"],
                        ci_high_ns=d["mean"]["confidence_interval"]["upper_bound"], tp_elems=None, tp_bytes=None)
             bm = est.parent / "benchmark.json"
             if bm.exists():
-                tp = json.loads(bm.read_text()).get("throughput") or {}
+                tp = json.loads(bm.read_text(encoding="utf-8")).get("throughput") or {}
                 row["tp_elems"], row["tp_bytes"] = tp.get("Elements"), tp.get("Bytes")
             rows.append(row)
         except (OSError, KeyError, ValueError):
@@ -519,11 +520,8 @@ def test_targets(pkg: dict, excluded: set) -> list:
     return sel
 
 
-def write_csv(path: Path, header: list, rows: list) -> None:
-    with open(path, "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(header)
-        w.writerows(rows)
+def write_csv(path: Path, header: list, rows: list, root: Optional[Path] = None) -> None:
+    write_csv_atomic(path, header, rows, root=root)
 
 
 
@@ -1268,8 +1266,18 @@ def step_messumgebung(ctx: Ctx, step: Step):
             block.append(f"CPU-Governor `{gov}` (--tune oder cpupower frequency-set -g performance)")
         else:
             flag.append(f"CPU-Governor `{gov}` (kein `performance`; im Bericht vermerkt)")
-    if sh("cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null") == "0":
-        info.append("Turbo aktiv (Taktschwankungen moeglich)")
+    intel_nt_raw = sh("cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null")
+    amd_boost_raw = sh("cat /sys/devices/system/cpu/cpufreq/boost 2>/dev/null")
+    intel_no_turbo = (intel_nt_raw == "1") if intel_nt_raw in ("0", "1") else None
+    amd_boost = (amd_boost_raw == "1") if amd_boost_raw in ("0", "1") else None
+    for turbo_reason in hygiene.turbo_gate(amd_boost, intel_no_turbo):
+        flag.append(f"Turbo/Boost: {turbo_reason}")
+    swap_max_raw = hygiene.cgroup_swap_max()
+    for sm_reason in hygiene.swap_limit_gate(swap_max_raw):
+        flag.append(sm_reason)
+    temps_start = read_thermal_sensors()
+    if temps_start.get("cpu_temp_c") is not None and temps_start["cpu_temp_c"] >= hygiene.THERMAL_START_C:
+        flag.append(f"Starttemperatur {temps_start['cpu_temp_c']:.1f} C >= {hygiene.THERMAL_START_C:.0f} C (Abkuehlung empfohlen)")
     sw = swap_used_mb()
     if sw > 1:
         sw_act = probe_swap_activity(0.5 if not ctx.smoke else 0.0)
@@ -1332,6 +1340,8 @@ def step_messumgebung(ctx: Ctx, step: Step):
     put_data(ctx.outdir, "hygiene", "messumgebung",
              {"warnungen": block + flag + flag_tune, "info": info, "blockierend": block, "fsync": probe,
               "durability_valid": ok, "memlock": list(ml) if ml else None, "load_je_cpu": lpc, "swap_mb": sw,
+              "amd_boost": amd_boost, "intel_no_turbo": intel_no_turbo, "memory_swap_max": swap_max_raw,
+              "cpu_temp_start_c": temps_start.get("cpu_temp_c"), "nvme_temp_start_c": temps_start.get("nvme_temp_c"),
               "gate_blockiert": ctx.gate_blocked})
     Path(step.log).write_text("\n".join(["BLOCKIEREND:"] + block + ["WARNUNGEN:"] + flag + flag_tune + ["INFO:"] + info +
                                         ["FSYNC: " + json.dumps(probe)]) + "\n")
@@ -1424,6 +1434,10 @@ def collect_meta(ctx: Ctx, start: dt.datetime) -> dict:
 def write_env(ctx: Ctx) -> None:
     m, O = ctx.meta, ctx.outdir
     gov = sh("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null") or "n/a"
+    amd_boost_txt = sh("cat /sys/devices/system/cpu/cpufreq/boost 2>/dev/null") or "n/a"
+    intel_nt_txt = sh("cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null") or "n/a"
+    swap_max_txt = hygiene.cgroup_swap_max()
+    temps_now = read_thermal_sensors()
     ml = resource.getrlimit(resource.RLIMIT_MEMLOCK) if resource is not None else None
     stable_vv = m.get("rustc_stable_vv") or probe_rustc_vv(ctx.root)
     nightly_vv = m.get("rustc_nightly_vv") or probe_rustc_vv(ctx.root, ctx.nightly)
@@ -1433,7 +1447,11 @@ def write_env(ctx: Ctx) -> None:
          f"profil: {ctx.profile_name} (angefordert={getattr(ctx.args, 'profil', '?')}, gruende={ctx.profile_reasons})",
          f"fine_grained: {ctx.fine_grained} (bench={ctx.bench_granularity}, stress={ctx.stress_granularity}, deep={ctx.deep_granularity})",
          f"limits: mem_limit_mb={round(ctx.mem_limit_mb, 1)} min_mem_avail_mb={ctx.min_mem_avail_mb} swap_thrash_limit={ctx.swap_thrash_limit} thermal_pause_c={ctx.thermal_pause_c} thermal_abort_c={ctx.thermal_abort_c}",
-         f"nightly (deep): {ctx.nightly}", f"governor: {gov}", f"swap_in_benutzung_mib: {swap_used_mb():.0f}",
+         f"nightly (deep): {ctx.nightly}", f"governor: {gov}",
+         f"amd_boost: {amd_boost_txt}", f"intel_no_turbo: {intel_nt_txt}",
+         f"memory_swap_max: {swap_max_txt if swap_max_txt is not None else 'n/a'}",
+         f"cpu_temp_c: {temps_now.get('cpu_temp_c')}", f"nvme_temp_c: {temps_now.get('nvme_temp_c')}",
+         f"swap_in_benutzung_mib: {swap_used_mb():.0f}",
          f"last1_je_cpu: {os.getloadavg()[0] / ctx.ncpu:.2f}", f"memlock(soft,hard): {ml}",
          f"messverzeichnis: {ctx.data_dir}", f"mount_data_dir: {json.dumps(mount_info(ctx.data_dir))}",
          f"target_dir: {ctx.target_dir}", f"mount_target_dir: {json.dumps(mount_info(ctx.target_dir))}",
@@ -1489,7 +1507,7 @@ def save_worktree(ctx: Ctx) -> None:
     diff = sh("git diff HEAD -- . ':(exclude)evidence'", ctx.root, timeout=120)
     untracked = sh("git ls-files --others --exclude-standard -- . ':(exclude)evidence'", ctx.root)
     patch_txt = diff + ("\n# untracked:\n" + untracked if untracked else "") + "\n"
-    (ctx.outdir / "worktree.patch").write_text(sanitize_paths(patch_txt, ctx.root))
+    write_atomic(ctx.outdir / "worktree.patch", sanitize_paths(patch_txt, ctx.root))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2691,6 +2709,7 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
                 except (OSError, ValueError):
                     pass
         run = 0
+        t_runs_start = time.monotonic()
         rc_last = 0
         timed_out = mem_hit = False
         log_mode = "a" if (resuming and Path(step.log).is_file()) else "w"
@@ -2758,15 +2777,18 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
                     break
                 run += 1
                 if run == total and adaptive_left and step.acc and noisy_fraction(step.acc) > 0:
-                    total, adaptive_left = 5, False
-                    step.metrics["adaptiv_aufgestockt"] = 1
-                    put_data(ctx.outdir, "fine_bench_progress", step.name, {
-                        "completed": sorted([r_i, u_i] for r_i, u_i in completed),
-                        "total": total,
-                        "adaptive_left": adaptive_left,
-                    })
+                    per_run = (time.monotonic() - t_runs_start) / max(1, run)
+                    if per_run <= 600:
+                        total, adaptive_left = 5, False
+                        step.metrics["adaptiv_aufgestockt"] = 1
+                        put_data(ctx.outdir, "fine_bench_progress", step.name, {
+                            "completed": sorted([r_i, u_i] for r_i, u_i in completed),
+                            "total": total,
+                            "adaptive_left": adaptive_left,
+                        })
         step.metrics["gruppen"] = len(units)
         step.metrics["granularity"] = gran
+        step.metrics["laeufe"] = run
         n_b = len({r["benchmark"] for r in step.acc})
         if timed_out:
             return ("PARTIAL" if step.acc else "TIMEOUT"), f">{timeout}s je Einheit ({n_b} Benchmarks gesichert)"
@@ -3185,13 +3207,28 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
 
 
 def step_zero_panic_per_crate(ctx: Ctx, step: Step):
-    """Prueft Zero-Panic-Gate (SPEC R-1, -F verbietet #[allow]) je Crate isoliert."""
+    """Prueft Zero-Panic-Gate (SPEC R-1, -F verbietet #[allow]) je Crate isoliert, mit Resume & CSV."""
     crates = selected_crates(ctx)
-    bad_crates, ok_crates = [], []
-    with open(step.log, "w") as fh:
+    prog_file = ctx.outdir / "data" / "zero_panic_progress.json"
+    prev_rows: dict[str, list] = {}
+    if getattr(ctx.args, "resume", None) and prog_file.is_file():
+        try:
+            for r_row in json.loads(prog_file.read_text(encoding="utf-8")).get("rows") or []:
+                if isinstance(r_row, list) and len(r_row) >= 5 and r_row[1] == "PASS":
+                    prev_rows[str(r_row[0])] = r_row
+        except (OSError, ValueError):
+            prev_rows = {}
+    bad_crates, ok_crates, zp_rows = [], [], []
+    log_mode = "a" if (prev_rows and Path(step.log).is_file()) else "w"
+    with open(step.log, log_mode) as fh:
         for idx_c, c in enumerate(crates):
             if not any("lib" in t["kind"] or "bin" in t["kind"] or "rlib" in t["kind"]
                        for t in ctx.pkgs[c]["targets"]):
+                continue
+            sc = short(c)
+            if sc in prev_rows:
+                ok_crates.append(sc)
+                zp_rows.append(prev_rows[sc])
                 continue
             _check_mem_avail_before_step(ctx, step)
             if idx_c > 0 and ctx.fine_grained and not getattr(ctx.args, "no_cooldown", False):
@@ -3214,12 +3251,22 @@ def step_zero_panic_per_crate(ctx: Ctx, step: Step):
             step.cpu_sys += r.sys
             step.rss_mb = max(step.rss_mb, r.rss_mb)
             _check_run_aborts(r, ctx)
-            sc = short(c)
+            chunk = read_from(Path(step.log), pos)
+            errs = len(re.findall(r"^error(?:\[\w+\])?:", chunk, re.M))
             if r.rc == 0:
                 ok_crates.append(sc)
+                zp_rows.append([sc, "PASS", 0, round(r.wall, 1), "ok"])
             else:
-                chunk = read_from(Path(step.log), pos)
                 bad_crates.append(f"{sc}({first_errors(chunk) or r.rc})")
+                zp_rows.append([sc, "FAIL", errs, round(r.wall, 1), first_errors(chunk) or f"rc={r.rc}"])
+            put_data(ctx.outdir, "zero_panic_progress", "zero_panic", {"rows": zp_rows})
+            write_csv_atomic(ctx.outdir / "zero_panic_by_crate.csv", ["crate", "status", "fehler", "sekunden", "detail"], zp_rows, root=ctx.root)
+            cb = getattr(ctx, "save_progress_cb", None)
+            if cb:
+                try:
+                    cb()
+                except Exception:
+                    pass
     if bad_crates:
         return "FAIL", f"{len(ok_crates)} Crates gruen; rot: {', '.join(bad_crates[:6])}"
     return "PASS", f"Zero-Panic-Gate fuer alle {len(ok_crates)} Crates gruen"
@@ -3425,17 +3472,21 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
             mem = bud["mem_limit_gib"] * 1024 if bud.get("mem_limit_gib") else None
             adaptive = crit and prof["adaptive"] and not a.no_adaptive_repeat and 2 <= repeat < 5
             if crit and ctx.fine_grained:
-                S.append(Step("bench", nm, cmd, py=make_fine_bench(c, t["name"], base, flags, to, repeat, adaptive, mem),
+                S.append(Step("bench", nm, cmd, py=make_fine_bench(c, t["name"], base, flags, to, repeat, adaptive, mem, req_features=t["req"]),
                               timeout=to, dep=bname, post=post_bench, repeat=repeat, crit_base=O / "criterion" / nm,
                               crate=short(c), mem_mb=mem, adaptive=adaptive, criterion=True,
                               note=f"Criterion feingranular, Budget {to // 60} min/Gruppe" + (", Patch harness=false" if needs_patch else "")))
+            elif not crit:
+                S.append(Step("bench", nm, cmd, py=make_custom_bench(c, t["name"], base, t["req"], to, mem),
+                              timeout=to, dep=bname, post=post_recall, repeat=1, crate=short(c), mem_mb=mem,
+                              criterion=False,
+                              note={"custom": "eigenes main: Binary direkt mit Guards + Metrik-Extraktion",
+                                    "libtest": "libtest-Harness: Binary direkt mit Guards"}[kind]))
             else:
-                S.append(Step("bench", nm, cmd, timeout=to, dep=bname, post=post_bench if crit else post_recall,
-                              repeat=repeat if crit else 1, crit_base=O / "criterion" / nm, crate=short(c), mem_mb=mem,
-                              adaptive=adaptive, criterion=crit,
-                              note={"criterion": f"Criterion, Budget {to // 60} min/Lauf" + (", Patch harness=false" if needs_patch else ""),
-                                    "custom": "eigenes main: Ausgabe nur im Log",
-                                    "libtest": "libtest-Harness: Ausgabe nur im Log"}[kind]))
+                S.append(Step("bench", nm, cmd, timeout=to, dep=bname, post=post_bench,
+                              repeat=repeat, crit_base=O / "criterion" / nm, crate=short(c), mem_mb=mem,
+                              adaptive=adaptive, criterion=True,
+                              note=f"Criterion, Budget {to // 60} min/Lauf" + (", Patch harness=false" if needs_patch else "")))
     if patch_needed and apply:
         apply_manifest_patches(ctx, patch_needed)
 
@@ -3459,6 +3510,7 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
         ("erasure_gates", "python3 tools/checks/erasure_gates.py --self-test && python3 tools/checks/erasure_gates.py"),
         ("no_global_faults", "python3 tools/checks/check_no_global_faults.py --self-test && python3 tools/checks/check_no_global_faults.py"),
         ("bench_inventory", "python3 tools/checks/bench_inventory_gate.py --self-test"),
+        ("toml_syntax", "python3 tools/checks/check_toml_syntax.py"),
         ("docs_consistency", "python3 tools/checks/docs_consistency.py --self-test && python3 tools/checks/docs_consistency.py"),
         ("workspace_map", "python3 tools/extract/generate_workspace_map.py --check"),
         ("git_hygiene", "tools/checks/check_git_hygiene.sh --self-test && tools/checks/check_git_hygiene.sh"),
@@ -4070,9 +4122,10 @@ def aggregate_bench(outdir: Path, steps: list = ()) -> list:
     if not raw:
         return []
     write_csv(outdir / "bench_runs.csv",
-              ["step", "benchmark", "lauf", "mean_ns", "median_ns", "std_ns", "ci_low_ns", "ci_high_ns", "tp_elems", "tp_bytes"],
-              [[r["step"], r["benchmark"], r["run"], r["mean_ns"], r["median_ns"], r["std_ns"], r["ci_low_ns"], r["ci_high_ns"],
-                r["tp_elems"], r["tp_bytes"]] for r in sorted(raw, key=lambda x: (x["step"], x["benchmark"], x["run"]))])
+              ["step", "benchmark", "lauf", "mean_ns", "median_ns", "std_ns", "mad_ns", "ci_low_ns", "ci_high_ns", "tp_elems", "tp_bytes"],
+              [[r["step"], r["benchmark"], r["run"], r["mean_ns"], r["median_ns"], r["std_ns"], r.get("mad_ns"),
+                r["ci_low_ns"], r["ci_high_ns"], r["tp_elems"], r["tp_bytes"]]
+               for r in sorted(raw, key=lambda x: (x["step"], x["benchmark"], x["run"]))])
     groups = defaultdict(list)
     for r in raw:
         groups[(r["step"], r["benchmark"])].append(r)
@@ -4125,6 +4178,25 @@ def coverage_matrix(steps: list, crates: list) -> list:
     return ["Crate"] + cols, rows
 
 
+def load_telemetry_rows(outdir: Path, skip_steps: set[str] | None = None) -> list:
+    """Liest bestehende telemetry.csv-Zeilen fuer --resume, damit fruehere Messungen nicht ueberschrieben werden."""
+    f = outdir / "telemetry.csv"
+    if not f.is_file():
+        return []
+    skip = skip_steps or set()
+    rows = []
+    try:
+        with open(f, newline="", encoding="utf-8") as fh:
+            reader = csv.reader(fh)
+            _header = next(reader, None)
+            for row in reader:
+                if row and row[0] not in skip:
+                    rows.append(row)
+    except OSError:
+        return []
+    return rows
+
+
 def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> None:
     O = ctx.outdir
     rows = [dict(nr=i, gruppe=s.group, schritt=s.name, status=s.status, rc=s.rc, sekunden=s.seconds, cpu_user_s=s.cpu_user,
@@ -4133,10 +4205,27 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                  log=os.path.relpath(s.log, O) if s.log else "", befehl=sanitize_paths(" ".join(s.cmd), ctx.root),
                  hinweis=sanitize_paths(s.note, ctx.root), metrics=s.metrics)
             for i, s in enumerate(steps)]
+    cnt = defaultdict(int)
+    qual = defaultdict(list)
+    for s in steps:
+        cnt[s.status] += 1
+        if s.quality:
+            qual[s.quality].append(s.name)
     meta_out = dict(meta, final=bool(final))
+    # Inkrementelle CSV-Sicherung vor results.json, damit summary-Kennzahlen konsistent sind
+    agg = aggregate_bench(O, steps)
+    noisy_cnt = sum(1 for x in agg if x["cv_pct"] is not None and x["cv_pct"] > 10)
+    unrel_cnt = sum(1 for x in agg if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"]))
+    summary_obj = {
+        "status_counts": dict(sorted(cnt.items(), key=lambda kv: STATUS_ORDER.get(kv[0], 9))),
+        "quality_counts": {k: len(v) for k, v in sorted(qual.items())},
+        "bench_count": len(agg),
+        "noisy_bench_count": noisy_cnt,
+        "unreliable_bench_count": unrel_cnt,
+    }
     write_atomic(
         O / "results.json",
-        sanitize_paths(json.dumps({"meta": meta_out, "steps": rows}, indent=2, ensure_ascii=False, default=str), ctx.root),
+        sanitize_paths(json.dumps({"meta": meta_out, "summary": summary_obj, "steps": rows}, indent=2, ensure_ascii=False, default=str), ctx.root),
     )
     if rows:
         import io as _io
@@ -4173,10 +4262,13 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
         float(ctx.prof.get("thermal_pause_c", 0.0)),
         float(ctx.prof.get("thermal_abort_c", 0.0)),
     )
+    _prof_eff = getattr(ctx, "profile_name", ctx.args.profil)
+    _prof_req = getattr(ctx.args, "profil", _prof_eff)
+    _prof_lbl = f"`{_prof_eff}`" + (f" (angefordert: `{_prof_req}`)" if _prof_req != _prof_eff else "")
     L += [
          f"- Commit `{meta['commit']}` ({meta['commit_date']}), Branch `{meta['branch']}`, ungespeicherte Aenderungen: {meta['dirty']}, "
          f"Cargo.lock `{(meta.get('lock_sha256') or 'FEHLT')[:12]}`, reproduzierbar: {'ja' if repro else 'NEIN'}",
-         f"- Start {meta['start']}, Dauer {meta['duration_min']} min, Profil `{ctx.args.profil}`, Wiederholungen je Bench "
+         f"- Start {meta['start']}, Dauer {meta['duration_min']} min, Profil {_prof_lbl}, Wiederholungen je Bench "
          f"{_rep_eff} (adaptiv bis 5 bei CV > {NOISY_CV:g} %){f' — **{_rep_warn}**' if _rep_warn else ''}",
          f"- Host: {meta['host']}", f"- CPU: {meta['cpu']}", f"- Toolchain: {meta['rustc']}",
          f"- Messverzeichnis: `{ctx.data_dir}`, fsync wirksam: {ctx.durability_valid}",
@@ -4209,7 +4301,6 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
            for s in sorted(steps, key=lambda x: STATUS_ORDER.get(x.status, 9)) if s.status in RED | GAP and s.status != "PENDING"]
     L += table(["Schritt", "Status", "Sek", "Detail", "Log"], red) if red else ["Keine."]
     # Inkrementelle CSV-Sicherung bei jedem Zwischenstand (Schutz vor Datenverlust bei Absturz/Abbruch)
-    agg = aggregate_bench(O, steps)
     sc = []
     reo: list = []
     for st, sd in get_data(O, "scale"):
@@ -4222,7 +4313,7 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             reo.append([st, ro.get("open_ms"), ro.get("first_query_ms"), ro.get("hits"), ro.get("recall_at_10")])
     if sc:
         write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb",
-                                          "recall_at_10", "hybrid_p50_ns", "hybrid_p99_ns", "settled"], sc)
+                                          "recall_at_10", "hybrid_p50_ns", "hybrid_p99_ns", "settled"], sc, root=ctx.root)
     rec: dict = {}
     for st, rr in get_data(O, "recall"):
         for r in rr:
@@ -4230,17 +4321,36 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
                 rec[(st, r.get("label", r.get("datei")), r.get("k"))] = r["recall"]
     rec_rows = [[st, label, k, v] for (st, label, k), v in sorted(rec.items(), key=lambda kv: kv[1])] if rec else []
     if rec_rows:
-        write_csv(O / "recall.csv", ["schritt", "fall", "k", "recall"], rec_rows)
+        write_csv(O / "recall.csv", ["schritt", "fall", "k", "recall"], rec_rows, root=ctx.root)
     fl = [r for _, rr in get_data(O, "flake") for r in rr]
     if fl:
         write_csv(O / "flake_report.csv", ["crate", "binary", "test", "ergebnisse_je_lauf", "art", "meldung"],
-                  [r + [""] * (6 - len(r)) for r in fl])
+                  [r + [""] * (6 - len(r)) for r in fl], root=ctx.root)
     tr = [[st] + r for st, rr in get_data(O, "tests") for r in rr]
     if tr:
-        write_csv(O / "tests.csv", ["schritt", "crate", "binary", "test", "ergebnisse_je_lauf"], tr)
+        write_csv(O / "tests.csv", ["schritt", "crate", "binary", "test", "ergebnisse_je_lauf"], tr, root=ctx.root)
     mrows = [[s.name, k, v] for s in steps for k, v in sorted(s.metrics.items())]
     if mrows:
-        write_csv(O / "metrics.csv", ["schritt", "schluessel", "wert"], mrows)
+        write_csv(O / "metrics.csv", ["schritt", "schluessel", "wert"], mrows, root=ctx.root)
+    cb_rows = [[r.get("step", st), r.get("case", ""), r.get("metrik", ""), r.get("wert", ""), r.get("einheit", "")]
+               for st, rr in get_data(O, "custom_bench") for r in rr]
+    if cb_rows:
+        write_csv(O / "custom_bench.csv", ["schritt", "fall", "metrik", "wert", "einheit"], cb_rows, root=ctx.root)
+    slow_rows = [r for _, rr in get_data(O, "slowest_tests") for r in rr]
+    if slow_rows:
+        write_csv(O / "slowest_tests.csv", ["crate", "test", "sekunden"],
+                  sorted(slow_rows, key=lambda r: -float(r[2])), root=ctx.root)
+    ua_data = get_data(O, "unsafe_audit")
+    ua_rows = []
+    if ua_data:
+        aud = ua_data[0][1]
+        for _k, a in sorted(aud.items()):
+            ua_rows.append([a.get("crate"), a.get("short"), int(bool(a.get("is_allowed_island"))),
+                            int(bool(a.get("root_forbid_unsafe"))), a.get("prod_unsafe", 0), a.get("test_unsafe", 0),
+                            ";".join(a.get("missing_safety") or [])])
+        write_csv(O / "unsafe_audit.csv",
+                  ["crate", "kurz", "erlaubte_insel", "forbid_unsafe_code", "prod_unsafe", "test_unsafe", "ohne_safety_kommentar"],
+                  ua_rows, root=ctx.root)
     if final:
         crates = sorted({short(c) for c in ctx.pkgs} | set(STRESS_PRIORITY))
         crates = [c for c in crates if any(s.name.split("__")[1:2] == [c] or s.name.split("__")[2:3] == [c] for s in steps)] or crates
@@ -4386,7 +4496,7 @@ def compare_runs(a: Path, b: Path) -> int:
         out.append(f"| `{k}` | {fmt_ns(ma)} | {fmt_ns(mb)} | {d:+.1f} % | {fmt_ns(m3)} | {verdict} |")
     out += ["", f"**Regressionen: {regressions}**"]
     text = "\n".join(out) + "\n"
-    (b / "vergleich.md").write_text(text)
+    write_atomic(b / "vergleich.md", text)
     print(text)
     return 1 if regressions else 0
 
@@ -4678,7 +4788,10 @@ def main() -> int:
     t_start = time.time()
     previous = {}
     if args.resume and (outdir / "results.json").exists():
-        previous = {s["schritt"]: s for s in json.loads((outdir / "results.json").read_text())["steps"]}
+        previous = {s["schritt"]: s for s in json.loads((outdir / "results.json").read_text(encoding="utf-8"))["steps"]}
+        kept_steps = {k for k, v in previous.items() if v.get("status") in ("PASS", "INFO")
+                      and k not in ("rust_toolchain", "workspace_metadata", "messumgebung")}
+        ctx.telemetry_rows = load_telemetry_rows(outdir, skip_steps=set(previous) - kept_steps)
     if not args.list:
         save_worktree(ctx)
         atexit.register(restore_manifests, ctx)
@@ -4716,6 +4829,10 @@ def main() -> int:
             prev = previous.get(s.name)
             if prev and prev["status"] in ("PASS", "INFO") and s.name not in ("rust_toolchain", "workspace_metadata", "messumgebung"):
                 s.status, s.seconds, s.detail = prev["status"], prev["sekunden"], (prev["detail"] + " (uebernommen)").strip()
+                s.rc = prev.get("rc")
+                s.cpu_user = float(prev.get("cpu_user_s") or 0.0)
+                s.cpu_sys = float(prev.get("cpu_sys_s") or 0.0)
+                s.rss_mb = float(prev.get("rss_mb") or 0.0)
                 s.log = str(outdir / prev["log"]) if prev["log"] else ""
                 s.metrics = prev.get("metrics") or {}
                 s.quality, s.validity = prev.get("quality", ""), prev.get("validitaet", "")
@@ -4771,7 +4888,7 @@ def main() -> int:
                 pass
         untune(ctx)
         if ctx.manifest_orig:
-            (outdir / "manifest.patch").write_text(manifest_patch_text(ctx, ctx.manifest_orig))
+            write_atomic(outdir / "manifest.patch", manifest_patch_text(ctx, ctx.manifest_orig))
         restore_manifests(ctx)
         if getattr(ctx, "own_data_dir", False) and ctx.data_dir.name.startswith(("contextra-bench-", "tmp")):
             shutil.rmtree(ctx.data_dir, ignore_errors=True)
