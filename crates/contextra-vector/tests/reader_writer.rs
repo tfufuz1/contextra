@@ -328,40 +328,6 @@ fn calibrate_ef_publishes_certificate_and_holds_recall() {
     assert_eq!(writer.reader().ef_certificate(), Some(cert));
 }
 
-#[test]
-fn freeze_skips_g1_and_from_frozen_restores_without_rebuild() {
-    let dim = 16;
-    let mut writer = VectorWriter::new(VectorConfig {
-        metric: DistanceMetric::Cosine,
-        flat_threshold: 100,
-        tail_limit: 50,
-        ..VectorConfig::new(DistanceMetric::Cosine)
-    });
-    for s in 0..30u32 {
-        let _ = writer.insert(ChunkSlot(s), &vec_for(s, dim)).unwrap();
-    }
-    writer.retire(ChunkSlot(5)).unwrap();
-    let mut skip = RoaringBitmap::new();
-    skip.insert(10);
-    skip.insert(20);
-
-    let frozen = writer.freeze(&skip);
-    assert_eq!(frozen.len(), 27);
-    assert!(!frozen.present.contains(5));
-    assert!(!frozen.present.contains(10));
-    assert!(!frozen.present.contains(20));
-    assert!(frozen.present.contains(0));
-
-    let restored = VectorWriter::from_frozen(writer.config(), frozen.iter()).unwrap();
-    assert_eq!(restored.len(), 27);
-    assert_eq!(restored.hnsw_covered(), 0);
-    let reader = restored.reader();
-    let hits = reader
-        .search(&SearchRequest::new(&vec_for(0, dim), 3, &frozen.present))
-        .unwrap();
-    assert_eq!(hits.first().map(|h| h.0), Some(ChunkSlot(0)));
-}
-
 /// B-26(3): Ohne eigene Vorgabe folgt die Flat-Schwelle aus einem Byte-Budget
 /// (Vektoren × Dimension × 4), nicht aus einer Stückzahl: 30 720 000 B / 61 440 B = 500.
 #[test]

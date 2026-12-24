@@ -49,7 +49,7 @@ pub(crate) const MAX_CODEC_LAYER_DEGREE: usize = 256;
 /// Maximale erlaubte Layer-Anzahl je Knoten.
 pub(crate) const MAX_CODEC_LAYERS: usize = 32;
 
-/// Maximale erlaubte Segmentzahl in einer `VectorViewSnapshot`-Kodierung.
+/// Maximale erlaubte Segmentzahl in der Cache-Nutzlast eines Schreibers.
 pub(crate) const MAX_CODEC_SEGMENTS: usize = 16;
 
 /// Größe des `BLAKE3`-Prüfsummen-Trailers in Bytes.

@@ -211,7 +211,6 @@ fn sq8_only_writer_keeps_every_vector_or_says_no() {
     let mut w = writer(DistanceMetric::Cosine, false);
     assert!(w.build_job(COUNT).is_some());
     assert!(w.raw_vector(ChunkSlot(0)).is_none());
-    assert!(w.freeze(&RoaringBitmap::new()).present.is_empty());
 
     // Überschreiben zählt nicht doppelt.
     assert_eq!(

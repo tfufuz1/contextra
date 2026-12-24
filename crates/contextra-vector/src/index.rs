@@ -66,7 +66,7 @@ pub struct VectorConfig {
     /// `true` (Standard): `f32`-Rohvektoren bleiben im RAM.
     ///
     /// `false` (SQ8-only, `B-360`, `B-350`): nur SQ8-Codes, die Flat-Index und HNSW-Segmente
-    /// teilen. [`VectorWriter::raw_vector`] und [`VectorWriter::freeze`] liefern nichts.
+    /// teilen. [`VectorWriter::raw_vector`] liefert nichts.
     /// Vollpräzision kommt je Anfrage über [`SearchRequest::rescore`].
     pub store_raw: bool,
 }
@@ -138,6 +138,7 @@ pub struct BuildJob {
     prev_segments: Vec<Arc<ImmutableHnswSegment>>,
     retired: RoaringBitmap,
     seed: u64,
+    writer: Arc<()>,
     generation: u64,
     rewrite_seq: u64,
     build_thread_budget: usize,
@@ -223,7 +224,7 @@ impl BuildJob {
                     });
                 }
                 cursor = seg.slot_max.saturating_add(1);
-                let retired_in_seg = self.retired.range_cardinality(seg.slot_min..=seg.slot_max);
+                let retired_in_seg = seg.retired_nodes(&self.retired);
                 #[expect(
                     clippy::cast_precision_loss,
                     reason = "Tombstone-Anteil zur Rebuild-Entscheidung"
@@ -373,7 +374,7 @@ impl BuildJob {
             segments,
             graph_len,
             upto: self.upto,
-            retired: self.retired,
+            writer: self.writer,
             generation: self.generation,
             rewrite_seq: self.rewrite_seq,
             ef_cert,
@@ -528,50 +529,12 @@ fn calibrate_ef_for_snapshot(
     })
 }
 
-/// Eingefrorene Sicht auf den Rohvektor-Bestand für den verschmolzenen `CSG2`-Flush (`E-3`, `D-99`).
-///
-/// Hält nur geteilte `FlatIndex`-Seiten und eine Präsenz-Bitmap ohne `skip`-Slots (G1) und
-/// ohne zurückgezogene Slots; `iter()` streamt ohne Gesamtkopie.
-pub struct FrozenVectors {
-    /// Distanzmetrik der Collection.
-    pub metric: DistanceMetric,
-    /// Vektordimension (`0`, falls leer).
-    pub dimension: usize,
-    /// Belegte Slots ohne `skip` und ohne `retired`.
-    pub present: RoaringBitmap,
-    slots: Vec<u32>,
-    flat: Option<FlatIndex>,
-}
-
-impl FrozenVectors {
-    /// Anzahl eingefrorener Vektoren.
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.slots.len()
-    }
-
-    /// `true`, wenn keine Vektoren eingefroren sind.
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
-    }
-
-    /// Streamt alle eingefrorenen `(ChunkSlot, &[f32])`-Paare in aufsteigender Slot-Reihenfolge.
-    pub fn iter(&self) -> impl Iterator<Item = (ChunkSlot, &[f32])> + '_ {
-        self.slots.iter().filter_map(|&slot| {
-            let cs = ChunkSlot(slot);
-            let vec_data = self.flat.as_ref()?.get_raw_vector(cs)?;
-            Some((cs, vec_data))
-        })
-    }
-}
-
 /// Fertiger Graph aus [`BuildJob::run`]; wird über [`VectorWriter::publish_build`] aktiv.
 pub struct BuiltGraph {
     segments: Vec<Arc<ImmutableHnswSegment>>,
     graph_len: usize,
     upto: u32,
-    retired: RoaringBitmap,
+    writer: Arc<()>,
     generation: u64,
     rewrite_seq: u64,
     ef_cert: Option<EfCertificate>,
@@ -974,6 +937,9 @@ pub struct VectorWriter {
     pub(crate) config: VectorConfig,
     /// Zurückgezogene Slots (Retire); ein neuer Aufbau lässt sie aus.
     pub(crate) retired: RoaringBitmap,
+    /// Unterscheidet Schreiber: Jeder beginnt mit `generation = 0`, auch der aus
+    /// [`Self::compact_into`] mit neuen Slot-Nummern.
+    identity: Arc<()>,
     /// Zählt veröffentlichte Aufbauten; ein `BuiltGraph` mit anderer Generation ist veraltet.
     pub(crate) generation: u64,
     /// Zählt Überschreibungen bestehender Slots; ändert sich der Zähler während eines
@@ -990,6 +956,7 @@ impl VectorWriter {
             work,
             config,
             retired: RoaringBitmap::new(),
+            identity: Arc::new(()),
             generation: 0,
             rewrite_seq: 0,
         }
@@ -1049,6 +1016,8 @@ impl VectorWriter {
             return Ok(InsertOutcome::TailFull);
         }
         flat.insert_validated(slot, valid)?;
+        // Ein wieder belegter Slot darf im nächsten Aufbau nicht fehlen.
+        self.retired.remove(slot.0);
         if is_new {
             self.work.tail_len = self.work.tail_len.saturating_add(1);
         }
@@ -1114,6 +1083,7 @@ impl VectorWriter {
             prev_segments: self.work.segments.clone(),
             retired: self.retired.clone(),
             seed: self.config.build_seed,
+            writer: Arc::clone(&self.identity),
             generation: self.generation,
             rewrite_seq: self.rewrite_seq,
             build_thread_budget,
@@ -1126,19 +1096,19 @@ impl VectorWriter {
     /// Slots ab `upto`, die während des Aufbaus dazukamen, bleiben im Tail. Retires seit
     /// dem Planen werden im neuen Graphen nachgetragen. Ein veralteter Graph ändert nichts.
     pub fn publish_build(&mut self, built: BuiltGraph) -> Result<PublishOutcome> {
-        if built.generation != self.generation || built.rewrite_seq != self.rewrite_seq {
+        if !Arc::ptr_eq(&built.writer, &self.identity)
+            || built.generation != self.generation
+            || built.rewrite_seq != self.rewrite_seq
+        {
             return Ok(PublishOutcome::Stale);
         }
         let Some(ref flat) = self.work.flat else {
             return Ok(PublishOutcome::Stale);
         };
-        let mut late_retires = self.retired.clone();
-        late_retires -= &built.retired;
-        late_retires.remove_range(built.upto..);
-        let retired_in_graph = late_retires
-            .iter()
-            .filter(|&slot| flat.contains(ChunkSlot(slot)))
-            .count();
+        // Zählt auch Retires, deren Knoten in übernommenen Segmenten liegen (`I-VEC-4`).
+        let retired_in_graph = built.segments.iter().fold(0usize, |acc, seg| {
+            acc.saturating_add(seg.retired_nodes(&self.retired))
+        });
         self.work.tail_len = flat.slots_from(built.upto).count();
         self.work.covered = built.upto;
         self.work.holes = Arc::default();
@@ -1184,7 +1154,7 @@ impl VectorWriter {
         Ok(cert)
     }
 
-    /// Gespeicherter `f32`-Rohvektor von `slot` im Arbeitsstand (zum Umschlüsseln und Einfrieren).
+    /// Gespeicherter `f32`-Rohvektor von `slot` im Arbeitsstand.
     pub fn raw_vector(&self, slot: ChunkSlot) -> Option<&[f32]> {
         self.work.flat.as_ref()?.get_raw_vector(slot)
     }
@@ -1192,59 +1162,6 @@ impl VectorWriter {
     /// Belegte Slots des Arbeitsstandes in aufsteigender Reihenfolge.
     pub fn slots(&self) -> impl Iterator<Item = u32> + '_ {
         self.work.flat.iter().flat_map(|flat| flat.slots_from(0))
-    }
-
-    /// Friert den aktuellen Bestand für den verschmolzenen `CSG2`-Flush ein (`E-3`, `D-99`).
-    ///
-    /// Slots in `skip` (G1-gesperrt) und zurückgezogene Slots erhalten keine Nutzbytes und
-    /// werden aus `FrozenVectors::present` entfernt.
-    pub fn freeze(&self, skip: &RoaringBitmap) -> FrozenVectors {
-        let Some(ref flat) = self.work.flat else {
-            return FrozenVectors {
-                metric: self.config.metric,
-                dimension: 0,
-                present: RoaringBitmap::new(),
-                slots: Vec::new(),
-                flat: None,
-            };
-        };
-        let mut present = RoaringBitmap::new();
-        let mut slots = Vec::new();
-        for slot in flat
-            .slots_from(0)
-            .filter(|&slot| flat.get_raw_vector(ChunkSlot(slot)).is_some())
-        {
-            if !skip.contains(slot) && !self.retired.contains(slot) {
-                present.insert(slot);
-                slots.push(slot);
-            }
-        }
-        FrozenVectors {
-            metric: self.config.metric,
-            dimension: flat.dimension(),
-            present,
-            slots,
-            flat: Some(flat.clone()),
-        }
-    }
-
-    /// Stellt einen [`VectorWriter`] aus `CSG2`-dekodierten `(ChunkSlot, &[f32])`-Paaren
-    /// ohne HNSW-Neuaufbau wieder her (Kaltstart ohne Modell, `E-3`).
-    pub fn from_frozen<'a>(
-        config: VectorConfig,
-        entries: impl IntoIterator<Item = (ChunkSlot, &'a [f32])>,
-    ) -> Result<Self> {
-        let saved_tail_limit = config.tail_limit;
-        let mut writer = Self::new(VectorConfig {
-            tail_limit: usize::MAX,
-            ..config
-        });
-        for (slot, vec_data) in entries {
-            writer.insert_unbounded(slot, vec_data)?;
-        }
-        writer.config.tail_limit = saved_tail_limit;
-        writer.publish();
-        Ok(writer)
     }
 
     /// Erzeugt einen kompaktierten [`VectorWriter`] der nächsten Generation (`SPEC §5.4`, `VEC-WP-32`).
@@ -1646,6 +1563,137 @@ mod compact_tests {
         assert_eq!(new.publish_build(built).unwrap(), PublishOutcome::Published);
         assert_eq!(new.stats().tail_len, 0);
         check(&new);
+    }
+
+    fn build_and_publish(w: &mut VectorWriter, upto: u32) {
+        let job = w.build_job(upto).unwrap();
+        let built = job.run(&AtomicBool::new(false)).unwrap();
+        assert_eq!(w.publish_build(built).unwrap(), PublishOutcome::Published);
+    }
+
+    fn filled(n: u32) -> VectorWriter {
+        let mut w = VectorWriter::new(VectorConfig {
+            flat_threshold: 8,
+            tail_limit: usize::MAX,
+            ..VectorConfig::new(DistanceMetric::Euclidean)
+        });
+        for i in 0..n {
+            assert_eq!(
+                w.insert(ChunkSlot(i), &vector(i)).unwrap(),
+                InsertOutcome::Inserted
+            );
+        }
+        w
+    }
+
+    /// `B-370`: Die Zählung folgt den Knoten, die wirklich im Graphen liegen.
+    #[test]
+    fn zurueckgezogene_knoten_zaehlen_nur_solange_sie_im_graphen_liegen() {
+        const FIRST: u32 = 5_000;
+        const ALL: u32 = 5_200;
+        let mut w = filled(ALL);
+        build_and_publish(&mut w, FIRST);
+        for slot in (0..FIRST).step_by(20) {
+            w.retire(ChunkSlot(slot)).unwrap();
+        }
+        build_and_publish(&mut w, ALL);
+        assert_eq!(w.work.segments.len(), 2);
+        assert_eq!(w.stats().retired_in_graph, 250, "übernommenes Segment");
+
+        for slot in (1..FIRST).step_by(20).chain((2..FIRST).step_by(50)) {
+            w.retire(ChunkSlot(slot)).unwrap();
+        }
+        build_and_publish(&mut w, ALL);
+        assert_eq!(w.stats().retired_in_graph, 0, "ausgedünntes Segment neu");
+
+        BUILT_NODES.with(|n| n.set(0));
+        build_and_publish(&mut w, ALL);
+        assert_eq!(
+            BUILT_NODES.with(std::cell::Cell::get),
+            0,
+            "kein erneuter Neubau wegen schon ausgelassener Slots"
+        );
+    }
+
+    /// `B-371`: Ein Graph gehört zu genau dem Schreiber, der ihn geplant hat.
+    #[test]
+    fn graph_eines_fremden_schreibers_ist_veraltet() {
+        let a = filled(20);
+        let mut b = filled(20);
+        let job = a.build_job(20).unwrap();
+        let built = job.run(&AtomicBool::new(false)).unwrap();
+        assert_eq!(b.publish_build(built).unwrap(), PublishOutcome::Stale);
+        assert_eq!(b.stats().covered, 0);
+    }
+
+    /// `B-372`: Ein neu eingefügter Slot gilt nicht länger als zurückgezogen.
+    #[test]
+    fn einfuegen_hebt_das_zurueckziehen_auf() {
+        let mut w = filled(20);
+        w.retire(ChunkSlot(20)).unwrap();
+        assert_eq!(
+            w.insert(ChunkSlot(20), &vector(20)).unwrap(),
+            InsertOutcome::Inserted
+        );
+        build_and_publish(&mut w, 21);
+        let all: RoaringBitmap = (0..21u32).collect();
+        assert_eq!(ids(&w, &vector(20), &all).first(), Some(&20));
+    }
+
+    /// Der alte Stand bleibt während und nach `compact_into` unverändert lesbar; der neue
+    /// liefert bitgleiche Distanzen und hält von entfernten Knoten keine Vektorwerte.
+    #[test]
+    fn umschluesseln_neben_lesern_ist_bitgleich_und_nullt_entfernte_knoten() {
+        use crate::hnsw::types::VectorData;
+        let old = built_writer();
+        let keep: RoaringBitmap = (0..N).filter(|i| i % 20 != 0).collect();
+        let mut map = vec![u32::MAX; N as usize];
+        for slot in &keep {
+            map[slot as usize] = slot + 100;
+        }
+        let reader = old.reader();
+        let query = vector(77);
+        let search = |r: &VectorReader, allowed: &RoaringBitmap| -> Vec<(u32, u32)> {
+            r.search(&SearchRequest::new(&query, 5, allowed).with_ef(N as usize))
+                .unwrap()
+                .into_iter()
+                .map(|(slot, d)| (slot.0, d.to_bits()))
+                .collect()
+        };
+        let before = search(&reader, &keep);
+
+        let done = AtomicBool::new(false);
+        let new = std::thread::scope(|scope| {
+            let concurrent = scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    assert_eq!(search(&reader, &keep), before, "alter Stand verändert");
+                }
+            });
+            let new = old.compact_into(&map, &keep);
+            done.store(true, Ordering::Relaxed);
+            concurrent.join().unwrap();
+            new.unwrap()
+        });
+        assert_eq!(search(&reader, &keep), before);
+
+        let shifted: RoaringBitmap = keep.iter().map(|slot| slot + 100).collect();
+        let expected: Vec<(u32, u32)> = before.iter().map(|&(s, d)| (s + 100, d)).collect();
+        assert_eq!(search(&new.reader(), &shifted), expected);
+
+        let mut removed = 0;
+        for seg in &new.work.segments {
+            for node in seg.index.inner.hot.nodes.read().iter() {
+                if node.doc_id.0 != u32::MAX {
+                    continue;
+                }
+                removed += 1;
+                assert!(
+                    matches!(&node.vector, VectorData::F32(v) if v.iter().all(|&x| x == 0.0)),
+                    "entfernter Knoten trägt noch Werte"
+                );
+            }
+        }
+        assert_eq!(removed, u64::from(N) - keep.len());
     }
 
     #[test]

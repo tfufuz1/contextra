@@ -67,13 +67,11 @@ impl SlotTable {
     }
 
     /// Knotenindex für `slot`, falls belegt.
-    #[cfg(test)]
     pub(crate) fn get(&self, slot: ChunkSlot) -> Option<usize> {
         self.entries.get(pos(slot)).copied().flatten()
     }
 
     /// `true`, wenn `slot` belegt ist.
-    #[cfg(test)]
     pub(crate) fn contains(&self, slot: ChunkSlot) -> bool {
         self.get(slot).is_some()
     }

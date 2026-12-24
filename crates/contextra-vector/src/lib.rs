@@ -40,7 +40,6 @@ pub mod publish;
 pub mod quantize;
 #[cfg(feature = "rabitq")]
 pub mod quantize_rabitq;
-pub mod scan;
 pub mod stop;
 
 pub mod acorn;
@@ -58,9 +57,9 @@ pub use error::{CorruptKind, FormatError, Result as VectorResult, Section, Vecto
 pub use flat::{FlatIndex, FlatScratch, RescoreReader, DEFAULT_RESCORE_FACTOR};
 pub use hnsw::{HnswConfig, HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 pub use index::{
-    recommended_ef, recommended_ef_with_cert, BuildJob, BuiltGraph, EfCertificate, FrozenVectors,
-    InsertOutcome, PublishOutcome, SearchRequest, SearchScratch, VectorConfig, VectorIndex,
-    VectorReader, VectorStats, VectorWriter, DEFAULT_FLAT_BUDGET_BYTES, DEFAULT_FLAT_THRESHOLD,
+    recommended_ef, recommended_ef_with_cert, BuildJob, BuiltGraph, EfCertificate, InsertOutcome,
+    PublishOutcome, SearchRequest, SearchScratch, VectorConfig, VectorIndex, VectorReader,
+    VectorStats, VectorWriter, DEFAULT_FLAT_BUDGET_BYTES, DEFAULT_FLAT_THRESHOLD,
     DEFAULT_TAIL_LIMIT, DEFAULT_TARGET_RECALL, FLAT_THRESHOLD_BY_BUDGET, RECALL_EF_FLOOR,
 };
 pub use quantize::ScalarQuantizer;

@@ -615,6 +615,14 @@ impl HnswIndex {
         (survivors, nodes.len())
     }
 
+    /// Wie viele der `slots` der Graph als Knoten trägt.
+    pub(crate) fn contained_slots(&self, slots: impl Iterator<Item = u32>) -> usize {
+        let table = self.inner.hot.doc_to_node.read();
+        slots
+            .filter(|&slot| table.contains(ChunkSlot(slot)))
+            .count()
+    }
+
     /// Liefert `(aktive_slots, min_slot, max_slot)` auf Basis von `doc_to_node` (O(n), `B-359`).
     pub(crate) fn active_slot_bounds(&self) -> (usize, u32, u32) {
         self.inner.hot.doc_to_node.read().active_bounds()

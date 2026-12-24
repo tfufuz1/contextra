@@ -495,10 +495,7 @@ impl FlatIndex {
     }
 
     /// Geschätzte Byte-Größe aller Vektorpuffer (Codes + Params + optional Raw) im RAM.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "RAM-Budget-Messhilfe für B-350/B-717")
-    )]
+    #[cfg(test)]
     pub(crate) fn estimated_vector_bytes(&self) -> usize {
         let mut total = 0usize;
         for page in self.pages.iter().flatten() {
@@ -897,6 +894,7 @@ impl FlatIndex {
     }
 
     /// Suche über alle erlaubten Slots mit [`RescoreReader`]; `k` ist zugleich das End-`k`.
+    #[cfg(test)]
     pub(crate) fn search_with_rescore(
         &self,
         query: &[f32],
@@ -1408,7 +1406,7 @@ mod sq8_tests {
     }
 
     #[test]
-    fn b351_exact_sq8_bitmap_scan_bei_1_prozent_selektivitaet() {
+    fn b351_exakter_scan_bei_1_prozent_selektivitaet() {
         let dim = 32usize;
         let mut sq8 = FlatIndex::new_sq8_only(dim, DistanceMetric::Euclidean).unwrap();
         let mut reader = MemRescore(std::collections::BTreeMap::new());
@@ -1423,10 +1421,17 @@ mod sq8_tests {
                 allowed.insert(i);
             }
         }
-        assert!(allowed.len() as usize <= crate::acorn::EXACT_SQ8_SCAN_THRESHOLD);
         let q = reader.0.get(&7).cloned().unwrap();
-        let hits =
-            crate::acorn::exact_sq8_bitmap_scan(&sq8, &q, 5, &allowed, Some(&reader)).unwrap();
+        let mut hits = Vec::new();
+        sq8.search_with_rescore(
+            &q,
+            5,
+            &allowed,
+            Some(&reader),
+            &mut FlatScratch::default(),
+            &mut hits,
+        )
+        .unwrap();
         assert_eq!(hits.len(), 5);
         assert_eq!(hits[0].0, ChunkSlot(7));
         assert!(hits.iter().all(|(s, _)| allowed.contains(s.0)));

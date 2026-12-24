@@ -1,12 +1,19 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::cast_precision_loss)]
-//! `VEC-WP-32`: Physisches Entfernen (`compact_into`), `Zeroize` und `VectorScanner` (`D-102`).
+//! `VEC-WP-32`: Physisches Entfernen (`compact_into`) und `Zeroize`.
 
-use contextra_vector::scan::{ScanMeasurement, VectorScanner};
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
 use contextra_vector::{RoaringBitmap, SearchRequest, VectorConfig, VectorWriter};
 
 fn marker_vector(dim: usize) -> Vec<f32> {
     (0..dim).map(|i| (i as f32 + 1.0) * 0.1337).collect()
+}
+
+/// Zahl der Slots, deren Rohvektor dem Marker gleicht.
+fn marker_hits(writer: &VectorWriter, marker: &[f32]) -> usize {
+    writer
+        .slots()
+        .filter(|&slot| writer.raw_vector(ChunkSlot(slot)) == Some(marker))
+        .count()
 }
 
 fn filler_vector(slot: u32, dim: usize) -> Vec<f32> {
@@ -16,7 +23,7 @@ fn filler_vector(slot: u32, dim: usize) -> Vec<f32> {
 }
 
 #[test]
-fn scanner_positive_control_hits() {
+fn marker_positivkontrolle_trifft() {
     let dim = 32;
     let marker = marker_vector(dim);
     let mut writer = VectorWriter::new(VectorConfig::new(DistanceMetric::Cosine));
@@ -29,9 +36,7 @@ fn scanner_positive_control_hits() {
         let _ = writer.insert(ChunkSlot(s), &v).unwrap();
     }
 
-    let report = VectorScanner::scan_writer(&writer, &[marker.as_slice()]);
-    assert_eq!(report.measurement, ScanMeasurement::Complete);
-    assert!(report.hits >= 1, "Positivkontrolle im RAM muss treffen");
+    assert_eq!(marker_hits(&writer, &marker), 1, "Positivkontrolle im RAM");
 }
 
 #[test]
@@ -72,10 +77,9 @@ fn compact_into_removes_all_copies() {
     drop(writer);
 
     assert_eq!(compacted.len(), 49);
-    let report = VectorScanner::scan_writer(&compacted, &[marker.as_slice()]);
-    assert_eq!(report.measurement, ScanMeasurement::Complete);
     assert_eq!(
-        report.hits, 0,
+        marker_hits(&compacted, &marker),
+        0,
         "Marker-Vektor darf nach compact_into nicht mehr existieren"
     );
 

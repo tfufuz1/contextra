@@ -1,31 +1,19 @@
-// FILE-CONTEXT
-// ZWECK: Segmentiertes HNSW ohne Voll-Rebuild (`B-359`, P05): max. 4 unveränderliche Segmente
-//        (4k -> 8k -> 16k -> 32k) + `Sq8FlatTail` (<= 4.096) mit atomarem `Arc`-Snapshot-Austausch.
-// INVARIANTEN: #![forbid(unsafe_code)], Zero-Panic, Leser sehen niemals halbfertige Stände,
-//              deterministischer Merge `(distance.total_cmp, slot)`, kooperativer Abbruch alle
-//              `DEADLINE_CHECK_STRIDE = 64` Schritte.
-
-//! Segmentiertes HNSW (`B-359`) als Ersatz für den Voll-Rebuild ab Slot 0.
+//! Unveränderliche HNSW-Segmente (`B-359`) statt Voll-Rebuild ab Slot 0.
 //!
-//! Ein [`VectorViewSnapshot`] besteht aus höchstens [`MAX_SEGMENTS`] unveränderlichen
-//! [`ImmutableHnswSegment`]s und einem [`FlatIndex`]-SQ8-Tail (≤ [`FLAT_TAIL_FLUSH_THRESHOLD`]).
-//! Der Austausch eines Snapshots erfolgt über einen einzigen atomaren `Arc`-Tausch;
-//! Leser erhalten immer einen vollständigen, unveränderlichen Stand.
+//! `VectorWriter` hält höchstens [`MAX_SEGMENTS`] [`ImmutableHnswSegment`]s und darüber den
+//! Flat-Tail; veröffentlicht wird der ganze Stand über `PublishCell`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use parking_lot::RwLock;
 use roaring::RoaringBitmap;
 
 use crate::build_pool::BuildExecutor;
 #[cfg(test)]
 use crate::build_pool::ScopedThreads;
-use crate::distance::validate_and_norm_sq_checked;
 use crate::error::{Result, VectorError};
-use crate::flat::{FlatIndex, FlatScratch, Rescore, RescoreReader, DEFAULT_RESCORE_FACTOR};
+use crate::flat::FlatIndex;
 use crate::hnsw::{HnswConfig, HnswIndex};
-use crate::stop::{StopFn, StopGate};
 use crate::types::{layer_rng, ChunkSlot, DistanceMetric};
 
 /// Maximale Anzahl unveränderlicher HNSW-Segmente (`4k -> 8k -> 16k -> 32k`).
@@ -46,9 +34,6 @@ pub const FLAT_TAIL_FLUSH_THRESHOLD: usize = 4_096;
 
 /// Empfohlene Batch-Größe für den ParlayANN-artigen Aufbau (`B-359`).
 pub const PARLAY_BATCH_SIZE: usize = 512;
-
-/// Geduldsschwelle bei der Graphsuche (`B-359`).
-pub const SEARCH_PATIENCE: usize = 12;
 
 /// Größen-Tier eines Segments (`4k → 8k → 16k → 32k`).
 #[inline]
@@ -226,30 +211,22 @@ impl ImmutableHnswSegment {
         Self::build_with_budget(dim, metric, seed, entries, 1)
     }
 
-    /// Nummeriert die Slot-Zuordnungen des Segments in-place um (O(n), keine Distanzberechnung, `V-01`).
-    ///
-    /// Wird intern von [`Self::remapped`] auf einer unabhängigen Kopie genutzt,
-    /// damit geteilte `Arc`-Segmente niemals unter `&self` mutiert werden.
-    pub(crate) fn remap_slots(&self, old_to_new: &[u32]) -> Result<()> {
-        self.index.remap_slots(old_to_new)
+    /// Zurückgezogene Slots, die dieses Segment noch als Knoten trägt. Bereits beim Bau
+    /// ausgelassene Slots seines Bereichs zählen nicht.
+    pub(crate) fn retired_nodes(&self, retired: &RoaringBitmap) -> usize {
+        self.index
+            .contained_slots(retired.range(self.slot_min..=self.slot_max))
     }
 
     /// Erzeugt ein neues, unabhängiges Segment mit umgeschlüsselten Slots (`B-359`).
     ///
     /// Geteilte `Arc`-Instanzen bleiben unverändert; entfernte Slots (`u32::MAX`)
-    /// werden in der neuen Kopie über `remap_slots` mit `Zeroize` überschrieben.
+    /// werden in der neuen Kopie über `HnswIndex::remap_slots` mit `Zeroize` überschrieben.
     /// Ein SQ8-only-Segment liest danach aus `source`, dem bereits umgeschlüsselten Flat-Index.
     pub(crate) fn remapped(&self, old_to_new: &[u32], source: Option<&FlatIndex>) -> Result<Self> {
-        let cloned_index = self.index.deep_clone()?;
-        let cloned = Self {
-            index: cloned_index,
-            len: 0,
-            slot_min: 0,
-            slot_max: 0,
-        };
-        cloned.remap_slots(old_to_new)?;
-        let (len, slot_min, slot_max) = cloned.index.active_slot_bounds();
-        let mut index = cloned.index;
+        let mut index = self.index.deep_clone()?;
+        index.remap_slots(old_to_new)?;
+        let (len, slot_min, slot_max) = index.active_slot_bounds();
         if index.source().is_some() {
             let mut own = source
                 .ok_or_else(|| VectorError::Index("remap without vector source".into()))?
@@ -266,158 +243,11 @@ impl ImmutableHnswSegment {
     }
 }
 
-/// Unveränderliche Gesamtsicht für Leser (`B-359`): höchstens [`MAX_SEGMENTS`] Segmente + Tail.
-pub struct VectorViewSnapshot {
-    pub(crate) segments: Vec<Arc<ImmutableHnswSegment>>,
-    pub(crate) flat_tail: FlatIndex,
-    pub(crate) metric: DistanceMetric,
-    pub(crate) generation: u64,
-}
-
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
-)]
-impl VectorViewSnapshot {
-    /// Gesamtzahl aller Vektoren über Segmente + Tail.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
-    )]
-    pub(crate) fn total_len(&self) -> usize {
-        self.segments
-            .iter()
-            .fold(self.flat_tail.len(), |acc, s| acc.saturating_add(s.len))
-    }
-
-    /// Erzeugt eine neue, unabhängige Gesamtsicht mit umgeschlüsselten Slots (`B-359`).
-    ///
-    /// Geteilte `Arc`-Segmente werden nicht mutiert; entfernte Slots (`u32::MAX`)
-    /// werden in den neuen Segmentkopien mit `Zeroize` überschrieben und im Tail entfernt.
-    pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
-        let flat_tail = self.flat_tail.remapped(old_to_new)?;
-        let mut segments = Vec::with_capacity(self.segments.len());
-        for seg in &self.segments {
-            let mapped = seg.remapped(old_to_new, Some(&flat_tail))?;
-            if mapped.len > 0 {
-                segments.push(Arc::new(mapped));
-            }
-        }
-        Ok(Self {
-            segments,
-            flat_tail,
-            metric: self.metric,
-            generation: self.generation.saturating_add(1),
-        })
-    }
-
-    /// Durchsucht alle Segmente + SQ8-Flat-Tail mit kooperativem Abbruch (`DEADLINE_CHECK_STRIDE = 64`)
-    /// und kanonischem Merge `(distance.total_cmp, slot)`.
-    pub(crate) fn search(
-        &self,
-        query: &[f32],
-        k: usize,
-        ef: usize,
-        allowed: &RoaringBitmap,
-        rescore: Option<&dyn RescoreReader>,
-        stop: Option<StopFn<'_>>,
-    ) -> Result<(Vec<(ChunkSlot, f32)>, bool)> {
-        if k == 0 || allowed.is_empty() {
-            return Ok((Vec::new(), false));
-        }
-        self.flat_tail.check_dimension(query)?;
-        let valid = validate_and_norm_sq_checked(self.metric, query)?;
-        let rescore = Rescore {
-            reader: rescore,
-            factor: DEFAULT_RESCORE_FACTOR,
-            end_k: k,
-        };
-        let pool = rescore.pool(k);
-        let mut gate = StopGate::new(stop);
-        let mut merged: Vec<(ChunkSlot, f64)> = Vec::new();
-        let mut halted = false;
-
-        // 1. Segmente abfragen
-        let pred = |s: ChunkSlot| allowed.contains(s.0);
-        for seg in &self.segments {
-            if stop.is_some_and(|s| (s.0)()) || gate.tick() {
-                halted = true;
-                break;
-            }
-            let hits = seg.index.search_acorn(valid, pool, ef.max(pool), &pred)?;
-            merged.extend(hits.into_iter().map(|(slot, d)| (slot, f64::from(d))));
-        }
-
-        // 2. SQ8-Flat-Tail abfragen
-        let mut scratch = FlatScratch::default();
-        if !halted && !self.flat_tail.is_empty() {
-            self.flat_tail
-                .candidates_into(valid, pool, allowed, 0, None, &mut scratch)?;
-            merged.extend_from_slice(&scratch.cands);
-        }
-
-        // 3. Kanonischer Merge (Distanz, Slot), Deduplizierung, gebündelte Nachbewertung
-        let mut out = Vec::new();
-        self.flat_tail
-            .rank_into(valid, k, rescore, &mut scratch, &mut merged, &mut out)?;
-        Ok((out, halted))
-    }
-}
-
-/// Atomare Snapshot-Zelle für segmentiertes HNSW (`B-359`).
-pub(crate) struct SegmentedHnswCell {
-    current: RwLock<Arc<VectorViewSnapshot>>,
-}
-
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "wird in B-718 (contextra-engine) adoptiert")
-)]
-impl SegmentedHnswCell {
-    pub(crate) fn new(dim: usize, metric: DistanceMetric) -> Result<Self> {
-        let flat_tail = FlatIndex::new_sq8_only(dim, metric)?;
-        let snap = VectorViewSnapshot {
-            segments: Vec::new(),
-            flat_tail,
-            metric,
-            generation: 0,
-        };
-        Ok(Self {
-            current: RwLock::new(Arc::new(snap)),
-        })
-    }
-
-    /// Einziger atomarer `Arc`-Austausch bei der Veröffentlichung.
-    pub(crate) fn publish(&self, next: VectorViewSnapshot) -> Arc<VectorViewSnapshot> {
-        let arc = Arc::new(next);
-        let mut guard = self.current.write();
-        *guard = Arc::clone(&arc);
-        arc
-    }
-
-    /// Leser holen genau einen unveränderlichen Snapshot-Zeiger.
-    pub(crate) fn load(&self) -> Arc<VectorViewSnapshot> {
-        Arc::clone(&self.current.read())
-    }
-
-    /// Erzeugt eine neue, unabhängige Zelle mit umgeschlüsselten Slots (`B-359`, `rekey_view`).
-    ///
-    /// Die Quellsicht bleibt vollständig unverändert; gleichzeitige Leser sehen
-    /// weiterhin ausschließlich den alten Stand.
-    pub(crate) fn remapped(&self, old_to_new: &[u32]) -> Result<Self> {
-        let src = self.load();
-        let next = src.remapped(old_to_new)?;
-        Ok(Self {
-            current: RwLock::new(Arc::new(next)),
-        })
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use std::thread;
+    use crate::distance::validate_and_norm_sq_checked;
 
     fn cluster_vec(cluster: usize, idx: usize, dim: usize) -> Vec<f32> {
         // Synthetisch strukturierte Testdaten (Mischung aus Clustern — kein reales Embedding).
@@ -435,219 +265,49 @@ mod tests {
         v
     }
 
-    #[test]
-    fn segmented_snapshot_atomic_publish_und_concurrent_reads() {
-        let dim = 32usize;
-        let cell = Arc::new(SegmentedHnswCell::new(dim, DistanceMetric::Cosine).unwrap());
-        let done = Arc::new(AtomicBool::new(false));
-
-        let mut entries_a = Vec::new();
-        for i in 0..64u32 {
-            entries_a.push((ChunkSlot(i), cluster_vec((i % 4) as usize, i as usize, dim)));
-        }
-        let seg_a = Arc::new(
-            ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 42, &entries_a).unwrap(),
-        );
-
-        let reader_cell = Arc::clone(&cell);
-        let reader_done = Arc::clone(&done);
-        let q = cluster_vec(0, 999, dim);
-        let allowed: RoaringBitmap = (0..128u32).collect();
-        let reader_allowed = allowed.clone();
-
-        let reader = thread::spawn(move || {
-            let mut prev_gen = 0u64;
-            while !reader_done.load(Ordering::Relaxed) {
-                let snap = reader_cell.load();
-                assert!(
-                    snap.generation >= prev_gen,
-                    "Generation darf nicht zurückfallen"
-                );
-                prev_gen = snap.generation;
-                if snap.generation >= 1 {
-                    assert!(
-                        !snap.segments.is_empty(),
-                        "Veröffentlichter Stand muss Segmente zeigen"
-                    );
-                }
-                let (hits, _) = snap.search(&q, 5, 32, &reader_allowed, None, None).unwrap();
-                if snap.generation >= 1 {
-                    assert!(!hits.is_empty());
-                }
-            }
-        });
-
-        let mut tail = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
-        for i in 64..96u32 {
-            tail.insert(
-                ChunkSlot(i),
-                &cluster_vec((i % 4) as usize, i as usize, dim),
-            )
-            .unwrap();
-        }
-        cell.publish(VectorViewSnapshot {
-            segments: vec![seg_a],
-            flat_tail: tail,
-            metric: DistanceMetric::Cosine,
-            generation: 1,
-        });
-
-        let snap = cell.load();
-        assert_eq!(snap.total_len(), 96);
-        let (hits, halted) = snap
-            .search(&cluster_vec(0, 0, dim), 10, 64, &allowed, None, None)
-            .unwrap();
-        assert!(!halted);
-        assert_eq!(hits.len(), 10);
-        // Synthetischer Cluster-0-Test: mindestens 8/10 Treffer stammen aus Cluster 0.
-        let c0 = hits.iter().filter(|(s, _)| s.0 % 4 == 0).count();
-        assert!(c0 >= 8, "cluster-0 purity zu niedrig: {c0}/10");
-
-        done.store(true, Ordering::Relaxed);
-        reader.join().unwrap();
+    /// Treffer aller `segments` für `query`, zusammengeführt nach `(Distanz, Slot)`.
+    fn search_segments(
+        segments: &[&ImmutableHnswSegment],
+        query: &[f32],
+        k: usize,
+        allowed: &RoaringBitmap,
+    ) -> Vec<(ChunkSlot, f32)> {
+        let valid = validate_and_norm_sq_checked(DistanceMetric::Cosine, query).unwrap();
+        let pred = |s: ChunkSlot| allowed.contains(s.0);
+        let mut hits: Vec<(ChunkSlot, f32)> = segments
+            .iter()
+            .flat_map(|seg| seg.index.search_acorn(valid, k, 128, &pred).unwrap())
+            .collect();
+        hits.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        hits.truncate(k);
+        hits
     }
 
     #[test]
-    fn remapped_bitgleich_nicht_mutierend_und_concurrent_sicher() {
+    fn remapped_aendert_die_quelle_nicht_und_nimmt_entfernte_slots_heraus() {
         let dim = 32usize;
-        let seg_entries: Vec<_> = (0..48u32)
+        let entries: Vec<_> = (0..48u32)
             .map(|i| (ChunkSlot(i), cluster_vec((i % 4) as usize, i as usize, dim)))
             .collect();
-        let seg = Arc::new(
-            ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 1234, &seg_entries).unwrap(),
-        );
-        let mut tail = FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap();
-        for i in 48..64u32 {
-            tail.insert(
-                ChunkSlot(i),
-                &cluster_vec((i % 4) as usize, i as usize, dim),
-            )
-            .unwrap();
-        }
-        let cell = Arc::new(SegmentedHnswCell::new(dim, DistanceMetric::Cosine).unwrap());
-        cell.publish(VectorViewSnapshot {
-            segments: vec![seg],
-            flat_tail: tail,
-            metric: DistanceMetric::Cosine,
-            generation: 1,
-        });
-
+        let seg = ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 1234, &entries).unwrap();
         let query = cluster_vec(0, 777, dim);
-        let allowed_all: RoaringBitmap = (0..64u32).collect();
-        let (before_hits, _) = cell
-            .load()
-            .search(&query, 10, 64, &allowed_all, None, None)
-            .unwrap();
-        assert_eq!(before_hits.len(), 10);
+        let all: RoaringBitmap = (0..48u32).collect();
+        let before = search_segments(&[&seg], &query, 10, &all);
+        assert_eq!(before.len(), 10);
 
-        // Slot 0 (Segment) und Slot 52 (Tail) entfernen; alle anderen um +100 verschieben.
-        let removed_seg = 0u32;
-        let removed_tail = 52u32;
-        let mut map = vec![u32::MAX; 64];
-        for (old, dst) in map.iter_mut().enumerate() {
-            let old_u32 = old as u32;
-            if old_u32 != removed_seg && old_u32 != removed_tail {
-                *dst = old_u32 + 100;
-            }
-        }
-
-        // Gleichzeitiger Leser auf der alten Sicht darf keinerlei Remap-Auswirkungen sehen.
-        let done = Arc::new(AtomicBool::new(false));
-        let reader_cell = Arc::clone(&cell);
-        let reader_done = Arc::clone(&done);
-        let reader_q = query.clone();
-        let reader_allowed = allowed_all.clone();
-        let reader_expected = before_hits.clone();
-        let reader = thread::spawn(move || {
-            while !reader_done.load(Ordering::Relaxed) {
-                let snap = reader_cell.load();
-                let (got, _) = snap
-                    .search(&reader_q, 10, 64, &reader_allowed, None, None)
-                    .unwrap();
-                assert_eq!(got, reader_expected, "alte Sicht wurde mutiert!");
-                assert_eq!(snap.total_len(), 64);
-            }
-        });
-
-        let remapped_cell = cell.remapped(&map).unwrap();
-        let new_snap = remapped_cell.load();
-        assert_eq!(new_snap.total_len(), 62);
-
-        // Alle neuen Slots + alte entfernte Slots erlauben, um sicherzustellen, dass
-        // entfernte Slots nirgends mehr auftauchen.
-        let mut allowed_new: RoaringBitmap = (100..164u32).collect();
-        allowed_new.insert(removed_seg);
-        allowed_new.insert(removed_tail);
-        let (after_hits, _) = new_snap
-            .search(&query, 10, 64, &allowed_new, None, None)
-            .unwrap();
-        assert!(
-            after_hits
-                .iter()
-                .all(|(s, _)| s.0 != removed_seg && s.0 != removed_tail && s.0 >= 100),
-            "entfernte oder alte Slots in remapped gefunden: {after_hits:?}"
-        );
-
-        // Reines Umbenennen (ohne Löschung) muss bis auf die Slot-Abbildung bit-identisch sein.
-        let shift_only: Vec<u32> = (0..64u32).map(|i| i + 200).collect();
-        let shifted_cell = cell.remapped(&shift_only).unwrap();
-        let allowed_shifted: RoaringBitmap = (200..264u32).collect();
-        let (shifted_hits, _) = shifted_cell
-            .load()
-            .search(&query, 10, 64, &allowed_shifted, None, None)
-            .unwrap();
-        let expected_shifted: Vec<(ChunkSlot, u32)> = before_hits
-            .iter()
-            .map(|(s, d)| (ChunkSlot(s.0 + 200), d.to_bits()))
+        let map: Vec<u32> = (0..48u32)
+            .map(|old| if old == 0 { u32::MAX } else { old + 100 })
             .collect();
-        let actual_shifted: Vec<(ChunkSlot, u32)> = shifted_hits
-            .iter()
-            .map(|(s, d)| (*s, d.to_bits()))
-            .collect();
+        let mapped = seg.remapped(&map, None).unwrap();
         assert_eq!(
-            actual_shifted, expected_shifted,
-            "Suchergebnisse nach remapped nicht bit-identisch bis auf Slot-Abbildung"
+            (mapped.len, mapped.slot_min, mapped.slot_max),
+            (47, 101, 147)
         );
-
-        // Quellsicht bleibt unverändert.
-        let (after_src_hits, _) = cell
-            .load()
-            .search(&query, 10, 64, &allowed_all, None, None)
-            .unwrap();
-        assert_eq!(after_src_hits, before_hits);
-
-        done.store(true, Ordering::Relaxed);
-        reader.join().unwrap();
-    }
-
-    #[test]
-    fn segmented_hnsw_cooperative_stop() {
-        let dim = 16usize;
-        let entries: Vec<_> = (0..32u32)
-            .map(|i| (ChunkSlot(i), cluster_vec((i % 2) as usize, i as usize, dim)))
-            .collect();
-        let seg = Arc::new(
-            ImmutableHnswSegment::build(dim, DistanceMetric::Cosine, 7, &entries).unwrap(),
-        );
-        let snap = VectorViewSnapshot {
-            segments: vec![seg],
-            flat_tail: FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap(),
-            metric: DistanceMetric::Cosine,
-            generation: 1,
-        };
-        let allowed: RoaringBitmap = (0..32u32).collect();
-        let stop = || true;
-        let (_, halted) = snap
-            .search(
-                &cluster_vec(0, 1, dim),
-                5,
-                32,
-                &allowed,
-                None,
-                Some(StopFn(&stop)),
-            )
-            .unwrap();
-        assert!(halted);
+        let mut allowed: RoaringBitmap = (100..148u32).collect();
+        allowed.insert(0);
+        let after = search_segments(&[&mapped], &query, 10, &allowed);
+        assert!(after.iter().all(|(s, _)| s.0 >= 101), "{after:?}");
+        assert_eq!(search_segments(&[&seg], &query, 10, &all), before);
     }
 
     #[test]
@@ -766,36 +426,26 @@ mod tests {
         let dim = 64usize;
         let n = 512usize;
         let entries = synthetic_gaussian_clusters(n, dim, 12, 0xC21_BEEF);
-        let seg0 = Arc::new(
-            ImmutableHnswSegment::build_with_budget(
-                dim,
-                DistanceMetric::Cosine,
-                11,
-                &entries[..256],
-                2,
-            )
-            .unwrap(),
-        );
-        let seg1 = Arc::new(
-            ImmutableHnswSegment::build_with_budget(
-                dim,
-                DistanceMetric::Cosine,
-                22,
-                &entries[256..],
-                2,
-            )
-            .unwrap(),
-        );
+        let seg0 = ImmutableHnswSegment::build_with_budget(
+            dim,
+            DistanceMetric::Cosine,
+            11,
+            &entries[..256],
+            2,
+        )
+        .unwrap();
+        let seg1 = ImmutableHnswSegment::build_with_budget(
+            dim,
+            DistanceMetric::Cosine,
+            22,
+            &entries[256..],
+            2,
+        )
+        .unwrap();
         let mut exact_flat = FlatIndex::new(dim, DistanceMetric::Cosine).unwrap();
         for (slot, v) in &entries {
             exact_flat.insert(*slot, v).unwrap();
         }
-        let snap = VectorViewSnapshot {
-            segments: vec![seg0, seg1],
-            flat_tail: FlatIndex::new_sq8_only(dim, DistanceMetric::Cosine).unwrap(),
-            metric: DistanceMetric::Cosine,
-            generation: 1,
-        };
         let allowed: RoaringBitmap = (0..n as u32).collect();
         let k = 10usize;
         let queries = 40usize;
@@ -803,7 +453,7 @@ mod tests {
         for q_idx in (0..n).step_by(n / queries).take(queries) {
             let q = &entries[q_idx].1;
             let truth = exact_flat.search(q, k, &allowed).unwrap();
-            let (got, _) = snap.search(q, k, 128, &allowed, None, None).unwrap();
+            let got = search_segments(&[&seg0, &seg1], q, k, &allowed);
             let truth_set: std::collections::BTreeSet<u32> =
                 truth.iter().map(|(s, _)| s.0).collect();
             total_hits += got.iter().filter(|(s, _)| truth_set.contains(&s.0)).count();
@@ -839,7 +489,7 @@ mod tests {
                     4,
                 )
                 .unwrap();
-                segments.push(Arc::new(seg));
+                segments.push(seg);
                 offset = end;
             }
         }
