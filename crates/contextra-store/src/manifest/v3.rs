@@ -299,8 +299,9 @@ pub(crate) fn parse_sst_file_name(name: &str) -> Option<u64> {
 pub(crate) struct SstEntry {
     sst_id: u64,
     file_len: u64,
-    /// Frühester Zeitpunkt, zu dem ein Grabstein dieser Datei entstanden sein kann; 0 ohne
-    /// Grabstein. Daraus folgt die Löschfrist (`DR1-13`).
+    /// Frühester Zeitpunkt, zu dem ein Grabstein oder eine Überschreibung dieser Datei
+    /// entstanden sein kann; 0, wenn sie nichts Älteres verdeckt. Daraus folgt die Löschfrist
+    /// (`DR1-13`, `B-593`).
     pub(crate) oldest_tombstone_unix_ms: u64,
     digest: [u8; 32],
 }
