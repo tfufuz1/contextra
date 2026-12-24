@@ -171,7 +171,7 @@ async fn test_compaction_simulation_mixed_v3_v4_merges_to_v4() {
 
     // Verify compacted SSTable is the current format and contains identical data
     let reader_compacted = SstableReader::open(&output_v4_path, bc).await.unwrap();
-    assert_eq!(reader_compacted.format_version, 6);
+    assert_eq!(reader_compacted.format_version, 7);
 
     let k1 = reader_compacted.get(b"k1").await.unwrap().unwrap();
     assert_eq!(k1.0.as_ref(), b"v3_val1");

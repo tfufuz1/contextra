@@ -12,7 +12,7 @@
 use bytes::Bytes;
 use contextra_ports::{CatalogColId, DurableBatch, WalOp};
 use contextra_store::manifest::{Manifest, ManifestEntry};
-use contextra_store::sstable::{BlockCache, SstableReader};
+use contextra_store::sstable::{BlockCache, SstableBuilder, SstableReader, SSTABLE_FORMAT_CURRENT};
 use contextra_store::wal::mfw5::{replay_segment_streaming, WalTailPolicy};
 use contextra_store::wal::KeyManager;
 use contextra_types::{
@@ -327,7 +327,21 @@ fn install_sst(bytes: &[u8]) -> (TempDir, PathBuf) {
 }
 
 /// (Dateiname, Version, Anzahl, Schlüssel eines Eintrags, Wert dazu)
-const SSTS: [(&str, u16, usize, &str, &str); 3] = [
+const SSTS: [(&str, u16, usize, &str, &str); 5] = [
+    (
+        "sst_mfsx_v7.sst",
+        7,
+        200,
+        "golden-key-0123",
+        "golden-value-0123",
+    ),
+    (
+        "sst_mfsx_v6.sst",
+        6,
+        200,
+        "golden-key-0123",
+        "golden-value-0123",
+    ),
     (
         "sst_mfsx_v5.sst",
         5,
@@ -350,6 +364,72 @@ const SSTS: [(&str, u16, usize, &str, &str); 3] = [
         "legacy-value-5",
     ),
 ];
+
+/// Schreibt die Tabelle aller Fixtures ab V6: 200 Einträge, mit Schlüssel an `name` gebunden.
+async fn write_golden_sst(path: &Path, version: u16, key: Option<Arc<KeyManager>>) {
+    let mut builder = SstableBuilder::create_with_key_manager(path, key)
+        .await
+        .expect("create");
+    builder.set_format_version(version);
+    for i in 0..200u64 {
+        let (key, value) = (format!("golden-key-{i:04}"), format!("golden-value-{i:04}"));
+        builder
+            .add(key.as_bytes(), value.as_bytes(), i + 1, i + 1)
+            .await
+            .expect("add");
+    }
+    builder.finish().await.expect("finish");
+}
+
+fn golden_key() -> Arc<KeyManager> {
+    Arc::new(KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager"))
+}
+
+/// Legt fehlende SSTable-Fixtures an, jede mit dem Schreiber ihrer Zeit. Gibt die Zeilen für
+/// `CHECKSUMS.blake3` aus (`--nocapture`).
+#[tokio::test]
+#[ignore = "nur zum einmaligen Erzeugen neuer Fixtures"]
+async fn sst_golden_generate_missing() {
+    let version = SSTABLE_FORMAT_CURRENT;
+    for (suffix, key) in [("", None), ("_sealed", Some(golden_key()))] {
+        let name = format!("sst_mfsx_v{version}{suffix}.sst");
+        if !golden(&name).exists() {
+            write_golden_sst(&golden(&name), version, key).await;
+        }
+        let hash = blake3::hash(&read_golden(&name)).to_hex();
+        println!("{hash}  {name}");
+    }
+}
+
+/// Der Klartext-Schreiber erzeugt heute byte-identisch die Fixture (Formatdrift fällt auf).
+#[tokio::test]
+async fn format_golden_sst_writer_is_byte_identical() {
+    let name = format!("sst_mfsx_v{SSTABLE_FORMAT_CURRENT}.sst");
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join(&name);
+    write_golden_sst(&path, SSTABLE_FORMAT_CURRENT, None).await;
+    assert_eq!(std::fs::read(&path).expect("read"), read_golden(&name));
+}
+
+/// V0 (`MFSX` ohne Version, Footer 52 Bytes) hat keinen Schreiber mehr. V1 unterscheidet sich
+/// nur um die zwei Versionsbytes.
+#[tokio::test]
+async fn format_v0_and_v1_sstables_read() {
+    let v1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sst_v1_single_version.sst");
+    let mut bytes = std::fs::read(v1).expect("read fixture");
+    let (_dir, path) = install_sst(&bytes);
+    let v1 = open_sst(&path).await.expect("v1");
+    assert_eq!(v1.format_version, 1);
+    let expected = v1.iter().await.expect("v1");
+    assert!(!expected.is_empty());
+
+    let version_at = bytes.len() - 6;
+    bytes.drain(version_at..version_at + 2);
+    let (_dir, path) = install_sst(&bytes);
+    let v0 = open_sst(&path).await.expect("v0");
+    assert_eq!(v0.format_version, 0);
+    assert_eq!(v0.iter().await.expect("v0"), expected);
+}
 
 #[tokio::test]
 async fn format_golden_sstables_read() {
@@ -557,33 +637,47 @@ fn format_golden_csg2_v2_vector_sq8_region() {
 
 // ---------------------------------------------------------------- Format 8 (B-20, B-21, D-175)
 
-/// B-21: SST mit versiegeltem Index und Bloom (`CSB1`, V5-Trailer). Mit Schlüssel lesbar,
-/// ohne Schlüssel fail-closed, und die Schlüsselgrenzen stehen nicht im Klartext.
+/// B-21: SST mit versiegeltem Index und Bloom (`CSB1`). Mit Schlüssel lesbar, ohne Schlüssel
+/// fail-closed, und die Schlüsselgrenzen stehen nicht im Klartext.
 #[tokio::test]
 async fn format_golden_sst_sealed_index_reads_with_key_only() {
-    let name = "sst_mfsx_v5_sealed.sst";
-    let bytes = read_golden(name);
-    assert!(
-        !bytes.windows(10).any(|w| w == b"golden-key"),
-        "Schlüsselgrenzen dürfen nicht im Klartext stehen"
-    );
-    // Der Dateischlüssel wird aus dem Dateinamen abgeleitet: Name wie bei der Erzeugung.
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join(name);
-    std::fs::write(&path, &bytes).expect("write sst");
-    let km = Arc::new(KeyManager::try_new(PASSPHRASE, &SALT).expect("key manager"));
-    let reader =
-        SstableReader::open_with_key_manager(&path, Arc::new(BlockCache::new(10)), Some(km))
+    for (name, count, key, value) in [
+        ("sst_mfsx_v5_sealed.sst", 5, "golden-key-3", "wert-3"),
+        (
+            "sst_mfsx_v6_sealed.sst",
+            200,
+            "golden-key-0123",
+            "golden-value-0123",
+        ),
+        (
+            "sst_mfsx_v7_sealed.sst",
+            200,
+            "golden-key-0123",
+            "golden-value-0123",
+        ),
+    ] {
+        let bytes = read_golden(name);
+        assert!(
+            !bytes.windows(10).any(|w| w == b"golden-key"),
+            "{name}: Schlüsselgrenzen dürfen nicht im Klartext stehen"
+        );
+        // Der Dateischlüssel wird aus dem Dateinamen abgeleitet: Name wie bei der Erzeugung.
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join(name);
+        std::fs::write(&path, &bytes).expect("write sst");
+        let cache = Arc::new(BlockCache::new(10));
+        let reader = SstableReader::open_with_key_manager(&path, cache, Some(golden_key()))
             .await
             .expect(name);
-    assert_eq!(reader.iter().await.expect(name).len(), 5);
-    let (found, ..) = reader
-        .get(b"golden-key-3")
-        .await
-        .expect(name)
-        .expect("key present");
-    assert_eq!(found.as_ref(), b"wert-3");
-    assert!(open_sst(&path).await.is_err(), "ohne Schlüssel fail-closed");
+        assert_eq!(reader.iter().await.expect(name).len(), count, "{name}");
+        let (found, ..) = reader
+            .get(key.as_bytes())
+            .await
+            .expect(name)
+            .expect("key present");
+        assert_eq!(found.as_ref(), value.as_bytes(), "{name}");
+        assert!(open_sst(&path).await.is_err(), "{name}: ohne Schlüssel");
+    }
 }
 
 /// B-20: Katalog-Snapshot `ACT7` (Quelle `Retired` mit Slots) bleibt dekodierbar.

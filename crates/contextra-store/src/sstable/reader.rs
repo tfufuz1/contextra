@@ -9,7 +9,10 @@ use super::block_search::{
     binary_search_entry_in_block, binary_search_first_index_in_block, get_entry_at_index,
 };
 use super::bloom::{BloomFilter, BloomHash};
-use super::builder::{SstableMetadata, SSTABLE_FORMAT_CURRENT, TRAILER_LEN_V4, TRAILER_LEN_V5};
+use super::builder::{
+    trailer_tag, SstableMetadata, SSTABLE_FORMAT_CURRENT, TRAILER_LEN_V4, TRAILER_LEN_V5,
+    TRAILER_LEN_V7, TRAILER_TAG_LEN,
+};
 use super::cursor::{decode_entry, SstableCursor};
 use super::io::pread_exact;
 use super::stream::SstableStream;
@@ -467,9 +470,9 @@ impl SstableReader {
             return Err(ContextraError::Storage("SSTable file too small".into()));
         }
 
-        // Read trailer: last 55 bytes (v5, v6), 54 bytes (v1..v4) or 52 bytes (v0)
+        // Footer: 71 Bytes (ab V7), 55 (V5, V6), 54 (V1..V4) oder 52 (V0) am Dateiende.
         let mut trailer_data = {
-            let read_len = usize::try_from(TRAILER_LEN_V5.min(file_size))
+            let read_len = usize::try_from(TRAILER_LEN_V7.min(file_size))
                 .map_err(|_| ContextraError::Storage("File size conversion failed".into()))?;
             source
                 .read(file_size.saturating_sub(read_len as u64), read_len)
@@ -477,17 +480,56 @@ impl SstableReader {
                 .to_vec()
         };
 
-        // Ab V5 (Magic + Version am Dateiende) `bloom_hash_id` herauslösen und den
-        // Rest auf das 54-Byte-Layout normalisieren, das V1–V4 teilen.
-        let mut bloom_hash = BloomHash::Blake3Legacy;
-        let is_v5_trailer = trailer_data.len() == 55
-            && crate::util::le_u32_at(&trailer_data, 51, "v5 magic")? == SSTABLE_MAGIC_MFSX
-            && crate::util::le_u16_at(&trailer_data, 49, "v5 version")? >= 5;
-        if is_v5_trailer {
-            bloom_hash = BloomHash::from_id(trailer_data.remove(48))?;
-        } else if trailer_data.len() == 55 {
-            trailer_data.remove(0);
+        // Ab V5 stehen vor Version und Magic weitere Felder. Sie werden geprüft und
+        // herausgelöst, der Rest hat dann das 54-Byte-Layout, das V1–V4 teilen.
+        let tail = trailer_data.len().saturating_sub(6);
+        let tail_version = if crate::util::le_u32_at(&trailer_data, tail + 2, "trailer magic")?
+            == SSTABLE_MAGIC_MFSX
+        {
+            crate::util::le_u16_at(&trailer_data, tail, "trailer version")?
+        } else {
+            0
+        };
+        if tail_version > SSTABLE_FORMAT_CURRENT {
+            return Err(ContextraError::Storage(
+                format!("Unsupported SSTable format version: {tail_version}").into(),
+            ));
         }
+        let mut bloom_hash = BloomHash::Blake3Legacy;
+        if tail_version >= 5 {
+            // `bloom_hash_id` und ab V7 der Prüfwert liegen unmittelbar vor der Version.
+            let id_at = tail
+                .checked_sub(if tail_version >= 7 {
+                    1 + TRAILER_TAG_LEN
+                } else {
+                    1
+                })
+                .filter(|at| *at >= 48)
+                .ok_or_else(|| ContextraError::Storage("Invalid trailer".into()))?;
+            let fields = trailer_data
+                .get(id_at - 48..=id_at)
+                .ok_or_else(|| ContextraError::Storage("Invalid trailer".into()))?;
+            if tail_version >= 7 {
+                let stored: [u8; TRAILER_TAG_LEN] =
+                    crate::util::array_at(&trailer_data, id_at + 1, "trailer tag")?;
+                if trailer_tag(derived_km.as_deref(), fields, tail_version)? != stored {
+                    return Err(match derived_km {
+                        Some(_) => ContextraError::Crypto(
+                            format!("SSTable-Footer nicht authentisch: {}", path_buf.display())
+                                .into(),
+                        ),
+                        None => ContextraError::checksum_mismatch(
+                            path_buf.to_string_lossy(),
+                            file_size.saturating_sub(TRAILER_LEN_V7),
+                        ),
+                    });
+                }
+            }
+            bloom_hash = BloomHash::from_id(fields.last().copied().unwrap_or(u8::MAX))?;
+            trailer_data.drain(id_at..tail);
+        }
+        let surplus = trailer_data.len().saturating_sub(54);
+        trailer_data.drain(..surplus);
 
         let trailer_len = trailer_data.len();
         if trailer_len < 12 {
@@ -529,15 +571,6 @@ impl SstableReader {
                     format_version = 0;
                 }
             }
-        }
-
-        // Unknown format version error check (supports versions up to v6)
-        if is_mfsx
-            && (format_version > SSTABLE_FORMAT_CURRENT || (format_version >= 5) != is_v5_trailer)
-        {
-            return Err(ContextraError::Storage(
-                format!("Unsupported SSTable format version: {}", format_version).into(),
-            ));
         }
 
         let mut has_bloom = false;
@@ -617,6 +650,8 @@ impl SstableReader {
         // Länge des Footers in der Datei (Ende des Bloom- bzw. Index-Abschnitts).
         let trailer_disk_len = if !is_mfsx {
             12
+        } else if format_version >= 7 {
+            TRAILER_LEN_V7
         } else if format_version >= 5 {
             TRAILER_LEN_V5
         } else if format_version >= 1 {
@@ -815,11 +850,13 @@ impl SstableReader {
             Bytes::new()
         };
 
-        // Der Footer ist nicht CRC-geschützt: ein verfälschtes `bloom_hash_id` (0 ↔ 1)
+        // Bis V6 trägt der Footer keinen Prüfwert: ein verfälschtes `bloom_hash_id` (0 ↔ 1)
         // würde vorhandene Schlüssel still verstecken. Erster und letzter Schlüssel müssen
         // passieren (Restrisiko einer unerkannten Verwechslung ≈ FPR²).
         if let (Some(bloom), Some((last_key, _))) = (&bloom_filter, index.last()) {
-            if is_v5_trailer && !(bloom.may_contain(&first_key) && bloom.may_contain(last_key)) {
+            if matches!(format_version, 5 | 6)
+                && !(bloom.may_contain(&first_key) && bloom.may_contain(last_key))
+            {
                 return Err(ContextraError::Storage(
                     format!(
                         "corrupted SSTable: bloom_hash_id does not match bloom bits: {}",

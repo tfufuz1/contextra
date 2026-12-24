@@ -103,6 +103,7 @@ mod sstable_block_bloom_fpr;
 mod sstable_format_v2_compat;
 mod sstable_format_v3_to_v4_compat;
 mod sstable_format_v5_bloom_hash;
+mod sstable_format_v7_trailer;
 mod st_befunde;
 mod tenant_codec_properties;
 mod tenant_scoped_storage;

@@ -15,15 +15,41 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Aktuell geschriebene SSTable-Format-Version. V5 = V4-Layout + `bloom_hash_id` im Footer;
-/// V6 = V5-Layout, verschlüsselte Blöcke mit AAD (`DR1-10`, [`super::block_codec`]).
-pub const SSTABLE_FORMAT_CURRENT: u16 = 6;
+/// V6 = V5-Layout, verschlüsselte Blöcke mit AAD (`DR1-10`, [`super::block_codec`]);
+/// V7 = V6 mit Prüfwert über den Footer ([`trailer_tag`]).
+pub const SSTABLE_FORMAT_CURRENT: u16 = 7;
 
 /// Länge des Footers der Formate V1–V4.
 pub(super) const TRAILER_LEN_V4: u64 = 54;
 /// Länge des Footers ab V5 (zusätzliches Byte `bloom_hash_id`).
 pub(super) const TRAILER_LEN_V5: u64 = 55;
+/// Länge des Prüfwerts ab V7.
+pub(super) const TRAILER_TAG_LEN: usize = 16;
+/// Länge des Footers ab V7 (Prüfwert hinter `bloom_hash_id`).
+pub(super) const TRAILER_LEN_V7: u64 = 71;
 
-/// A builder for SSTable data blocks (Format v6 default, supports v3 to v5).
+/// Prüfwert des Footers ab V7 über Felder und Version (BLAKE3, gekürzt auf 128 Bit).
+///
+/// Mit Dateischlüssel ist er ein MAC: Die Blöcke sind ab V6 an ihre Lage gebunden, `max_seq`
+/// aber ordnet die Tabellen und ließe sich sonst unbemerkt ändern. Ohne Schlüssel erkennt er
+/// nur Schäden. Die Magic prüft der Leser selbst.
+pub(super) fn trailer_tag(
+    key: Option<&KeyManager>,
+    fields: &[u8],
+    version: u16,
+) -> Result<[u8; TRAILER_TAG_LEN]> {
+    let mut hasher = match key {
+        Some(km) => blake3::Hasher::new_keyed(&*km.derive_subkey(b"contextra/sst_trailer/v1")?),
+        None => blake3::Hasher::new(),
+    };
+    hasher.update(fields);
+    hasher.update(&version.to_le_bytes());
+    let mut tag = [0; TRAILER_TAG_LEN];
+    hasher.finalize_xof().fill(&mut tag);
+    Ok(tag)
+}
+
+/// A builder for SSTable data blocks ([`SSTABLE_FORMAT_CURRENT`] by default, supports v3 onwards).
 pub struct BlockBuilder {
     data: BytesMut,
     offsets: Vec<u32>,
@@ -511,8 +537,9 @@ impl SstableBuilder {
         }
 
         // Trailer V4: [min_tx][max_tx][min_seq][max_seq][bloom_offset][index_offset][version][magic]
-        // (54 B). Ab V5 steht `bloom_hash_id: u8` vor der Version (55 B).
-        let mut trailer = BytesMut::with_capacity(55);
+        // (54 B). Ab V5 steht `bloom_hash_id: u8` vor der Version (55 B), ab V7 dahinter noch
+        // der Prüfwert (71 B).
+        let mut trailer = BytesMut::with_capacity(71);
         trailer.put_u64_le(self.min_tx_id);
         trailer.put_u64_le(self.max_tx_id);
         trailer.put_u64_le(self.min_seq);
@@ -521,6 +548,10 @@ impl SstableBuilder {
         trailer.put_u64_le(index_offset);
         if self.format_version >= 5 {
             trailer.put_u8(bloom_hash.id());
+        }
+        if self.format_version >= 7 {
+            let tag = trailer_tag(self.key_manager.as_deref(), &trailer, self.format_version)?;
+            trailer.put_slice(&tag);
         }
         trailer.put_u16_le(self.format_version);
         trailer.put_u32_le(SSTABLE_MAGIC_MFSX);
