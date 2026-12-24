@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 25 (synchronisiert mit SPEC v10.3, `HEAD 82611d4e0`)
+# Contextra – Entscheidungsregister Rev. 26 (synchronisiert mit SPEC v10.3, `HEAD 82611d4e0`)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-200`.
 
@@ -46,6 +46,7 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-223`](entscheidungen/D-223-exp1-ergebnis-und-schreibverstaerkung.md) | Ergebnis von `EXP-1`: Single-Truth-8R wird gebaut, die Schreibverstärkung sinkt vor der Abnahme (`B-584`) |
 | [`D-224`](entscheidungen/D-224-loeschkette-vor-physical-ai.md) | Löschkette hat oberste Priorität, Physical AI und Release 1.1 sind zurückgestellt; überholt die Ausrichtung aus `D-180`, `D-195`, `D-200` |
 | [`D-225`](entscheidungen/D-225-eigenbau-nur-bei-gleichwertiger-loeschung.md) | Eigenbau bleibt nur bei mindestens gleichwertiger Löschung; `CSG2`/`ACT7`, `full_audit.py` und überflüssiges `unsafe` zum Entfernen freigegeben, kein Ersatz durch Fremdlösungen |
+| [`D-226`](entscheidungen/D-226-purged-aus-dem-siegel.md) | `Purged` nennt seine Grundlage; verschlüsselt und nach verlorenem Scan belegt allein das Siegel des Löschkerns (`basis=seal`) |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 

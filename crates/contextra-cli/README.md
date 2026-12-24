@@ -10,7 +10,7 @@ Binary `contextra`: Kommandozeile und Stdio-MCP-Server über der Fassade `contex
 | `search <FRAGE>` | Sucht, mit Embedder hybrid, sonst nur im Text. |
 | `erase <QUELLE>...` | `--stage purged` (Standard) entfernt physisch, `--stage retired` blendet nur aus (die Bytes bleiben auf der Platte), `--stage crypto_erased` wird abgelehnt. `--resume` setzt offene Löschungen fort, `--dry-run` zeigt nur, was betroffen wäre. |
 | `delete <QUELLE>` | 0.x-Schreibweise für `erase --stage purged` mit einer Quelle, entfernt heute also physisch. Vor 1.0 wird der Befehl auf `erase` vereinheitlicht. |
-| `verify-erased <QUELLE>` | Belegt die Löschung aus Löschjournal und Bestand (`unscanned`, Exit `7`: gelöscht, aber ohne Plattenbeleg, etwa bei Verschlüsselung), mit Ausnahmen und behaltenen Ableitungen laut Beleg (`unbekannt` bei älteren Belegen). `--bytes <FOLGE>` sucht nur eine Bytefolge und belegt nichts. |
+| `verify-erased <QUELLE>` | Belegt die Löschung aus Löschjournal und Bestand (`basis=content_scan` oder `seal`, `D-226`: `seal` heißt ohne Bytesuche, verschlüsselt oder nach Abbruch; `unscanned`, Exit `7`: gelöscht, aber die Bytesuche steht aus oder konnte nichts prüfen), mit Ausnahmen und behaltenen Ableitungen laut Beleg (`unbekannt` bei älteren Belegen). `--bytes <FOLGE>` sucht nur eine Bytefolge und belegt nichts. |
 | `purge` | Entfernt alle mit `erase --stage retired` ausgeblendeten Quellen und überschriebenen Fassungen aller Collections physisch; Exit `7` bei Resten. |
 | `doctor` | Prüft Store, WAL, Embedder und offene Löschungen. |
 | `wal inspect` | Befund je WAL-Segment, rein lesend. |

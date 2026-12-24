@@ -181,7 +181,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_erase_status",
         category: ToolCategory::DatabaseRead,
-        description: "Read the erase state of one document: unknown, active, retired, pending, unscanned (erased, but no disk scan proves it, e.g. encrypted stores) or purged. purge_error names why the last scheduled purge failed. For purged documents it names exceptions and kept derived documents from the receipt (\"unknown\" for older receipts).",
+        description: "Read the erase state of one document: unknown, active, retired, pending, unscanned (erased, but the disk scan is still outstanding or could not check anything) or purged. basis says what proves purged: content_scan (seal plus a plaintext sample) or seal (seal only: encrypted store or interrupted run). purge_error names why the last scheduled purge failed. For purged documents it names exceptions and kept derived documents from the receipt (\"unknown\" for older receipts).",
         input_schema: || json!({"type":"object","properties":{"collection":{"type":"string"},"id":{"type":"string"}},"required":["id"]}),
     },
     ToolDefinition {

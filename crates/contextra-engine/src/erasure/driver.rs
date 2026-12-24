@@ -57,6 +57,10 @@ pub(crate) struct ErasureDriver {
     /// Nur Tests: eine Ausnahme, die kein Teilauftrag im Journal führt.
     #[cfg(test)]
     pub(crate) injected: Mutex<Option<ErasureException>>,
+    /// Dokumente, deren Löschung diese Instanz angenommen hat und deren Scanbefund noch
+    /// fehlen kann. Nur ihr Aufrufer hält die Marken im Speicher; für jeden anderen offenen
+    /// Beleg kommt nie mehr ein Scan (`D-226`).
+    pub(crate) awaiting_scan: Mutex<BTreeSet<(TenantId, CatalogColId, DocKey)>>,
     /// Absichten, die der letzte Durchlauf nicht lesen konnte (`D-222` Nr. 10).
     pub(crate) stuck: Mutex<BTreeSet<Bytes>>,
     /// Fundstellen je Dokument in abgelösten Generationen.
@@ -339,6 +343,7 @@ fn encode_finding(finding: DiskFinding) -> u8 {
         DiskFinding::Clean => 1,
         DiskFinding::Residue => 2,
         DiskFinding::NotCheckable => 3,
+        DiskFinding::SealOnly => 4,
     }
 }
 
@@ -348,6 +353,7 @@ fn decode_finding(code: u8) -> Option<DiskFinding> {
         1 => Some(DiskFinding::Clean),
         2 => Some(DiskFinding::Residue),
         3 => Some(DiskFinding::NotCheckable),
+        4 => Some(DiskFinding::SealOnly),
         _ => None,
     }
 }
@@ -366,6 +372,9 @@ pub(crate) struct Receipt {
     pub(crate) derived_kept: Option<u64>,
     /// Befund des Plattenscans nach dem Löschlauf (`B-744`, `B-747`).
     pub(crate) disk_finding: DiskFinding,
+    /// Beleg der Fassung 1 oder 2: Sein Siegel prüfte weniger, ein offener Befund bleibt
+    /// offen (`D-226`).
+    pub(crate) older_format: bool,
 }
 
 impl Receipt {
@@ -432,6 +441,7 @@ impl Receipt {
             exceptions,
             derived_kept,
             disk_finding,
+            older_format: version != RECEIPT_VERSION,
         })
     }
 }
@@ -469,12 +479,14 @@ mod tests {
             exceptions: Some(vec![ErasureException::ExternalHardlink { files: 2 }]),
             derived_kept: Some(3),
             disk_finding: DiskFinding::Residue,
+            older_format: false,
         };
         for disk_finding in [
             DiskFinding::Open,
             DiskFinding::Clean,
             DiskFinding::Residue,
             DiskFinding::NotCheckable,
+            DiskFinding::SealOnly,
         ] {
             let receipt = Receipt {
                 disk_finding,
@@ -498,6 +510,7 @@ mod tests {
         old.extend_from_slice(&[5; 16]);
         old.extend_from_slice(&42u64.to_le_bytes());
         let old = Receipt::decode(&old).unwrap();
+        assert!(old.older_format);
         assert_eq!((old.exceptions, old.derived_kept), (None, None));
         assert_eq!(old.disk_finding, DiskFinding::Open);
         assert!(Receipt::decode(b"x").is_err());

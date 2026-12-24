@@ -69,7 +69,7 @@ pub use engine::{Engine, EngineConfig, EngineHealth, QuiesceReport};
 pub use erasure::{
     BatchEraseItem, DerivedPolicy, DiskFinding, EraseOptions, EraseOutcome, ErasePreview,
     EraseStage, EraseTarget, ErasureBacklog, ErasureConfig, ErasureEvidence, ErasureGate,
-    ErasureReceipt,
+    ErasureReceipt, PurgeBasis,
 };
 pub use packer::{PackCandidate, PackOrder, RecallContext, RecallEvidence, RecallOptions};
 pub use relations::{

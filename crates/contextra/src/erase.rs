@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use contextra_engine::{
     BatchEraseItem, CollectionHandle, DerivedPolicy, DiskFinding, EraseOptions, EraseOutcome,
     ErasePreview, EraseStage, ErasureEvidence, ErasureMarks, ExpectedVersion, Principal,
-    MAX_ERASE_BATCH_DOCS,
+    PurgeBasis, MAX_ERASE_BATCH_DOCS,
 };
 use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::{
@@ -260,11 +260,16 @@ pub fn hardlinked_files(data_dir: &Path) -> Result<Vec<PathBuf>, ContextraError>
 fn evidence_rank(evidence: &ErasureEvidence) -> u8 {
     match evidence {
         ErasureEvidence::Unknown => 0,
-        ErasureEvidence::Purged { .. } => 1,
-        ErasureEvidence::Unscanned => 2,
-        ErasureEvidence::Pending => 3,
-        ErasureEvidence::Retired { .. } => 4,
-        _ => 5,
+        ErasureEvidence::Purged {
+            basis: PurgeBasis::ContentScan,
+            ..
+        } => 1,
+        // Die schwächere Grundlage gilt für die ganze Quelle.
+        ErasureEvidence::Purged { .. } => 2,
+        ErasureEvidence::Unscanned => 3,
+        ErasureEvidence::Pending => 4,
+        ErasureEvidence::Retired { .. } => 5,
+        _ => 6,
     }
 }
 
@@ -292,7 +297,7 @@ pub(crate) async fn verify_erased(
     }
     let stage = match &evidence {
         ErasureEvidence::Purged { .. } => Some(EraseStage::Purged),
-        // Ohne Plattenscan nie `Purged` (`B-747`).
+        // Offener oder gescheiterter Plattenscan ist nie `Purged` (`B-747`, `D-226`).
         ErasureEvidence::Pending | ErasureEvidence::Unscanned => Some(EraseStage::Purging),
         ErasureEvidence::Retired { .. } => Some(EraseStage::Retired),
         _ => None,
@@ -644,6 +649,8 @@ async fn record_check(
     let finding = match report.disk_check {
         Some(DiskCheck::Clean { .. }) => DiskFinding::Clean,
         Some(DiskCheck::Residue { .. }) => DiskFinding::Residue,
+        // Verschlüsselt sagt keine Bytesuche etwas; es bleibt das Siegel (`D-226`).
+        Some(DiskCheck::NotPossible(NotCheckable::Encrypted)) => DiskFinding::SealOnly,
         Some(DiskCheck::NotPossible(_)) => DiskFinding::NotCheckable,
         None => return Ok(()),
     };

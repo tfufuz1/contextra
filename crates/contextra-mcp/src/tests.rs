@@ -1506,9 +1506,9 @@ fn tool_json(resp: JsonRpcResponse) -> Value {
     resp.result.expect("result") // expect
 }
 
-/// Verschlüsselt gibt es keinen Plattenbeleg: Der Zustand heißt `unscanned`, nie `purged`.
+/// Verschlüsselt sagt keine Bytesuche etwas: `purged` ruht auf dem Siegel und sagt das (`D-226`).
 #[tokio::test]
-async fn erase_status_ohne_plattenbeleg_ist_nie_purged() {
+async fn erase_status_verschluesselt_nennt_das_siegel_als_grundlage() {
     let (base, _tmp) = create_mock_server_with_write(true).await;
     let dir = TempDir::new().expect("temp dir"); // expect
     let db = contextra::builder(dir.path())
@@ -1540,8 +1540,8 @@ async fn erase_status_ohne_plattenbeleg_ist_nie_purged() {
             .handle(make_request("contextra_erase_status", json!({"id": "u1"})))
             .await,
     );
-    assert_eq!(status["state"], "unscanned", "{status}");
-    assert_eq!(status["purged"], false, "{status}");
+    assert_eq!(status["state"], "purged", "{status}");
+    assert_eq!(status["basis"], "seal", "{status}");
 }
 
 /// `INV-DELETE-5`: Der Lauf des Servers entfernt ausgeblendete Dokumente von der Platte.

@@ -19,7 +19,7 @@ Release-Gate ist `SPEC §10` A-9 mit den Kriterien `L-1` bis `L-9` aus `SPEC §9
 
 | Befund | Inhalt | Stand | Kriterium |
 | --- | --- | --- | --- |
-| F1 | **Kritisch:** `Purged` scheitert im verschlüsselten Store. | offen, Store-Agent arbeitet daran | `L-1`, `L-2` |
+| F1 | **Kritisch:** `Purged` scheitert im verschlüsselten Store. | Löschlauf erledigt (`d19d4ec53`), Beleg verschlüsselt und nach Abbruch erreichbar (`D-226`, `basis=seal`); Rest `B-762` | `L-1`, `L-2` |
 | F2 | Löschfrist (`INV-DELETE-5`). | Fassade, CLI und MCP geschrieben, **Ungeprüft**; dauerhafter Zeitstempel fehlt (`B-761`, verwandt `B-592`, `B-593`) | `L-4` |
 | F3 | Crypto-Shred und `DeletionProof` v4 am Store anschließen. | offen (`B-573`) | `L-7` |
 | F4 | Verschlüsselung in CLI und MCP. | geschrieben, **Ungeprüft** | `L-6` |

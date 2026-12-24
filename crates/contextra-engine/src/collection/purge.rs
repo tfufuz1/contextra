@@ -1126,6 +1126,7 @@ impl CollectionHandle {
                         key: intent_key(self.tenant, self.col, doc_key),
                         value: value.clone(),
                     });
+                    self.await_scan(doc_key);
                 }
             }
             if !ops.is_empty() && ops.len().saturating_add(doc_ops.len()) > RETIRE_OPS_PER_COMMIT {
@@ -1224,6 +1225,9 @@ impl CollectionHandle {
         // Zuletzt im Plan: Teilt sich der Auftrag, steht die Absicht bis zum Schluss.
         let mut exact_keys = Vec::new();
         for (doc_key, records) in docs {
+            if !resumed {
+                self.await_scan(&doc_key);
+            }
             record_keys.extend(records.keys);
             if self
                 .read_existing_manifest_under_pin(&doc_key)

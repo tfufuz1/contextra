@@ -272,11 +272,14 @@ fn b1003_cli_erase_leaves_no_canary() -> Res {
 /// wurde nie angenommen; dann ist die Quelle vollständig da und eine neue Löschung gelingt.
 fn recover_and_check(data: &Path, store: &CliStore, phase: &str) -> Res {
     cli(data, &["erase".into(), "--resume".into()]).map_err(|e| format!("{phase}: {e}"))?;
-    if verify_exit(data, &store.source)? != Some(0) {
+    let code = verify_exit(data, &store.source)?;
+    if code != Some(0) {
         let found = cli_search(data, "kqztextvwx")?;
         ensure(
             !containing(&found, "kqztextvwx").is_empty(),
-            format!("{phase}: weder belegt gelöscht noch vollständig vorhanden: {found:?}"),
+            format!(
+                "{phase}: weder belegt gelöscht noch vollständig vorhanden (verify-erased {code:?}): {found:?}"
+            ),
         )?;
         cli(data, &erase_args(&store.source)).map_err(|e| format!("{phase}: {e}"))?;
     }
@@ -322,6 +325,144 @@ fn b1003_cli_erase_survives_sigkill() -> Res {
     ensure(failures.is_empty(), failures.join("\n"))?;
     ensure(
         interrupted >= KILL_AT.len() / 2,
+        format!("nur {interrupted} Abbrüche trafen die laufende Löschung ({full:?})"),
+    )
+}
+
+// --- CLI verschlüsselt ------------------------------------------------------------------
+
+/// Abbruchzeitpunkte des verschlüsselten Laufs: vor, während und nach dem Löschlauf.
+const KILL_AT_ENCRYPTED: [u32; 5] = [2, 35, 65, 85, 98];
+
+struct EncryptedStore {
+    data: tempfile::TempDir,
+    _corpus: tempfile::TempDir,
+    /// Schlüsseldatei außerhalb des Datenverzeichnisses.
+    keys: tempfile::TempDir,
+    source: String,
+}
+
+fn keyed(keys: &Path, args: &[&str]) -> Vec<OsString> {
+    let mut all: Vec<OsString> = args.iter().map(Into::into).collect();
+    all.push("--key-file".into());
+    all.push(keys.join("key").into());
+    all
+}
+
+fn prepare_encrypted() -> Res<EncryptedStore> {
+    let data = tmp()?;
+    let corpus = tmp()?;
+    let keys = tmp()?;
+    let key = keys.path().join("key");
+    io(
+        &key,
+        std::fs::write(&key, "ein-geheimnis-mit-mindestens-32-bytes-laenge"),
+    )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        io(
+            &key,
+            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)),
+        )?;
+    }
+    let root = io(corpus.path(), std::fs::canonicalize(corpus.path()))?;
+    let file = root.join("kqzdateinamevwx.md");
+    let kept = root.join("behalten.md");
+    io(&kept, std::fs::write(&kept, format!("Vermerk {KEPT}.\n")))?;
+    io(&file, std::fs::write(&file, "Text kqztextvwx.\n"))?;
+    let filler = filler_corpus("krypt")?;
+    for folder in [root.as_path(), filler.path()] {
+        let folder = folder.to_str().ok_or("Pfad ist kein UTF-8")?;
+        cli(data.path(), &keyed(keys.path(), &["ingest", folder]))?;
+    }
+    let source = file.to_str().ok_or("Pfad ist kein UTF-8")?.to_string();
+    Ok(EncryptedStore {
+        data,
+        _corpus: corpus,
+        keys,
+        source,
+    })
+}
+
+fn encrypted_search(data: &Path, keys: &Path, needle: &str) -> Res<bool> {
+    let out = cli(data, &keyed(keys, &["search", needle, "--json"]))?;
+    let value: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
+    Ok(!containing(&hits(&value)?, needle).is_empty())
+}
+
+/// Verschlüsselt belegt das Siegel allein (`D-226`); der Beleg muss das sagen.
+fn check_encrypted(data: &Path, store: &EncryptedStore, phase: &str) -> Res {
+    let keys = store.keys.path();
+    let out = cli(
+        data,
+        &keyed(keys, &["verify-erased", &store.source, "--json"]),
+    )
+    .map_err(|e| format!("{phase}: {e}"))?;
+    let report: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
+    ensure(
+        report.get("evidence").and_then(Value::as_str) == Some("purged")
+            && report.get("basis").and_then(Value::as_str) == Some("seal"),
+        format!("{phase}: {report}"),
+    )?;
+    assert_absent(
+        data,
+        &["kqztextvwx", "kqzdateinamevwx"].map(String::from),
+        phase,
+    )?;
+    ensure(
+        !encrypted_search(data, keys, "kqztextvwx")?,
+        format!("{phase}: gelöschter Text auffindbar"),
+    )?;
+    ensure(
+        encrypted_search(data, keys, KEPT)?,
+        format!("{phase}: behaltenes Dokument fehlt"),
+    )
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "SIGKILL: nur Linux")]
+fn b1003_cli_encrypted_erase_survives_sigkill() -> Res {
+    let store = prepare_encrypted()?;
+    let keys = store.keys.path();
+    let erase = keyed(keys, &["erase", &store.source, "--stage", "purged"]);
+    let probe = copy_store(store.data.path())?;
+    #[expect(clippy::disallowed_methods, reason = "Testharness: Dauer messen")]
+    let start = Instant::now();
+    cli(probe.path(), &erase)?;
+    let full = start.elapsed();
+    check_encrypted(probe.path(), &store, "verschlüsselt ohne Abbruch")?;
+
+    let mut interrupted = 0;
+    let mut failures = Vec::new();
+    for percent in KILL_AT_ENCRYPTED {
+        let data = copy_store(store.data.path())?;
+        let mut child = cli_command(data.path(), &erase)?
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        thread::sleep(full * percent / 100);
+        if child.try_wait().map_err(|e| e.to_string())?.is_none() {
+            interrupted += 1;
+        }
+        child.kill().map_err(|e| e.to_string())?;
+        child.wait().map_err(|e| e.to_string())?;
+        let phase = format!("verschlüsselt, SIGKILL bei {percent} % von {full:?}");
+        let outcome = cli(data.path(), &keyed(keys, &["erase", "--resume"])).and_then(|_| {
+            // Nie angenommen: Die Quelle ist vollständig da und wird erneut gelöscht.
+            if encrypted_search(data.path(), keys, "kqztextvwx")? {
+                cli(data.path(), &erase)?;
+            }
+            check_encrypted(data.path(), &store, &phase)
+        });
+        if let Err(e) = outcome {
+            failures.push(format!("{phase}: {e}"));
+        }
+    }
+    ensure(failures.is_empty(), failures.join("\n"))?;
+    ensure(
+        interrupted >= KILL_AT_ENCRYPTED.len() / 2,
         format!("nur {interrupted} Abbrüche trafen die laufende Löschung ({full:?})"),
     )
 }

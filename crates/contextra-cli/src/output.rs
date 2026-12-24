@@ -2,8 +2,8 @@
 
 use contextra::{
     BatchEraseReport, ByteScanReport, DiskCheck, ErasePreview, EraseReport, EraseStage,
-    ErasureBacklog, ErasureEvidence, ErasureException, IngestReport, NotCheckable, SearchResponse,
-    VerifyReport,
+    ErasureBacklog, ErasureEvidence, ErasureException, IngestReport, NotCheckable, PurgeBasis,
+    SearchResponse, VerifyReport,
 };
 use contextra::{DoctorReport, WalSegment};
 use serde::Serialize;
@@ -385,22 +385,36 @@ pub fn format_delete_report(report: &EraseReport, timestamp: u64) -> Result<Stri
     })
 }
 
+/// Name der Belegart (`D-226`).
+fn basis_label(basis: PurgeBasis) -> &'static str {
+    match basis {
+        PurgeBasis::ContentScan => "content_scan",
+        PurgeBasis::Seal => "seal",
+        _ => "unbekannt",
+    }
+}
+
 /// Formatiert einen [`VerifyReport`] als JSON oder Zusammenfassung.
 ///
 /// # Errors
 /// Bei einem Serialisierungsfehler.
 pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String, CliError> {
+    let mut basis = None;
     let (evidence, records, receipt) = match &report.evidence {
         ErasureEvidence::Unknown => ("unknown", None, None),
         ErasureEvidence::Active => ("active", None, None),
         ErasureEvidence::Retired { records } => ("retired", Some(*records), None),
         ErasureEvidence::Pending => ("pending", None, None),
-        // Gelöscht, aber ohne Plattenbeleg (verschlüsselt oder Scan offen): nie `purged`.
+        // Gelöscht, aber der Plattenscan steht aus oder konnte nichts prüfen: nie `purged`.
         ErasureEvidence::Unscanned => ("unscanned", None, None),
         ErasureEvidence::Purged {
             erasure_id,
             completed_at_ms,
-        } => ("purged", Some(0), Some((erasure_id, *completed_at_ms))),
+            basis: found,
+        } => {
+            basis = Some(basis_label(*found));
+            ("purged", Some(0), Some((erasure_id, *completed_at_ms)))
+        }
         other => {
             return Err(CliError::internal(
                 format!("Unbekannter Löschbeleg {other:?}"),
@@ -419,6 +433,7 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
             "exceptions": known(exceptions.map(Into::into)),
             "derived_kept": known(report.derived_kept.map(Into::into)),
             "evidence": evidence,
+            "basis": basis,
             "stage": report.stage.map(stage_label),
             "remaining_records": records,
             "erasure_id": receipt.map(|(id, _)| id),
@@ -434,6 +449,9 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
     );
     if let Some(records) = records {
         out.push_str(&format!(" remaining_records={records}"));
+    }
+    if let Some(basis) = basis {
+        out.push_str(&format!(" basis={basis}"));
     }
     if let Some((id, at)) = receipt {
         out.push_str(&format!(" erasure_id={id} completed_at_ms={at}"));

@@ -15,9 +15,11 @@ cargo test -p contextra-e2e --features acceptance --locked
 cargo test -p contextra-e2e --features acceptance --locked --test erasure -- --test-threads=1
 ```
 
-Stand 2026-12-23: noch nicht grün. `b1003_cli_erase_leaves_no_canary` scheitert an `B-758` (Suche nach Verdichtung und Neustart leer), die übrigen Tests liefen nie zu Ende (siehe `BACKLOG.md`).
+Stand 2026-12-24 (`D-226`): alle fünf Tests gegen das neu gebaute Release-Binary grün (Linux, `--test erasure`, 3106 s).
 
-Vier Tests gegen das Release-Binary: Löschen über CLI (`erase --stage purged`) und MCP (`contextra_erase`, `await: purged`), je einmal ungestört und einmal mit `SIGKILL` an zehn Anteilen (2 bis 98 %) der zuvor gemessenen Löschdauer. Nach jedem Abbruch: `erase --resume`; die Löschung ist dann belegt und restlos, oder sie wurde nie angenommen, die Quelle ist vollständig da und eine neue Löschung gelingt. Danach Neustart, `contextra_compact` und weitere Ingests, dann dieselbe Prüfung.
+Fünf Tests gegen das Release-Binary. Vier unverschlüsselt: Löschen über CLI (`erase --stage purged`) und MCP (`contextra_erase`, `await: purged`), je einmal ungestört und einmal mit `SIGKILL` an zehn Anteilen (2 bis 98 %) der zuvor gemessenen Löschdauer. Nach jedem Abbruch: `erase --resume`; die Löschung ist dann belegt und restlos, oder sie wurde nie angenommen, die Quelle ist vollständig da und eine neue Löschung gelingt. Danach Neustart, `contextra_compact` und weitere Ingests, dann dieselbe Prüfung.
+
+Der fünfte (`b1003_cli_encrypted_erase_survives_sigkill`) löscht im verschlüsselten Store mit `SIGKILL` an fünf Anteilen: `verify-erased` muss `purged` mit `basis=seal` melden, die Quelle unauffindbar und das behaltene Dokument vorhanden sein. Die Bytesuche belegt dort nur, dass kein Klartext entsteht, nicht, dass der Chiffretext entfernt ist.
 
 **Was der Lauf beweist.** Keine Datei im Datenverzeichnis (Inhalt und Name, ohne Rücksicht auf Groß- und Kleinschreibung) trägt noch ein Kanarienwort ohne seine letzten zwei Zeichen. Vor dem Löschen findet dieselbe Suche jede Kanarie, auch außerhalb des WAL (Gegenprobe; der Store komprimiert nicht). Ein behaltenes Dokument bleibt auffindbar.
 
@@ -26,7 +28,7 @@ Vier Tests gegen das Release-Binary: Löschen über CLI (`erase --stage purged`)
 | CLI | Text, Überschrift, Verzeichnisname (URI), Dateiname (URI und Dokumentschlüssel), Text und Überschrift der überschriebenen Fassung |
 | MCP | Dokumentschlüssel (samt `mcp://`-URI), Überschrift, Text, Metadatenfeld und -wert, jeweils auch der überschriebenen Fassung (Text, Feld, Wert) |
 
-**Was er nicht beweist.** Vektoren (Lauf ohne Embedder), abgeleitete Dokumente (`cascade`/`keep`), Löschung über die Rust-Fassade (dort `contextra/tests/ps_loeschen.rs`), verschlüsselte Stores, Windows und macOS, Reste außerhalb der aktiven Dateien (`SPEC §9.2` Nr. 7: Flash, Swap, Sicherungen). Die Abbruchstellen sind Zeitpunkte, nicht jede einzelne Schreib- und Entfernungsstelle; die vollständige Matrix gehört in die Engine (`contextra-engine/tests/erase_crash.rs`). Eine umkodierte oder gehashte Spur fände die Bytesuche nicht.
+**Was er nicht beweist.** Vektoren (Lauf ohne Embedder), abgeleitete Dokumente (`cascade`/`keep`), Löschung über die Rust-Fassade (dort `contextra/tests/ps_loeschen.rs`), verschlüsselte Stores über MCP, Windows und macOS, Reste außerhalb der aktiven Dateien (`SPEC §9.2` Nr. 7: Flash, Swap, Sicherungen). Die Abbruchstellen sind Zeitpunkte, nicht jede einzelne Schreib- und Entfernungsstelle; die vollständige Matrix gehört in die Engine (`contextra-engine/tests/erase_crash.rs`). Eine umkodierte oder gehashte Spur fände die Bytesuche nicht.
 
 ## Vertrag des Binaries (normativ über SPEC §10.4, `D-143`, `D-147`)
 

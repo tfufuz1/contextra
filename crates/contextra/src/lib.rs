@@ -44,7 +44,7 @@ pub use builder::ContextraBuilder;
 use contextra_engine::Engine;
 pub use contextra_engine::{
     BatchEraseItem, DerivedPolicy, DiskFinding, EraseOptions, ErasePreview, ErasureBacklog,
-    ErasureEvidence, ErasureReceipt, QuiesceReport, MAX_ERASE_BATCH_DOCS,
+    ErasureEvidence, ErasureReceipt, PurgeBasis, QuiesceReport, MAX_ERASE_BATCH_DOCS,
 };
 pub use contextra_engine::{
     BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,

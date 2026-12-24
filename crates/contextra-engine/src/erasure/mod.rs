@@ -103,17 +103,32 @@ pub enum ErasureEvidence {
     /// Physische Löschung angenommen, aber noch nicht abgeschlossen oder durch den
     /// Plattenscan widerlegt.
     Pending,
-    /// Der Löschlauf ist abgeschlossen, aber kein Plattenscan belegt das Ergebnis: Er steht
-    /// noch aus oder war nicht möglich ([`DiskFinding`]).
+    /// Der Löschlauf ist abgeschlossen, aber der Plattenscan steht noch aus oder konnte trotz
+    /// Klartextspeicher nichts prüfen ([`DiskFinding`]).
     Unscanned,
-    /// Löschbeleg, abgeschlossener Journal-Auftrag, keine verbliebenen Datensätze und ein
-    /// sauberer Plattenscan.
+    /// Löschbeleg, abgeschlossener Journal-Auftrag und keine verbliebenen Datensätze; worauf
+    /// sich der Beleg außerdem stützt, sagt `basis` (`D-226`).
     Purged {
         /// Auftrags-ID (hexadezimal).
         erasure_id: String,
         /// Abschluss in Unix-Millisekunden.
         completed_at_ms: u64,
+        /// Was über das Siegel hinaus geprüft wurde.
+        basis: PurgeBasis,
     },
+}
+
+/// Grundlage eines [`ErasureEvidence::Purged`] (`D-226`). Beide setzen das Siegel des
+/// Löschkerns voraus: Er hat alle Schichten entschlüsselt gelesen, das Dateiinventar geprüft
+/// und keinen Schlüssel des Auftrags gefunden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PurgeBasis {
+    /// Zusätzlich fand eine Stichprobe im Klartext der Dateien keine Inhaltsmarke.
+    ContentScan,
+    /// Nur das Siegel. Keine Bytesuche nach Inhalten: Der Store ist verschlüsselt, oder der
+    /// löschende Prozess endete vor seinem Scan.
+    Seal,
 }
 
 /// Inhalt eines Löschbelegs
@@ -146,6 +161,9 @@ pub enum DiskFinding {
     Residue,
     /// Der Stand auf der Platte ist nicht prüfbar.
     NotCheckable,
+    /// Eine Bytesuche nach Inhalten ist bauartbedingt ohne Aussage (verschlüsselter Store);
+    /// der Beleg ruht auf dem Siegel (`D-226`).
+    SealOnly,
 }
 
 /// Ergebnis der Vorschau

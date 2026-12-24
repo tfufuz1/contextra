@@ -137,7 +137,7 @@ fn key_file_encrypts_and_store_refuses_without_it() {
     let out = run(&["search", "kanarie", "--data-dir", d, "--key-file", k]);
     assert!(out.status.success(), "{out:?}");
 
-    // Verschlüsselt gibt es keinen Plattenbeleg: gelöscht, aber nie `purged`.
+    // Verschlüsselt sagt keine Bytesuche etwas: `purged` allein aus dem Siegel (`D-226`).
     let source = std::fs::canonicalize(docs.path().join("a.txt")).unwrap();
     let source = source.to_str().unwrap();
     let out = run(&["erase", source, "--data-dir", d, "--key-file", k]);
@@ -151,10 +151,11 @@ fn key_file_encrypts_and_store_refuses_without_it() {
         k,
         "--json",
     ]);
-    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["evidence"], "unscanned");
-    assert_eq!(v["stage"], "purging");
+    assert_eq!(v["evidence"], "purged");
+    assert_eq!(v["basis"], "seal");
+    assert_eq!(v["stage"], "purged");
 }
 
 #[test]

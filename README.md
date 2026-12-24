@@ -70,7 +70,7 @@ cargo test -p contextra-store --features fault-injection --test fault --locked
 | [`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md) | Technische Implementierungsspezifikation für `O7 — Single-Truth-8R` (Release 1.0) |
 | [`BACKLOG.md`](BACKLOG.md) | Regeln und Verträge über mehrere Crates; offene Arbeit steht je Crate in dessen `BACKLOG.md` |
 | [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md) | Automatisch generierte Crate-, Abhängigkeits- und Feature-Karte |
-| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister Rev. 25 (`D-180` bis `D-224`, ältere Kennungen als Verzeichnis) |
+| [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) | Entscheidungsregister Rev. 26 (`D-180` bis `D-226`, ältere Kennungen als Verzeichnis) |
 | [`D-211`](docs/entscheidungen/D-211-single-truth-8r-architekturentscheid.md) | Finaler Speicherkern-Entscheid `O7 — Single-Truth-8R`, VoI-Stufenpfad & dreistufige Eskalation |
 | [`D-207`](docs/entscheidungen/D-207-store-kern.md) | Revidierte Abnahmeregeln (§1.5) und Zielentwurf des bedingten Fallbacks Format 9S |
 | [`docs/research/INDEX.md`](docs/research/INDEX.md) | Verzeichnis der Recherchen (informativ) |

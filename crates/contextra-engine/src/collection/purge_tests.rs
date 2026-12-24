@@ -833,3 +833,41 @@ async fn wiederholung_nach_rest_meldet_nicht_purged() {
         crate::ErasureEvidence::Pending
     );
 }
+
+/// `D-226`: Endet die Instanz vor dem Scan, trägt nach dem Öffnen das Siegel den Beleg. Eine
+/// Wiederholung ohne Marken stuft ihn nicht zurück, ein gefundener Rest widerlegt ihn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn verlorener_scan_ergibt_nach_dem_oeffnen_das_siegel_als_grundlage() {
+    use crate::erasure::{ErasureEvidence, PurgeBasis};
+
+    let (_dir, _engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    col.erase_batch(vec![doc.clone()], AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert_eq!(
+        col.erasure_evidence(&doc).await.unwrap(),
+        ErasureEvidence::Unscanned
+    );
+    // Wie nach dem Neustart: Niemand hält mehr Marken.
+    col.erasure.awaiting_scan.lock().clear();
+    let docs = std::slice::from_ref(&doc);
+    col.record_disk_check(docs, crate::DiskFinding::NotCheckable)
+        .await
+        .unwrap();
+    assert!(matches!(
+        col.erasure_evidence(&doc).await.unwrap(),
+        ErasureEvidence::Purged {
+            basis: PurgeBasis::Seal,
+            ..
+        }
+    ));
+    col.record_disk_check(docs, crate::DiskFinding::Residue)
+        .await
+        .unwrap();
+    assert_eq!(
+        col.erasure_evidence(&doc).await.unwrap(),
+        ErasureEvidence::Pending
+    );
+}

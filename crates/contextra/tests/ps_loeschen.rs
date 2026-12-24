@@ -12,7 +12,7 @@ use std::time::Duration;
 use contextra::{
     scan_bytes, Clock, CollectionName, ContextraError, DiskCheck, DocKey, DocumentWrite,
     EraseStage, ErasureEvidence, ExpectedVersion, IngestChunk, ManifestSource, NotCheckable,
-    PurgeDeadline, PurgeSchedule, RecordFlags,
+    PurgeBasis, PurgeDeadline, PurgeSchedule, RecordFlags,
 };
 
 fn name() -> CollectionName {
@@ -226,13 +226,23 @@ async fn encrypted_store_is_not_checkable() {
         Some(DiskCheck::NotPossible(NotCheckable::Encrypted)),
         "{report:?}"
     );
-    // Ohne Plattenscan belegt `verify_erased` nie `Purged` (`B-747`).
+    // Eine Bytesuche kann hier nichts sagen; den Beleg trägt das Siegel des Löschkerns
+    // (`D-226`).
     let verify = db
         .verify_erased(Some(&name()), datei.to_str().unwrap())
         .await
         .unwrap();
-    assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
-    assert_eq!(verify.stage, Some(EraseStage::Purging), "{verify:?}");
+    assert!(
+        matches!(
+            verify.evidence,
+            ErasureEvidence::Purged {
+                basis: PurgeBasis::Seal,
+                ..
+            }
+        ),
+        "{verify:?}"
+    );
+    assert_eq!(verify.stage, Some(EraseStage::Purged), "{verify:?}");
     db.close().await.unwrap();
 
     // Auch die Bytesuche ohne Passphrase erkennt den verschlüsselten Ordner (`keys.hdr`).
@@ -540,6 +550,25 @@ async fn abgebrochener_scan_ergibt_nie_purged() {
     assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
     assert_eq!(verify.stage, Some(EraseStage::Purging), "{verify:?}");
     db.close().await.unwrap();
+
+    // Nach dem Neustart kann kein Scan mehr folgen (die Marken sind mit dem Prozess fort):
+    // Den Beleg trägt dann das Siegel des Löschkerns (`D-226`). Der eingeschleuste Rest muss
+    // vorher weg: Ohne Scan findet ihn niemand, das Siegel prüft keine Inhalte.
+    std::fs::remove_file(&rest).unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    db.resume_erasures().await.unwrap();
+    let verify = db.verify_erased(Some(&name()), source).await.unwrap();
+    assert!(
+        matches!(
+            verify.evidence,
+            ErasureEvidence::Purged {
+                basis: PurgeBasis::Seal,
+                ..
+            }
+        ),
+        "{verify:?}"
+    );
+    db.close().await.unwrap();
 }
 
 /// `B-583`: `segment-loss/` hält nur leere Vermerke. Ein Rest dort verweigert das Siegel und
@@ -686,7 +715,16 @@ async fn verschluesselt_purged_bei_geteiltem_segment() {
             .unwrap();
         assert_eq!(report.stage, Some(EraseStage::Purged), "{dim}: {report:?}");
         let verify = db.verify_erased(Some(&name()), "/akten/weg").await.unwrap();
-        assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+        assert!(
+            matches!(
+                verify.evidence,
+                ErasureEvidence::Purged {
+                    basis: PurgeBasis::Seal,
+                    ..
+                }
+            ),
+            "{verify:?}"
+        );
         db.close().await.unwrap();
 
         let db = open().await.unwrap();

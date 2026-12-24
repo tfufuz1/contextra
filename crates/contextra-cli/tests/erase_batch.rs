@@ -139,12 +139,6 @@ fn kill_waehrend_des_loeschens_wird_fortgesetzt() {
         match json["evidence"].as_str() {
             Some("purged") => assert_eq!(scan.status.code(), Some(0), "Runde {runde}"),
             Some("active") => assert_eq!(scan.status.code(), Some(7), "Runde {runde}"),
-            // Nach dem Abbruch fehlen die Suchmarken: gelöscht, aber ohne Plattenbeleg
-            // (`B-858`). Die Bytes müssen dennoch fort sein, der Beleg nie erfolgreich.
-            Some("unscanned") => {
-                assert_eq!(scan.status.code(), Some(0), "Runde {runde}");
-                assert_eq!(beleg.status.code(), Some(7), "Runde {runde}");
-            }
             other => panic!("Runde {runde}: halber Zustand {other:?}"),
         }
     }

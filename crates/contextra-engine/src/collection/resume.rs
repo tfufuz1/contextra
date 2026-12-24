@@ -22,7 +22,7 @@ use crate::erasure::driver::{
     decode_intent, decode_intent_key, intent_key, kept_key, slots_key, Receipt, INTENT_PREFIX,
 };
 use crate::erasure::{
-    kernel, DiskFinding, EraseOptions, ErasureBacklog, ErasureEvidence, ErasureReceipt,
+    kernel, DiskFinding, EraseOptions, ErasureBacklog, ErasureEvidence, ErasureReceipt, PurgeBasis,
 };
 
 /// Kleinster und größter Abstand zwischen zwei Versuchen des Workers.
@@ -118,6 +118,7 @@ impl CollectionHandle {
                     exceptions: Some(job.exceptions.clone()),
                     derived_kept: Some(derived_kept),
                     disk_finding: DiskFinding::Open,
+                    older_format: false,
                 };
                 ops.push(StagedOp::KvPut {
                     key: Receipt::key(&self.install_key, tenant, col, &hex)?,
@@ -169,9 +170,32 @@ impl CollectionHandle {
         }))
     }
 
+    /// Merkt, dass diese Instanz die Löschung angenommen hat: Ihr Aufrufer kann die Platte
+    /// noch durchsuchen.
+    pub(super) fn await_scan(&self, doc_key: &DocKey) {
+        self.erasure
+            .awaiting_scan
+            .lock()
+            .insert((self.tenant, self.col, doc_key.clone()));
+    }
+
+    /// `true`: Der Beleg wartet auf einen Scan, der nie mehr kommt. Die Marken lagen nur im
+    /// Speicher der Instanz, die die Löschung angenommen hat (`D-226`).
+    fn scan_lost(&self, doc_key: &DocKey, receipt: &Receipt) -> bool {
+        receipt.disk_finding == DiskFinding::Open
+            && !receipt.older_format
+            && !self.erasure.awaiting_scan.lock().contains(&(
+                self.tenant,
+                self.col,
+                doc_key.clone(),
+            ))
+    }
+
     /// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`, `D-222` Nr. 9).
     /// [`Self::erasure_evidence`] meldet für diese Dokumente nur mit
-    /// [`DiskFinding::Clean`] `Purged`. Dokumente ohne Beleg bleiben unberührt.
+    /// [`DiskFinding::Clean`] oder [`DiskFinding::SealOnly`] `Purged`. Dokumente ohne Beleg
+    /// bleiben unberührt. Ein schon verlorener Scan wird durch [`DiskFinding::NotCheckable`]
+    /// nicht zurückgestuft: Eine Wiederholung nach einem Abbruch hat keine Marken.
     ///
     /// # Fehler
     /// Store- und Commit-Fehler; `Closed` nach dem Schließen.
@@ -179,13 +203,24 @@ impl CollectionHandle {
         self.ensure_open()?;
         for doc_key in doc_keys {
             let _doc = self.doc_locks.write(self.tenant, self.col, doc_key).await;
-            self.amend_receipts(std::slice::from_ref(doc_key), |receipt| {
-                // Einen gefundenen Rest widerlegt nur ein Scan, nicht sein Ausbleiben.
-                if receipt.disk_finding != DiskFinding::Residue || finding == DiskFinding::Clean {
-                    receipt.disk_finding = finding;
-                }
-            })
-            .await?;
+            let lost = self
+                .receipt(doc_key)
+                .await?
+                .is_some_and(|receipt| self.scan_lost(doc_key, &receipt));
+            if !(lost && finding == DiskFinding::NotCheckable) {
+                self.amend_receipts(std::slice::from_ref(doc_key), |receipt| {
+                    // Einen gefundenen Rest widerlegt nur ein Scan, nicht sein Ausbleiben.
+                    if receipt.disk_finding != DiskFinding::Residue || finding == DiskFinding::Clean
+                    {
+                        receipt.disk_finding = finding;
+                    }
+                })
+                .await?;
+                self.erasure
+                    .awaiting_scan
+                    .lock()
+                    .remove(&(self.tenant, self.col, doc_key.clone()));
+            }
         }
         Ok(())
     }
@@ -262,17 +297,21 @@ impl CollectionHandle {
                 records: records.len(),
             });
         }
-        Ok(match self.receipt(doc_key).await? {
-            Some(receipt) => match receipt.disk_finding {
-                DiskFinding::Clean => ErasureEvidence::Purged {
-                    erasure_id: hex_id(receipt.id),
-                    completed_at_ms: receipt.completed_at_ms,
-                },
-                // Der Plattenscan widerlegt den Beleg.
-                DiskFinding::Residue => ErasureEvidence::Pending,
-                DiskFinding::Open | DiskFinding::NotCheckable => ErasureEvidence::Unscanned,
-            },
-            None => ErasureEvidence::Unknown,
+        let Some(receipt) = self.receipt(doc_key).await? else {
+            return Ok(ErasureEvidence::Unknown);
+        };
+        let basis = match receipt.disk_finding {
+            DiskFinding::Clean => PurgeBasis::ContentScan,
+            DiskFinding::SealOnly => PurgeBasis::Seal,
+            DiskFinding::Open if self.scan_lost(doc_key, &receipt) => PurgeBasis::Seal,
+            // Der Plattenscan widerlegt den Beleg.
+            DiskFinding::Residue => return Ok(ErasureEvidence::Pending),
+            DiskFinding::Open | DiskFinding::NotCheckable => return Ok(ErasureEvidence::Unscanned),
+        };
+        Ok(ErasureEvidence::Purged {
+            erasure_id: hex_id(receipt.id),
+            completed_at_ms: receipt.completed_at_ms,
+            basis,
         })
     }
 

@@ -11,7 +11,7 @@ use crate::{protocol::McpError, server::McpServer, validation::validate_collecti
 use contextra::DocKey;
 use contextra::{
     CollectionHandle, Contextra, DerivedPolicy, DiskCheck, EraseOptions, EraseStage,
-    ErasureEvidence, ErasureReason, NotCheckable, SourceEraseOptions,
+    ErasureEvidence, ErasureReason, NotCheckable, PurgeBasis, SourceEraseOptions,
 };
 use contextra_types::AwaitLevel;
 use serde_json::{json, Value};
@@ -271,17 +271,26 @@ impl McpServer {
         let col = self.require_collection(collection).await?;
         let key = doc_key(check_id(id)?)?;
         let evidence = col.erasure_evidence(&key).await.map_err(McpError::from)?;
+        let mut basis = None;
         let (state, erasure_id, completed_at_ms) = match evidence {
             ErasureEvidence::Unknown => ("unknown", None, None),
             ErasureEvidence::Active => ("active", None, None),
             ErasureEvidence::Retired { .. } => ("retired", None, None),
             ErasureEvidence::Pending => ("pending", None, None),
-            // Gelöscht, aber ohne Plattenbeleg (verschlüsselt oder Scan offen): nie `purged`.
+            // Gelöscht, aber der Plattenscan steht aus oder konnte nichts prüfen: nie `purged`.
             ErasureEvidence::Unscanned => ("unscanned", None, None),
             ErasureEvidence::Purged {
                 erasure_id,
                 completed_at_ms,
-            } => ("purged", Some(erasure_id), Some(completed_at_ms)),
+                basis: found,
+            } => {
+                basis = Some(match found {
+                    PurgeBasis::ContentScan => "content_scan",
+                    PurgeBasis::Seal => "seal",
+                    _ => "unbekannt",
+                });
+                ("purged", Some(erasure_id), Some(completed_at_ms))
+            }
             other => {
                 return Err(McpError::internal_error(format!(
                     "unbekannter Löschbeleg {other:?}"
@@ -311,6 +320,7 @@ impl McpServer {
             "state": state,
             "pending": state == "pending",
             "purged": state == "purged",
+            "basis": basis,
             "erasure_id": erasure_id,
             "completed_at_ms": completed_at_ms,
             "exceptions": exceptions,
