@@ -411,11 +411,16 @@ fn run_cycle(c: &Cycle) -> std::result::Result<u64, String> {
     })
 }
 
+/// Ein unlesbarer Wert ist ein Fehler, sonst liefe still nur das Standardbudget.
+#[allow(clippy::disallowed_methods)] // Testbudget aus der Umgebung, keine Kernlogik.
 fn cycle_budget() -> usize {
-    std::env::var("CONTEXTRA_CRASH_CYCLES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(DEFAULT_CYCLES)
+    match std::env::var("CONTEXTRA_CRASH_CYCLES") {
+        Err(std::env::VarError::NotPresent) => DEFAULT_CYCLES,
+        value => value
+            .map_err(|e| e.to_string())
+            .and_then(|v| v.parse().map_err(|e| format!("{v:?}: {e}")))
+            .unwrap_or_else(|e| panic!("CONTEXTRA_CRASH_CYCLES ist keine Zahl: {e}")),
+    }
 }
 
 /// Erst je ein Zyklus an jeder Stelle eines Skripts, dann zufällige Stellen weiterer Skripte.
