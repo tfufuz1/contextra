@@ -698,7 +698,8 @@ async fn b511_commit_window_preserves_segment_on_manifest_poison() {
         .collect();
 
     // Schreibvorgang auf MANIFEST vergiften, nachdem das neue Segment umbenannt wurde.
-    vfs.fail_write(&data_dir.join("MANIFEST"), 0, ErrKind::Io);
+    // Die Temp-Datei entsteht noch (1), erst ihr Inhalt scheitert.
+    vfs.fail_write(&data_dir.join("MANIFEST"), 1, ErrKind::Io);
 
     let res = commit_window(&store.flush_ctx, &inputs, merged).await;
     assert!(

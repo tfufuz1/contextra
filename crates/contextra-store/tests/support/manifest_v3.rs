@@ -53,10 +53,6 @@ impl ManifestFile {
         self.u64(RETIRED_HWM_SEQ)
     }
 
-    pub fn set_retired_hwm_seq(&mut self, seq: u64) {
-        self.set(RETIRED_HWM_SEQ, seq);
-    }
-
     /// Kennung für die nächste SSTable.
     pub fn next_sst_id(&self) -> u64 {
         self.u64(NEXT_SST_ID)

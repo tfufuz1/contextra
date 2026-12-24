@@ -465,15 +465,18 @@ fn b528_absturzzyklen_gegen_lsm_storage() {
 /// Positivkontrolle (`R-12`): Ein Prüfling ohne `fdatasync` muss auffallen.
 #[test]
 fn b528_positivkontrolle_verschluckter_sync_faellt_auf() {
+    // Abstürze mitten im Skript: Ein beendeter Lauf schriebe beim `close` alles in SSTables und
+    // `MANIFEST`, und beide sichert `fsync`, nicht `fdatasync`.
     let finding = (1..=8).find_map(|seed| {
-        run_cycle(&Cycle {
+        let cycle = |crash_at, swallow_sync| Cycle {
             seed,
-            crash_at: u64::MAX,
+            crash_at,
             policy: CrashPolicy::DropUnsynced,
             recovery_crash: None,
-            swallow_sync: true,
-        })
-        .err()
+            swallow_sync,
+        };
+        let ops = run_cycle(&cycle(u64::MAX, false)).unwrap();
+        (1..8).find_map(|part| run_cycle(&cycle(ops * part / 8, true)).err())
     });
     let finding = finding.expect("Prüfung ist blind: fehlender Sync blieb unbemerkt");
     println!("B-528 Rot-Probe: {finding}");

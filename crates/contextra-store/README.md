@@ -40,6 +40,8 @@ Beim Öffnen entscheidet `src/lsm/recovery.rs` je Befund am WAL-Ende:
 | Schaden in der letzten Schreibgruppe | `WalTailPolicy`: `Quarantine` (Standard, sichert alles ab der Stelle) oder `Fail` |
 | Schaden vor der bestätigten Grenze eines späteren Frames | Öffnen schlägt mit `WalCorruption` fehl (`B-551`) |
 
+Das `MANIFEST` nennt, bis wohin das WAL beim letzten Flush dauerhaft war (`B-588`). Endet oder bricht das WAL davor, oder fehlt dieses Segment, ist das `WalCorruption` unter jeder `WalTailPolicy`.
+
 In jedem früheren Segment ist Schaden immer `WalCorruption`, ebenso eine Lücke zwischen zwei Segmenten (`B-587`). Ein WAL anderer Version als 2 wird mit `UnsupportedStoreVersion` abgelehnt, bevor sich etwas ändert.
 
 ## Module (alter Kern)

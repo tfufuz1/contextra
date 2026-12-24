@@ -32,7 +32,9 @@ async fn b514_manifest_partial_write_poisons_manifest_and_health() {
     store.commit(tx1).await.expect("commit 1");
 
     // Nächsten Schreibvorgang auf MANIFEST mit EIO (PartialWrite) fehlschlagen lassen.
-    vfs.fail_write(&data_dir.join("MANIFEST"), 0, ErrKind::Io);
+    // Die Temp-Datei entsteht noch (1), erst ihr Inhalt scheitert: Nur dann ist offen, was auf der
+    // Platte steht.
+    vfs.fail_write(&data_dir.join("MANIFEST"), 1, ErrKind::Io);
 
     let flush_res = store.force_flush().await;
     assert!(flush_res.is_err(), "Flush muss bei MANIFEST-EIO scheitern");

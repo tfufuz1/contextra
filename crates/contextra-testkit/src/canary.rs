@@ -92,7 +92,8 @@ pub fn classify(relative: &Path) -> FileKind {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    if name == "MANIFEST" || name == "MANIFEST.v1.bak" || name.starts_with("MANIFEST.") {
+    // `.MANIFEST.*.tmp` ist die noch nicht umbenannte nächste Fassung.
+    if name == "MANIFEST" || name.starts_with("MANIFEST.") || name.starts_with(".MANIFEST.") {
         return FileKind::Manifest;
     }
     if name.ends_with(".sst") || name.contains(".sst.") {

@@ -76,34 +76,6 @@ async fn t_apply_2_invariant_violation_fails_open_with_wal_apply_failed() {
 }
 
 #[tokio::test]
-async fn i12_wal_checkpoint_truncation_detected_fail_stop() {
-    let dir = tempdir().unwrap();
-    let cfg = LsmConfig {
-        path: dir.path().to_path_buf(),
-        ..Default::default()
-    };
-    let s = LsmStorage::open(cfg.clone()).await.unwrap();
-    s.put(TxId::new(1), b"k1", b"v1").await.unwrap();
-    s.commit(TxId::new(1)).await.unwrap();
-    s.flush().await.unwrap();
-    drop(s);
-
-    // Der Schnitt behauptet Sequenz 999, das Einspielen erreicht nur 1.
-    let mut manifest = crate::manifest_v3::ManifestFile::read(dir.path());
-    manifest.set_retired_hwm_seq(999);
-    manifest.write(dir.path());
-
-    let err = LsmStorage::open(cfg)
-        .await
-        .err()
-        .expect("I-12: truncation below retired_hwm_seq must fail-stop");
-    assert!(
-        matches!(err, ContextraError::WalTruncationDetected { .. }),
-        "expected WalTruncationDetected, got {err:?}"
-    );
-}
-
-#[tokio::test]
 async fn d92_rejects_legacy_store_without_touching_directory() {
     let dir = tempdir().unwrap();
     std::fs::write(dir.path().join("SALT"), [0x11u8; 32]).unwrap();

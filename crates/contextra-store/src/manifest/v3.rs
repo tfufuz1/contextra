@@ -64,6 +64,8 @@ const MAX_EXTENSIONS: usize = 4_096;
 
 const INCOMPAT_SINGLE_TRUTH_8R: u32 = 0x0001;
 const INCOMPAT_ENCRYPTED: u32 = 0x0002;
+/// Ende des Felds `incompat_flags`.
+const FLAGS_END: usize = 56;
 
 /// Ein Leser, der die Erweiterung nicht kennt, darf den Store nicht öffnen.
 const EXT_CRITICAL: u16 = 0x0001;
@@ -884,6 +886,25 @@ pub(crate) fn check_format(vfs: &dyn Vfs, dir: &Path) -> Result<()> {
     let mut magic = [0u8; MAGIC.len()];
     let got = read_full(file.as_ref(), &mut magic)?;
     check_magic(magic.get(..got).unwrap_or_default())
+}
+
+/// `true`, wenn das `MANIFEST` in `dir` einen MAC trägt, der Store also verschlüsselt ist. Ein
+/// verändertes Bit fällt erst beim Öffnen auf; hier entscheidet es nur über die Fehlerart.
+///
+/// # Errors
+/// Lesefehler. Ein fehlendes oder zu kurzes `MANIFEST` ist `false`.
+pub(crate) fn is_encrypted(vfs: &dyn Vfs, dir: &Path) -> Result<bool> {
+    let path = dir.join(FILE_NAME);
+    if !vfs.exists(&path)? {
+        return Ok(false);
+    }
+    let file = vfs.open(&path, &VfsOpenOptions::read_only())?;
+    let mut head = [0u8; FLAGS_END];
+    if read_full(file.as_ref(), &mut head)? < FLAGS_END {
+        return Ok(false);
+    }
+    let flags = head.last_chunk::<4>().map_or(0, |b| u32::from_le_bytes(*b));
+    Ok(flags & INCOMPAT_ENCRYPTED != 0)
 }
 
 /// Füllt `buf` ab Offset 0 und liefert die gelesene Länge; weniger nur am Dateiende.

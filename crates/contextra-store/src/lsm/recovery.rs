@@ -221,7 +221,7 @@ pub(super) async fn directory_is_pristine(
     Ok(true)
 }
 
-/// `true`, wenn ein WAL-Segment verschlüsselt ist. Ohne Passphrase und ohne `keys.hdr` fiele
+/// `true`, wenn ein WAL-Segment verschlüsselt ist (das `MANIFEST` prüft der Aufrufer). Ohne Passphrase und ohne `keys.hdr` fiele
 /// das sonst erst auf, nachdem das Öffnen Dateien verändert hat.
 async fn holds_ciphertext(
     store_io: &crate::io_seam::StoreIo,
@@ -282,17 +282,19 @@ async fn preflight(
         }
         None => true,
     };
+    // Erst der Geheimtext, dann `keys.hdr`: Entsteht der Store gerade nebenher, ist `keys.hdr`
+    // älter als jeder Geheimtext und wird nicht übersehen.
+    let ciphertext = config.encryption_passphrase.is_none()
+        && vfs.exists(&config.path)?
+        && (crate::manifest::v3::is_encrypted(vfs.as_ref(), &config.path)?
+            || holds_ciphertext(store_io, &config.path).await?);
     let has_keys = vfs.exists(&config.path.join(contextra_crypto::keys_file::KEYS_FILE))?;
     if config.encryption_passphrase.is_none() && has_keys {
         return Err(ContextraError::InvalidInput(
             "Store ist verschlüsselt (keys.hdr), aber keine Passphrase angegeben".into(),
         ));
     }
-    let orphaned_ciphertext = !has_keys
-        && config.encryption_passphrase.is_none()
-        && vfs.exists(&config.path)?
-        && holds_ciphertext(store_io, &config.path).await?;
-    if !has_keys && (!pristine || orphaned_ciphertext) {
+    if !has_keys && (!pristine || ciphertext) {
         return Err(ContextraError::UnsupportedStoreVersion {
             found: "verschlüsselter Store ohne keys.hdr".into(),
         });
@@ -715,10 +717,7 @@ impl LsmStorage {
         let quarantine_files = count_quarantine_files(&store_io, &config.path)?;
         let mut current_tag = wal_checkpoint.map_or([0u8; 16], |cp| cp.anchor_tag);
         let sst_hwm = crate::manifest::wire_seq_to_commit(max_sst_seq);
-        let base_checkpoint_seq = wal_checkpoint
-            .map_or(CommitSeq::ZERO, |cp| cp.retired_hwm_seq)
-            .max(manifest_applied_seq);
-        let mut next_expected_seq = base_checkpoint_seq.next().unwrap_or(base_checkpoint_seq);
+        let mut next_expected_seq = manifest_applied_seq.next().unwrap_or(manifest_applied_seq);
         let mut highest_seq = manifest_applied_seq.max(sst_hwm);
 
         let mut open_report = OpenReport {
@@ -920,7 +919,7 @@ impl LsmStorage {
 
                 // 3. `TimeIndex`, `replay_memtable` & inkrementeller Flush je Batch.
                 for batch in &replay_chunk {
-                    if batch.commit_seq > base_checkpoint_seq
+                    if batch.commit_seq > manifest_applied_seq
                         && time_index
                             .entries()
                             .last()
@@ -1044,17 +1043,6 @@ impl LsmStorage {
                 current_tag,
             ));
             note_wal_tail(&mut open_report, seg_rep);
-        }
-
-        // I-12: Replay-Ende unter retired_hwm_seq ist immer fail-stop (`WalTruncationDetected`).
-        if let Some(cp) = wal_checkpoint {
-            if highest_seq < cp.retired_hwm_seq {
-                let mut expected = [0u8; 32];
-                expected[0..8].copy_from_slice(&cp.retired_hwm_seq.as_u64().to_le_bytes());
-                let mut observed = [0u8; 32];
-                observed[0..8].copy_from_slice(&highest_seq.as_u64().to_le_bytes());
-                return Err(ContextraError::wal_truncation_detected(expected, observed));
-            }
         }
 
         sstables_vec.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);

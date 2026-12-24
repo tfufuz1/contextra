@@ -756,7 +756,9 @@ async fn vorabfuellung_zaehlt_und_gibt_seiten_frei() {
             stats.wal_bytes
         );
         assert_eq!(stats.wal_inline_prezero_total, 1, "Reserve {reserve}");
-        let advised = disk.vfs.hooks.advised.lock().clone();
+        // Das `MANIFEST` gibt seine Seiten ebenfalls frei, hier zählt nur das WAL.
+        let mut advised = disk.vfs.hooks.advised.lock().clone();
+        advised.retain(|(name, ..)| name.ends_with(".wal"));
         assert!(
             matches!(advised.as_slice(), [(name, from, len)]
                 if name == "wal_000001.wal"

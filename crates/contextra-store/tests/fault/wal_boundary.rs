@@ -170,7 +170,8 @@ async fn crash_between_wal_sync_and_publication() {
         for policy in [CrashPolicy::DropUnsynced, CrashPolicy::PartialNamespace] {
             let mut disk = Disk::new();
             let (s, acked) = two_tables_and_a_wal(&disk).await;
-            disk.vfs.inner.crash_after(at);
+            let start = disk.vfs.inner.op_count();
+            disk.vfs.inner.crash_after(start + at);
             let compacted = s.maybe_compact().await;
             let after = disk.vfs.inner.restart(policy.clone());
             disk.vfs.inner.crash_after(0);
@@ -216,7 +217,9 @@ async fn crash_while_old_segments_are_removed() {
         for policy in [CrashPolicy::DropUnsynced, CrashPolicy::PartialNamespace] {
             let mut disk = Disk::seeded(at);
             let (s, acked) = fill(disk.open(small(&disk)).await).await;
-            disk.vfs.inner.crash_after(at);
+            // `crash_after` zählt ab dem Anlegen, nicht ab hier.
+            let start = disk.vfs.inner.op_count();
+            disk.vfs.inner.crash_after(start + at);
             let flushed = s.flush().await;
             let after = disk.vfs.inner.restart(policy.clone());
             disk.vfs.inner.crash_after(0);
