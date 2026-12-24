@@ -194,6 +194,9 @@ mod tests {
         open(encrypted.path(), &keyed).await.unwrap();
         let err = open(encrypted.path(), &none).await.unwrap_err();
         assert!(err.to_string().contains("verschlüsselt"), "{err}");
+        let falsch = env(&[(PASSPHRASE_VAR, "ein-anderes-geheimnis-mit-32-bytes-laenge")]);
+        let err = open(encrypted.path(), &falsch).await.unwrap_err();
+        assert!(!err.to_string().contains("ein-anderes"), "{err}");
         open(encrypted.path(), &keyed).await.unwrap();
 
         let plain = tempfile::tempdir().unwrap();
