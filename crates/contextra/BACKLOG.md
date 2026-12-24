@@ -10,6 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-767` | P1 | **`content_scan` für nie durchsuchte Dokumente:** `erase_batch`/`purge` schreiben den Scanbefund in die Belege aller Stapelschlüssel, auch ohne eigene Marke oder mit Fehlerergebnis (`src/erase.rs`, `checked`, `record_check`). Ein offener Beleg eines früher abgebrochenen Dokuments wird so `Purged` mit `basis=content_scan`. | — | `L-5` | Statisch geprüft |
 | `B-766` | P3 | **Keine personenbezogene Suche:** Die Bibliothek löscht nach Dokument, Collection, Mandant. Die Zuordnung Person → Quelle führt die Host-Anwendung; Anleitung und API-Doku nennen das. Eine Subjektkennung in der API wäre die Voraussetzung für `KIND_SUBJECT` (`D-229`). | — | `SPEC §9` | Statisch geprüft |
 | `B-765` | P2 | **`DerivedPolicy::Keep`:** Behaltene Ableitungen können Personenbezug tragen. Wahl nur mit ausdrücklicher Bestätigung, Beleg nennt Zahl und Ausnahme, API-Doku nennt die Voraussetzung (anonym oder eigene Rechtsgrundlage); `Reject` bleibt Vorgabe. | — | `L-8` | Ungeprüft |
 | `B-764` | P2 | **Aufbewahrungsfrist für Löschbelege:** `erase-receipt:` und Proofs sind pseudonymisierte Daten. Konfigurierbare Frist (Vorschlag 3 Jahre), Entfernung über den Fristlauf, `verify-erased` meldet danach ehrlich „unbekannt“. | — | `INV-DELETE-5` | Ungeprüft |
