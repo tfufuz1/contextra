@@ -59,6 +59,109 @@ impl LsmStorage {
         }
         res
     }
+
+    /// Ein Durchlauf der Löschfrist (`INV-DELETE-5`): flusht eine MemTable, die die halbe Frist
+    /// alt ist, und verdichtet, was überfällig ist.
+    ///
+    /// Der Hintergrundtakt des Stores tut dasselbe; kurzlebige Aufrufer rufen es vor dem
+    /// Schließen auf. Ein Lese-Snapshot unter dem Grabstein schiebt die Verdichtung auf.
+    ///
+    /// # Errors
+    /// Flush- und Verdichtungsfehler.
+    pub async fn run_deadline_maintenance(&self) -> Result<()> {
+        self.pipeline.ensure_unpoisoned()?;
+        flush_overdue(&self.flush_ctx, self.config.compaction.tombstone_deadline).await?;
+        // Beschränkt, falls ein Merge eine Altfassung behalten muss (`MergeOperator`-Fehler).
+        for _ in 0..DEADLINE_PASSES {
+            let overdue = self
+                .compaction_engine
+                .has_expired(&self.sstables.read().await);
+            if !overdue || !self.maybe_compact().await? {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Höchstzahl der Fristverdichtungen je Durchlauf.
+const DEADLINE_PASSES: usize = 4;
+
+/// Untergrenze des Fristtakts; `check_interval = 0` darf den Store nicht heißlaufen lassen.
+const DEADLINE_TICK_MIN: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// Anteil der Frist, um den der Zeitstand im `MANIFEST` höchstens hinterherläuft.
+const CLOCK_HEARTBEAT_FRACTION: u32 = 24;
+
+/// Flusht, wenn die älteste MemTable die halbe Frist erreicht hat. Die zweite Hälfte bleibt der
+/// Verdichtung.
+async fn flush_overdue(
+    ctx: &crate::lsm::ops::compaction::FlushCtx,
+    deadline: std::time::Duration,
+) -> Result<()> {
+    let born = {
+        let state = ctx.deps.state.read().await;
+        state
+            .immutable_memtables
+            .iter()
+            .chain(std::iter::once(&state.memtable))
+            .filter(|mt| mt.size() > 0)
+            .map(|mt| mt.born_ms())
+            .filter(|ms| *ms != 0)
+            .min()
+    };
+    let half = u64::try_from((deadline / 2).as_millis()).unwrap_or(u64::MAX);
+    let now = ctx.deps.manifest.deadline_clock().now_unix_ms();
+    match born {
+        Some(born) if now >= born.saturating_add(half) => {
+            crate::lsm::ops::compaction::flush(ctx).await
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Hält den Zeitstand im `MANIFEST` aktuell: Ohne ihn begänne die Frist nach einem Absturz oder
+/// bei zurückgestellter Uhr wieder beim letzten Schreibvorgang (`INV-CLOCK-1`).
+async fn persist_clock(
+    ctx: &crate::lsm::ops::compaction::FlushCtx,
+    deadline: std::time::Duration,
+) -> Result<()> {
+    let step = u64::try_from((deadline / CLOCK_HEARTBEAT_FRACTION).as_millis()).unwrap_or(u64::MAX);
+    let manifest = &ctx.deps.manifest;
+    let now = manifest.deadline_clock().now_unix_ms();
+    if now < manifest.state().clock_hwm_unix_ms().saturating_add(step) {
+        return Ok(());
+    }
+    crate::lsm::lock_order::operation(async {
+        let _catalog = ctx.deps.catalog_mutex.lock().await;
+        manifest
+            .publish(crate::manifest::ManifestEdit::default())
+            .await
+    })
+    .await
+}
+
+/// Takt der Löschfrist (`B-593`): läuft auch, wenn niemand schreibt.
+pub(crate) async fn run_deadline_loop(
+    ctx: crate::lsm::ops::compaction::FlushCtx,
+    interval: std::time::Duration,
+    deadline: std::time::Duration,
+    cancel: tokio_util::sync::CancellationToken,
+) {
+    let interval = interval.max(DEADLINE_TICK_MIN);
+    while !cancel.is_cancelled() && !ctx.deps.pipeline.is_poisoned() {
+        // Ein laufender Flush wird nie mitten im Schreiben abgebrochen.
+        if let Err(error) = flush_overdue(&ctx, deadline).await {
+            tracing::error!(%error, "Frist-Flush fehlgeschlagen, neuer Versuch im nächsten Takt");
+        }
+        if let Err(error) = persist_clock(&ctx, deadline).await {
+            tracing::warn!(%error, "Zeitstand nicht festgehalten");
+        }
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            () = tokio::time::sleep(interval) => {}
+        }
+    }
 }
 
 /// Untere und obere Grenze des Backoffs nach einem fehlgeschlagenen Auto-Flush (ST-18).

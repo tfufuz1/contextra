@@ -366,7 +366,7 @@ impl LsmStorage {
     }
 
     pub(super) async fn open_full(
-        config: LsmConfig,
+        mut config: LsmConfig,
         merge_operator: Option<Arc<dyn MergeOperator>>,
         recovery_policy: super::config::RecoveryPolicy,
         applier: Arc<dyn CommitApplier>,
@@ -451,6 +451,14 @@ impl LsmStorage {
         };
 
         let health = Arc::new(super::health::HealthState::default());
+        // `INV-DELETE-5`: `Regulated` verkürzt die Löschfrist, nie verlängert es sie.
+        if config.profile == Some(contextra_types::DeploymentProfile::Regulated) {
+            let regulated = std::time::Duration::from_secs(
+                u64::from(contextra_types::PURGE_DEADLINE_HOURS_REGULATED) * 3600,
+            );
+            config.compaction.tombstone_deadline =
+                config.compaction.tombstone_deadline.min(regulated);
+        }
         let clock_arc: Arc<dyn contextra_ports::Clock> = Arc::clone(&env.clock);
         let clock_lock = Arc::new(parking_lot::RwLock::new(Arc::clone(&clock_arc)));
         let metrics_sink_container = Arc::new(parking_lot::RwLock::new(Arc::new(
@@ -1011,6 +1019,9 @@ impl LsmStorage {
                     } else {
                         apply_batch_to_memtable(&replay_memtable, batch);
                     }
+                    if replay_memtable.size() > 0 {
+                        replay_memtable.mark_born(batch.commit_unix_ms);
+                    }
 
                     // T-APPLY-1 (`D-90`): Inkrementeller SSTable-Flush bei Budgetüberschreitung während WAL-Replay.
                     if replay_memtable.size() as u64 >= replay_flush_threshold {
@@ -1021,6 +1032,8 @@ impl LsmStorage {
                             offset: reader.offset(),
                         });
                         let sst_path = manifest.allocate_sst().await?;
+                        let mut staleness =
+                            crate::compaction::deadline::Staleness::new(sstables_vec.clone());
                         let mut builder = SstableBuilder::create_with_vfs(
                             &sst_path,
                             key_manager.clone(),
@@ -1028,7 +1041,11 @@ impl LsmStorage {
                         )
                         .await?
                         .with_max_seq_override(batch.commit_seq.as_u64());
+                        let mut previous: Option<Bytes> = None;
                         for (k, v, seq, tx) in replay_memtable.iter() {
+                            let versions = if previous.as_ref() == Some(&k) { 2 } else { 1 };
+                            staleness.observe(&k, versions, seq & TOMBSTONE_BIT != 0);
+                            previous = Some(k.clone());
                             builder.add(&k, &v, seq, tx).await?;
                         }
                         let (_metadata, witness) = builder.finish_durable().inspect_err(|err| {
@@ -1043,8 +1060,13 @@ impl LsmStorage {
                             Arc::clone(&vfs),
                         )
                         .await?;
+                        let stamp = staleness.stamp(
+                            replay_memtable.born_ms(),
+                            manifest.deadline_clock().now_unix_ms(),
+                        );
+                        reader.set_oldest_tombstone_ms(stamp);
                         manifest
-                            .publish(ManifestEdit::default().add_sst(witness, 0))
+                            .publish(ManifestEdit::default().add_sst(witness, stamp))
                             .await?;
                         sstables_vec.push(Arc::new(reader));
                         replay_memtable = MemTable::new();
@@ -1076,6 +1098,10 @@ impl LsmStorage {
         }
 
         sstables_vec.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
+        let published = manifest.state();
+        for sst in &sstables_vec {
+            sst.set_oldest_tombstone_ms(published.oldest_tombstone_ms(sst.file_path()));
+        }
         open_report.visible_seq = highest_seq;
 
         // WPS-10: Stage-SSTs ohne dauerhaften `CompactCutover` austragen. Erst das Manifest,
@@ -1188,6 +1214,7 @@ impl LsmStorage {
         .with_pressure_rx(pressure_rx.clone())
         .with_vfs(Arc::clone(&vfs))
         .with_clock(Arc::clone(&clock_arc))
+        .with_deadline_clock(manifest.deadline_clock())
         .with_erase_filter(
             Arc::clone(erasure.gate_ref()),
             erasure.global_collapse_handle(),
@@ -1265,6 +1292,7 @@ impl LsmStorage {
             initial_seq: highest_seq,
             initial_time_index: time_index,
             persisted_time_entries,
+            deadline_clock: manifest.deadline_clock(),
             active_seg_id,
             active_seg_path,
             active_seg_offset,
@@ -1379,6 +1407,13 @@ impl LsmStorage {
             storage.flush_ctx.clone(),
             Arc::clone(&storage.flush_notify),
             Arc::clone(&storage.health),
+            spawner.cancel_token(),
+        ));
+        // `B-593`: Frist auch bei ruhendem Store.
+        spawner.spawn(super::flush::run_deadline_loop(
+            storage.flush_ctx.clone(),
+            storage.config.compaction.check_interval,
+            storage.config.compaction.tombstone_deadline,
             spawner.cancel_token(),
         ));
         // `D-98`: Reserve anlegen. Fehlt der Platz, öffnet der Store lesend statt zu scheitern.

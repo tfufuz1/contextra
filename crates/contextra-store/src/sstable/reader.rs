@@ -392,6 +392,9 @@ pub struct SstableReader {
     /// können Versionen mit `seq < history_floor` verworfen worden sein. Nur im Speicher;
     /// beim Öffnen 0, denn jeder Leser eines neuen Prozesses liegt über allen Altdaten.
     history_floor: AtomicU64,
+    /// Entstehung des ältesten Grabsteins bzw. der ältesten Ablösung in ms seit 1970 (`B-593`),
+    /// 0 ohne. Dauerhaft steht der Wert im `MANIFEST`, nicht in der Datei.
+    oldest_tombstone_ms: AtomicU64,
     /// Zwischenspeicher für [`Self::first_data_key`].
     pub(super) first_data_key: std::sync::OnceLock<Option<Bytes>>,
 }
@@ -893,6 +896,7 @@ impl SstableReader {
             has_crc,
             format_version,
             history_floor: AtomicU64::new(0),
+            oldest_tombstone_ms: AtomicU64::new(0),
             first_data_key: std::sync::OnceLock::new(),
         })
     }
@@ -1196,6 +1200,20 @@ impl SstableReader {
             }
         }
         Ok(out)
+    }
+
+    /// Ob Bloom-Filter und Schlüsselbereich `key` zulassen (Fehltreffer möglich).
+    pub(crate) fn may_contain_key(&self, key: &[u8]) -> bool {
+        self.first_candidate_block(key).is_some()
+    }
+
+    pub(crate) fn oldest_tombstone_ms(&self) -> u64 {
+        self.oldest_tombstone_ms.load(Ordering::Acquire)
+    }
+
+    /// Vor der Veröffentlichung im Katalog aufrufen.
+    pub(crate) fn set_oldest_tombstone_ms(&self, unix_ms: u64) {
+        self.oldest_tombstone_ms.store(unix_ms, Ordering::Release);
     }
 
     /// Erster Block, der `key` enthalten kann; `None`, wenn Bloom-Filter oder

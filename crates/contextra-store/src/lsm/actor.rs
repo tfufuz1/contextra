@@ -144,6 +144,8 @@ pub struct ActorInit {
     pub initial_time_index: TimeIndex,
     /// So viele Einträge von [`Self::initial_time_index`] stehen schon in Katalogzeilen.
     pub(crate) persisted_time_entries: usize,
+    /// Fristuhr des Stores für das Alter der MemTables (`B-593`).
+    pub(crate) deadline_clock: Arc<crate::compaction::deadline::DeadlineClock>,
     pub active_seg_id: u32,
     pub active_seg_path: PathBuf,
     pub active_seg_offset: u64,
@@ -385,6 +387,7 @@ impl Mfw5PipelineHandle {
             flush_trigger: init.flush_trigger.clone(),
             budget: Arc::clone(&init.budget),
             persisted_time_entries: init.persisted_time_entries,
+            deadline_clock: init.deadline_clock,
         };
         init.spawner
             .spawn(run_applier_task(apply_rx, applier_task_ctx));
@@ -2486,6 +2489,7 @@ struct ApplierTaskCtx {
     flush_trigger: Option<FlushTrigger>,
     budget: Arc<BudgetLedger>,
     persisted_time_entries: usize,
+    deadline_clock: Arc<crate::compaction::deadline::DeadlineClock>,
 }
 
 async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, mut ctx: ApplierTaskCtx) {
@@ -2589,6 +2593,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, mut ctx: ApplierTa
                     let guard = ctx.state.read().await;
                     let before = guard.memtable.size();
                     apply_batch_to_memtable(&guard.memtable, &batch);
+                    guard.memtable.mark_born(ctx.deadline_clock.now_unix_ms());
                     let after = guard.memtable.size();
                     reservation.settle_to_memtable(after.saturating_sub(before) as u64);
                     after
@@ -2729,6 +2734,10 @@ mod tests {
             initial_seq: CommitSeq::ZERO,
             initial_time_index: TimeIndex::new(),
             persisted_time_entries: 0,
+            deadline_clock: Arc::new(crate::compaction::deadline::DeadlineClock::resume(
+                Arc::new(contextra_testkit::ManualClock::default()),
+                0,
+            )),
             confirmed_wal: Arc::default(),
             active_seg_id: 1,
             active_seg_path: dir.join("wal_000001.wal"),

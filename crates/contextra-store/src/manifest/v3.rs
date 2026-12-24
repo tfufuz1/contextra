@@ -301,7 +301,7 @@ pub(crate) struct SstEntry {
     file_len: u64,
     /// Frühester Zeitpunkt, zu dem ein Grabstein dieser Datei entstanden sein kann; 0 ohne
     /// Grabstein. Daraus folgt die Löschfrist (`DR1-13`).
-    oldest_tombstone_unix_ms: u64,
+    pub(crate) oldest_tombstone_unix_ms: u64,
     digest: [u8; 32],
 }
 
@@ -348,7 +348,7 @@ pub(crate) struct ManifestV3 {
     epoch_kek_id: Option<NonZeroU64>,
     /// Höchste je veröffentlichte Uhrzeit. Fristen laufen damit auch auf Geräten weiter, deren
     /// Uhr nach dem Einschalten bei null beginnt (`INV-CLOCK-1`).
-    clock_hwm_unix_ms: u64,
+    pub(crate) clock_hwm_unix_ms: u64,
     ssts: Vec<SstEntry>,
     extensions: Vec<Extension>,
 }

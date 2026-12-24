@@ -1,6 +1,7 @@
 //! Background compaction engine for the LSM-Tree.
 
 mod config;
+pub(crate) mod deadline;
 mod engine;
 pub mod merge_operator;
 pub mod retention;

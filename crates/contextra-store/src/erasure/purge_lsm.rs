@@ -1,6 +1,7 @@
 //! Physisches Entfernen im LSM-Store: MemTable-Retain, Erase-Compaction, WAL-Schnitt,
 //! PrivilegedRead und Store-Scanner (§7).
 
+use crate::compaction::deadline::Staleness;
 use crate::compaction::retain_key_versions_with_horizon;
 use crate::erasure::filter::{CollapseMap, Decision, EraseFilter};
 use crate::erasure::gate::{scope_contains, StoreGate};
@@ -91,7 +92,10 @@ pub(crate) async fn commit_swap(
         .remove_file(&old_path)
         .map_err(|e| ErasureError::Io(e.to_string()))?;
     if let Some(witness) = added {
-        edit = edit.add_sst(witness, 0);
+        let stamp = replacement
+            .as_ref()
+            .map_or(0, |reader| reader.oldest_tombstone_ms());
+        edit = edit.add_sst(witness, stamp);
     }
     deps.manifest
         .publish(edit)
@@ -375,6 +379,8 @@ pub(crate) async fn erase_compact_tick(
             );
             // ST-00b: Der 1:1-Ersatz verwirft keine Versionen, erbt aber den Horizont.
             new_reader.raise_history_floor(sst.history_floor());
+            // Was blieb, kann noch verdecken: Der Stempel wandert mit (`B-593`).
+            new_reader.set_oldest_tombstone_ms(sst.oldest_tombstone_ms());
 
             let committed = finish(deps.spawner.run_to_completion(commit_swap(
                 deps.clone(),
@@ -521,12 +527,18 @@ async fn erase_wal_cut_inner(
                 .with_max_seq_override(barrier.cut_seq.as_u64());
 
                 let mut history_floor = 0u64;
+                let mut staleness = Staleness::new(deps.sstables.read().await.clone());
                 for (k, mut versions) in key_map {
                     versions.reverse();
                     versions.sort_by(|a, b| (b.1 & !TOMBSTONE_BIT).cmp(&(a.1 & !TOMBSTONE_BIT)));
                     let (retained, dropped) =
                         retain_key_versions_with_horizon(versions, |(_, s, _)| *s, floor_seq);
                     history_floor = history_floor.max(dropped);
+                    staleness.observe(
+                        &k,
+                        retained.len(),
+                        retained.iter().any(|(_, s, _)| s & TOMBSTONE_BIT != 0),
+                    );
                     for (v, s, tx) in retained {
                         builder
                             .add(&k, &v, s, tx)
@@ -548,6 +560,15 @@ async fn erase_wal_cut_inner(
                 .await
                 .map_err(|e| ErasureError::Io(e.to_string()))?;
                 reader.raise_history_floor(history_floor);
+                let born = to_flush
+                    .iter()
+                    .map(|mt| mt.born_ms())
+                    .filter(|ms| *ms != 0)
+                    .min();
+                reader.set_oldest_tombstone_ms(staleness.stamp(
+                    born.unwrap_or(0),
+                    deps.manifest.deadline_clock().now_unix_ms(),
+                ));
 
                 written = Some((witness, Arc::new(reader)));
             }
@@ -570,7 +591,8 @@ async fn erase_wal_cut_inner(
             .artifacts(barrier.cut_seq, &artifacts)
             .map_err(|e| ErasureError::Io(e.to_string()))?;
         if let Some(witness) = added {
-            edit = edit.add_sst(witness, 0);
+            let stamp = reader.as_ref().map_or(0, |r| r.oldest_tombstone_ms());
+            edit = edit.add_sst(witness, stamp);
         }
 
         {

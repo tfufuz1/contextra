@@ -73,6 +73,10 @@ pub struct CompactionConfig {
     pub merge_max_fuel: u64,
     /// Wall-Clock-Timeout für die Gesamtausführung eines Merge-Aufrufs (Default: 5s).
     pub merge_wall_clock_timeout: Duration,
+    /// Spätestens so lange nach ihrer Entstehung verschwinden Grabsteine und abgelöste Fassungen
+    /// (`INV-DELETE-5`): 7 Tage. Das Profil `Regulated` verkürzt auf 24 Stunden. Ein älterer
+    /// Lese-Snapshot schiebt das auf.
+    pub tombstone_deadline: Duration,
 }
 
 impl Default for CompactionConfig {
@@ -90,6 +94,9 @@ impl Default for CompactionConfig {
             max_io_bytes_per_second: None,
             merge_max_fuel: 10_000_000,
             merge_wall_clock_timeout: Duration::from_millis(5_000),
+            tombstone_deadline: Duration::from_secs(
+                contextra_types::PURGE_DEADLINE_HOURS_BASE as u64 * 3600,
+            ),
         }
     }
 }

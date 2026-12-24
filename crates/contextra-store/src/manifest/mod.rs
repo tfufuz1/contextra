@@ -9,6 +9,7 @@
 mod artifacts;
 pub(crate) mod v3;
 
+use crate::compaction::deadline::DeadlineClock;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,6 +50,21 @@ impl ManifestState {
             artifacts: Arc::new(artifacts),
             artifacts_seq,
         })
+    }
+
+    /// Höchste je veröffentlichte Zeit.
+    pub(crate) fn clock_hwm_unix_ms(&self) -> u64 {
+        self.manifest.clock_hwm_unix_ms
+    }
+
+    /// Grabsteinstempel der SSTable `path`, 0 wenn unbekannt.
+    pub(crate) fn oldest_tombstone_ms(&self, path: &Path) -> u64 {
+        let name = path.file_name().and_then(|name| name.to_str());
+        self.manifest
+            .ssts()
+            .iter()
+            .find(|entry| name == Some(entry.file_name().as_str()))
+            .map_or(0, |entry| entry.oldest_tombstone_unix_ms)
     }
 
     /// Dateinamen der lebenden SSTables.
@@ -138,7 +154,7 @@ struct Inner {
     #[cfg(any(test, feature = "test-hooks"))]
     io: StoreIo,
     dir: PathBuf,
-    clock: Arc<dyn contextra_ports::Clock>,
+    deadline_clock: Arc<DeadlineClock>,
     store: Arc<OrderedMutex<v3::ManifestStore>>,
     state: parking_lot::RwLock<ManifestState>,
     poison: OnceLock<PoisonCauseKind>,
@@ -181,17 +197,14 @@ impl ManifestAccess {
         })
     }
 
-    fn now_unix_ms(&self) -> u64 {
-        self.clock.now_unix_nanos() / 1_000_000
-    }
-
     /// Legt das `MANIFEST` eines neuen Stores an.
     pub(crate) async fn create(self, store_id: [u8; 16], profile: ProfileId) -> Result<Manifest> {
         blocking(move || {
-            let now = self.now_unix_ms();
+            let deadline = DeadlineClock::resume(Arc::clone(&self.clock), 0);
+            let now = deadline.now_unix_ms();
             let (io, mac_key) = (self.io.clone(), self.mac_key.clone());
             let store = v3::ManifestStore::create(io, &self.dir, store_id, profile, mac_key, now)?;
-            Manifest::new(self, store)
+            Manifest::new(self, store, deadline)
         })
         .await
     }
@@ -211,10 +224,11 @@ impl ManifestAccess {
                 .iter()
                 .filter_map(|name| v3::parse_sst_file_name(name))
                 .max();
-            let now = self.now_unix_ms();
+            let deadline = DeadlineClock::resume(Arc::clone(&self.clock), loaded.clock_hwm_unix_ms);
+            let now = deadline.now_unix_ms();
             let (io, mac_key) = (self.io.clone(), self.mac_key.clone());
             let store = v3::ManifestStore::resume(io, &self.dir, loaded, mac_key, highest, now)?;
-            Manifest::new(self, store)
+            Manifest::new(self, store, deadline)
         })
         .await
     }
@@ -230,20 +244,29 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 impl Manifest {
-    fn new(access: ManifestAccess, store: v3::ManifestStore) -> Result<Self> {
+    fn new(
+        access: ManifestAccess,
+        store: v3::ManifestStore,
+        deadline_clock: DeadlineClock,
+    ) -> Result<Self> {
         let state = ManifestState::new(store.current().clone())?;
         Ok(Self {
             inner: Arc::new(Inner {
                 #[cfg(any(test, feature = "test-hooks"))]
                 io: access.io,
                 dir: access.dir,
-                clock: access.clock,
+                deadline_clock: Arc::new(deadline_clock),
                 store: Arc::new(OrderedMutex::new(RANK_MANIFEST_MUTEX, store)),
                 state: parking_lot::RwLock::new(state),
                 poison: OnceLock::new(),
                 confirmed_wal: Arc::default(),
             }),
         })
+    }
+
+    /// Fristuhr des Stores; setzt den zuletzt veröffentlichten Zeitstand fort.
+    pub(crate) fn deadline_clock(&self) -> Arc<DeadlineClock> {
+        Arc::clone(&self.inner.deadline_clock)
     }
 
     /// Stand der zuletzt veröffentlichten Generation.
@@ -278,7 +301,7 @@ impl Manifest {
         let mut store = self.inner.store.lock_owned().await;
         let inner = Arc::clone(&self.inner);
         let task = tokio::task::spawn_blocking(move || {
-            let now_unix_ms = inner.clock.now_unix_nanos() / 1_000_000;
+            let now_unix_ms = inner.deadline_clock.now_unix_ms();
             let edit = edit.confirmed_wal(inner.confirmed_wal.get());
             let published = store.publish(edit, now_unix_ms);
             if let Some(cause) = store.poison_cause() {

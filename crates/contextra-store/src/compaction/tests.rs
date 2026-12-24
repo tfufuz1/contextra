@@ -35,3 +35,6 @@ mod basic;
 
 #[cfg(test)]
 mod advanced;
+
+#[cfg(test)]
+mod tombstone_deadline;

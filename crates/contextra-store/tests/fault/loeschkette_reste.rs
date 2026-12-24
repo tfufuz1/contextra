@@ -887,3 +887,36 @@ async fn encrypted_index_snapshot_is_not_stored_in_plaintext() {
     assert!(plain.is_empty(), "{plain:?}");
     store.close().await.expect("close");
 }
+
+/// `L-4`, `B-593`: Ein nur weich gelöschtes Dokument verliert seine gelöschten Manifest-Fassungen
+/// zur Frist, ohne `erase` und über einen Neustart. Datensätze und Quellenzeile der ausgeblendeten
+/// Slots sind Sache des Fristlaufs der Fassade (`D-227`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_entfernt_geloeschte_manifeste_ohne_erase() {
+    let disk = Disk::new();
+    let store = filled(&disk, false).await;
+    let metadata: Vec<_> = canaries()
+        .into_iter()
+        .filter(|(label, _)| matches!(*label, "URI" | "Inhalts-Hash"))
+        .collect();
+    // Beiseitegelegte Kopien liegen nicht im Schreibweg; sie räumt `erase`.
+    let live = |disk: &Disk| -> Vec<_> {
+        hits(disk, &metadata)
+            .into_iter()
+            .filter(|(file, _)| !file.contains('/'))
+            .collect()
+    };
+    assert!(!live(&disk).is_empty(), "Positivkontrolle");
+    store.close().await.expect("close");
+
+    let now = SystemClock::new();
+    let later = contextra_ports::Clock::now_unix_nanos(&now) + 8 * 24 * 3_600 * 1_000_000_000;
+    let mut cfg = config(&disk, false);
+    cfg.env.clock = Arc::new(contextra_testkit::ManualClock::new(later));
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
+        .await
+        .expect("open");
+    store.run_deadline_maintenance().await.expect("maintain");
+    assert_eq!(live(&disk), Vec::new());
+    store.close().await.expect("close");
+}

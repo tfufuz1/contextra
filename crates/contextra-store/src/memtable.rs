@@ -126,6 +126,8 @@ pub struct MemTable {
     size: AtomicUsize,
     min_tx: AtomicU64,
     max_tx: AtomicU64,
+    /// Entstehung des ältesten Eintrags in ms seit 1970 (`B-593`), `u64::MAX` wenn unbekannt.
+    born_ms: AtomicU64,
 }
 
 impl MemTable {
@@ -138,6 +140,20 @@ impl MemTable {
             size: AtomicUsize::new(0),
             min_tx: AtomicU64::new(u64::MAX),
             max_tx: AtomicU64::new(0),
+            born_ms: AtomicU64::new(u64::MAX),
+        }
+    }
+
+    /// Vermerkt, dass ein Eintrag aus der Zeit `unix_ms` enthalten ist.
+    pub(crate) fn mark_born(&self, unix_ms: u64) {
+        self.born_ms.fetch_min(unix_ms.max(1), Ordering::AcqRel);
+    }
+
+    /// Entstehung des ältesten Eintrags, 0 wenn unbekannt.
+    pub(crate) fn born_ms(&self) -> u64 {
+        match self.born_ms.load(Ordering::Acquire) {
+            u64::MAX => 0,
+            ms => ms,
         }
     }
 

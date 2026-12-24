@@ -12,6 +12,43 @@ pub(super) const MAX_SSTABLES: usize = 16;
 /// zusammengefasst. Nur so fallen Grabsteine und überschriebene Stände spätestens dann weg.
 const MAX_SPACE_AMP: u64 = 2;
 
+/// Was die Frist über eine Tabelle wissen muss.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TombstoneAge {
+    pub(super) max_seq: u64,
+    /// Entstehung der ältesten verdeckenden Angabe, 0 ohne.
+    pub(super) oldest_ms: u64,
+}
+
+/// Liefert das Ende des Fensters `[0, ende)`, das Überfälliges beseitigt (`B-593`).
+///
+/// Es beginnt bei der ältesten Tabelle, denn nur ohne Älteres darunter darf ein Grabstein weg.
+/// Es reicht bis zur jüngsten gestempelten Tabelle, nicht nur bis zur überfälligen: Sonst
+/// schriebe bei stetigem Löschen jede folgende Tabelle kurz darauf wieder alles Ältere um.
+///
+/// Tabellen über `min_active_seq` bleiben draußen. Ein Snapshot hält ihre Fassungen fest, und
+/// dasselbe Fenster würde ohne Fortschritt immer wieder gewählt.
+pub(super) fn select_expired(
+    tables: &[TombstoneAge],
+    due_before_ms: u64,
+    min_active_seq: u64,
+    fits: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let releasable = tables.partition_point(|t| t.max_seq <= min_active_seq);
+    let tables = tables.get(..releasable)?;
+    let first_due = tables
+        .iter()
+        .position(|t| t.oldest_ms != 0 && t.oldest_ms <= due_before_ms)?;
+    tables
+        .iter()
+        .enumerate()
+        .skip(first_due)
+        .rev()
+        .filter(|(_, t)| t.oldest_ms != 0)
+        .map(|(i, _)| i + 1)
+        .find(|end| fits(*end))
+}
+
 /// Liefert das halboffene Fenster `[start, ende)` über `sizes` (älteste Tabelle zuerst).
 ///
 /// `fits` begrenzt, was in einem Merge verarbeitet werden kann.
@@ -147,6 +184,29 @@ mod tests {
         over.push(1);
         let (start, end) = select_window(&over, 4, 2.0, |_, _| true).expect("Schranke");
         assert_eq!((start, end), (over.len() - 4, over.len()));
+    }
+
+    fn age(max_seq: u64, oldest_ms: u64) -> TombstoneAge {
+        TombstoneAge { max_seq, oldest_ms }
+    }
+
+    #[test]
+    fn ueberfaelliges_fenster_beginnt_bei_der_aeltesten_und_endet_beim_letzten_stempel() {
+        let tables = [age(10, 0), age(20, 5), age(30, 0), age(40, 90), age(50, 0)];
+        assert_eq!(select_expired(&tables, 4, u64::MAX, |_| true), None);
+        assert_eq!(select_expired(&tables, 5, u64::MAX, |_| true), Some(4));
+        // Passt das ganze Fenster nicht in den Speicher, dann wenigstens die überfällige Tabelle.
+        assert_eq!(select_expired(&tables, 5, u64::MAX, |end| end < 4), Some(2));
+        assert_eq!(select_expired(&tables, 5, u64::MAX, |end| end < 2), None);
+    }
+
+    /// Ein Merge, der die alte Fassung behalten müsste, wird nie gewählt: Er liefe endlos.
+    #[test]
+    fn gehaltener_schnappschuss_schiebt_die_frist_auf() {
+        let tables = [age(10, 0), age(20, 5), age(30, 6)];
+        assert_eq!(select_expired(&tables, 100, 19, |_| true), None);
+        assert_eq!(select_expired(&tables, 100, 20, |_| true), Some(2));
+        assert_eq!(select_expired(&tables, 100, 30, |_| true), Some(3));
     }
 
     /// Grabsteine fallen nur beim Merge ab der ältesten Tabelle weg.

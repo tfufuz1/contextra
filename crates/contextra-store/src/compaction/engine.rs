@@ -3,7 +3,9 @@
 //! Fuehrt das Zusammenfuehren ueberlappender SSTables durch und bereinigt alte Versionen.
 
 use super::config::CompactionConfig;
+use super::deadline::DeadlineClock;
 use super::merge_operator::MergeOperator;
+use super::selection::TombstoneAge;
 use crate::manifest::v3::DurableFileWitness;
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
 use crate::txn::SnapshotRegistry;
@@ -87,6 +89,8 @@ impl Drop for OutputGuard {
 
 /// Fertige Ausgabe eines Merges.
 struct MergeOutput {
+    /// Die Ausgabe trägt noch Grabsteine oder Altfassungen.
+    stale: bool,
     /// Höchste verworfene Version (ST-00b).
     history_floor: u64,
     witness: DurableFileWitness,
@@ -117,7 +121,8 @@ impl CompactionCommit {
     async fn run(mut self) -> Result<()> {
         if let Some(ref manifest) = self.manifest {
             // Den Grabsteinstempel liefert `DR1-13`; 0 heißt bis dahin nur „keine Frist“.
-            let mut edit = crate::manifest::ManifestEdit::default().add_sst(self.witness, 0);
+            let mut edit = crate::manifest::ManifestEdit::default()
+                .add_sst(self.witness, self.new_reader.oldest_tombstone_ms());
             for path in &self.old_paths {
                 edit = edit.remove_file(path)?;
             }
@@ -183,6 +188,15 @@ impl CompactionCommit {
     }
 }
 
+fn tombstone_ages(ssts: &[Arc<SstableReader>]) -> Vec<TombstoneAge> {
+    ssts.iter()
+        .map(|sst| TombstoneAge {
+            max_seq: sst.metadata().max_seq & !TOMBSTONE_BIT,
+            oldest_ms: sst.oldest_tombstone_ms(),
+        })
+        .collect()
+}
+
 // ANCHOR[contextra-store:COMP-ENG-001]
 /// Orchestriert die periodische Verdichtung und Bereinigung von SSTables.
 pub struct CompactionEngine {
@@ -195,6 +209,7 @@ pub struct CompactionEngine {
     pressure_rx: Option<tokio::sync::watch::Receiver<crate::system_pressure::SystemPressure>>,
     merge_operator: Option<Arc<dyn MergeOperator>>,
     clock: Arc<dyn contextra_ports::Clock>,
+    deadline_clock: Arc<DeadlineClock>,
     pub(crate) vfs: Arc<dyn Vfs>,
     erase_filter: Option<EraseFilter>,
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
@@ -226,6 +241,7 @@ impl CompactionEngine {
             manifest,
             pressure_rx: None,
             merge_operator: None,
+            deadline_clock: Arc::new(DeadlineClock::resume(Arc::clone(&clock), 0)),
             clock,
             vfs: Arc::clone(crate::io_seam::StoreEnv::system().io.vfs()),
             erase_filter: None,
@@ -309,7 +325,15 @@ impl CompactionEngine {
 
     /// Attaches a custom clock port for deterministic execution timing (P28).
     pub fn with_clock(mut self, clock: Arc<dyn contextra_ports::Clock>) -> Self {
+        self.deadline_clock = Arc::new(DeadlineClock::resume(Arc::clone(&clock), 0));
         self.clock = clock;
+        self
+    }
+
+    /// Setzt die Fristuhr des Stores, die den Stand vor dem Neustart kennt. Nach
+    /// [`Self::with_clock`] aufrufen.
+    pub(crate) fn with_deadline_clock(mut self, clock: Arc<DeadlineClock>) -> Self {
+        self.deadline_clock = clock;
         self
     }
 
@@ -349,26 +373,16 @@ impl CompactionEngine {
         // happen atomically under one lock acquisition to prevent TOCTOU race conditions.
         let (mut input_ssts, is_full_compaction) = {
             let ssts = sstables.read().await;
-            let trigger_threshold = self
-                .config
-                .min_sstables_per_tier
-                .min(self.config.l0_compaction_trigger);
-            if ssts.len() < trigger_threshold {
+            let Some(candidates) = self.select_compaction_candidates(&ssts) else {
                 return Ok(false);
-            }
-
-            match self.select_compaction_candidates(&ssts) {
-                // Grabsteine dürfen weg, sobald die älteste Tabelle dabei ist: Darunter liegt
-                // nichts mehr, jüngere Tabellen überdecken ohnehin.
-                Some(candidates) if candidates.len() >= 2 => {
-                    let has_oldest = candidates
-                        .first()
-                        .zip(ssts.first())
-                        .is_some_and(|(a, b)| Arc::ptr_eq(a, b));
-                    (candidates, has_oldest)
-                }
-                _ => return Ok(false),
-            }
+            };
+            // Grabsteine dürfen weg, sobald die älteste Tabelle dabei ist: Darunter liegt
+            // nichts mehr, jüngere Tabellen überdecken ohnehin.
+            let has_oldest = candidates
+                .first()
+                .zip(ssts.first())
+                .is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+            (candidates, has_oldest)
         };
 
         input_ssts.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
@@ -533,6 +547,19 @@ impl CompactionEngine {
                 .map(|sst| sst.history_floor())
                 .fold(merged.history_floor, u64::max),
         );
+        // Ab der ältesten Tabelle liegt nichts mehr darunter: Ohne Grabstein und Altfassung in der
+        // Ausgabe ist die Frist erfüllt. Sonst gilt der älteste Stempel der Eingaben weiter.
+        let inherited = input_ssts
+            .iter()
+            .map(|sst| sst.oldest_tombstone_ms())
+            .filter(|ms| *ms != 0)
+            .min();
+        let stamp = match (merged.stale, is_full_compaction) {
+            (true, _) => inherited.unwrap_or_else(|| self.deadline_clock.now_unix_ms().max(1)),
+            (false, false) => inherited.unwrap_or(0),
+            (false, true) => 0,
+        };
+        new_reader.set_oldest_tombstone_ms(stamp);
 
         // Catalog mutations serialize publication, while the SSTables write lock covers only RAM work.
         let catalog_guard = Arc::clone(&self.catalog_mutex).lock_owned().await;
@@ -618,6 +645,16 @@ impl CompactionEngine {
                 fits,
             )
         };
+        let ages = tombstone_ages(ssts);
+        let expired = |fits: &dyn Fn(usize, usize) -> bool| {
+            super::selection::select_expired(
+                &ages,
+                self.due_before_ms(),
+                self.snapshot_registry.min_active_seqno(),
+                |end| fits(0, end),
+            )
+            .map(|end| (0, end))
+        };
         let within_peak = |start: usize, end: usize| {
             self.config.max_peak_memory_bytes.is_none_or(|limit| {
                 ssts.get(start..end)
@@ -626,8 +663,30 @@ impl CompactionEngine {
         };
         // Passt nichts in die Speichergrenze, bleibt die Auswahl stehen: Der Merge meldet dann
         // `MemoryBudgetExceeded`, statt still nichts zu tun.
-        let (start, end) = select(&within_peak).or_else(|| select(&|_, _| true))?;
+        let (start, end) = expired(&within_peak)
+            .or_else(|| select(&within_peak))
+            .or_else(|| expired(&|_, _| true))
+            .or_else(|| select(&|_, _| true))?;
         ssts.get(start..end).map(<[_]>::to_vec)
+    }
+
+    fn due_before_ms(&self) -> u64 {
+        let deadline_ms =
+            u64::try_from(self.config.tombstone_deadline.as_millis()).unwrap_or(u64::MAX);
+        self.deadline_clock
+            .now_unix_ms()
+            .saturating_sub(deadline_ms)
+    }
+
+    /// Ob die Frist eine Verdichtung verlangt und kein Snapshot sie aufschiebt.
+    pub(crate) fn has_expired(&self, ssts: &[Arc<SstableReader>]) -> bool {
+        super::selection::select_expired(
+            &tombstone_ages(ssts),
+            self.due_before_ms(),
+            self.snapshot_registry.min_active_seqno(),
+            |_| true,
+        )
+        .is_some()
     }
 
     /// Schätzt den Spitzenbedarf eines Merges. Er liest blockweise und schreibt blockweise;
@@ -653,7 +712,7 @@ impl CompactionEngine {
     ///
     /// During merge:
     /// - Duplicate keys: newest sequence number wins
-    /// - Tombstones: removed if `seq_no < min_snapshot_seq` (no snapshot references them)
+    /// - Tombstones: removed if `seq_no <= min_snapshot_seq` (no snapshot sees an older version)
     pub async fn merge_sstables(
         &self,
         inputs: &[Arc<SstableReader>],
@@ -811,6 +870,9 @@ impl CompactionEngine {
         // Verwerf-Horizont. Leser unter dem Horizont könnten eine verworfene Version brauchen.
         let mut floor_version_seq = 0u64;
         let mut history_floor = 0u64;
+        // Die Ausgabe trägt noch einen Grabstein oder mehrere Fassungen eines Schlüssels.
+        let mut stale = false;
+        let mut written_key: Option<bytes::Bytes> = None;
         let mut processed_count = 0;
 
         // Token-Bucket-State für I/O-Rate-Limiting (WP-4.0 Extraktion)
@@ -1025,12 +1087,11 @@ impl CompactionEngine {
                     // FIND-STO-001: Tombstone-Retention
                     // Only GC tombstones during FULL compaction when no snapshot references them
                     // and no older SSTables outside this compaction round can contain older values.
-                    // NOTE: If raw_seq < min_snapshot_seq and is_full_compaction is true, this tombstone
-                    // is the floor version below min_snapshot_seq. Being a tombstone below min_snapshot_seq
-                    // during full compaction, no active snapshot references a non-deleted version below it
-                    // and no older SSTables exist, so GC'ing it is safe.
+                    // NOTE: If raw_seq <= min_snapshot_seq and is_full_compaction is true, this tombstone
+                    // is the floor version. Every active snapshot sees it, so none sees anything older,
+                    // and no older SSTables exist: GC'ing it is safe.
                     let should_gc_tombstone =
-                        is_tombstone && is_full_compaction && raw_seq < min_snapshot_seq;
+                        is_tombstone && is_full_compaction && raw_seq <= min_snapshot_seq;
                     let skip_erased = erase_filter_opt.as_ref().is_some_and(|f| {
                         f.decide(item.key.as_ref(), raw_seq, is_tombstone)
                             == crate::erasure::filter::Decision::Drop
@@ -1040,6 +1101,8 @@ impl CompactionEngine {
                         builder
                             .add(&item.key, &item.value, item.seq, item.tx)
                             .await?;
+                        stale |= is_tombstone || written_key.as_ref() == Some(&item.key);
+                        written_key = Some(item.key.clone());
 
                         io_bucket.charge(entry_bytes).await;
                     }
@@ -1063,6 +1126,7 @@ impl CompactionEngine {
         let (_metadata, witness) = builder.finish_durable()?;
         Ok(MergeOutput {
             history_floor,
+            stale,
             witness,
         })
     }
@@ -1091,6 +1155,16 @@ impl CompactionEngine {
         data_path: PathBuf,
         shutdown: tokio_util::sync::CancellationToken,
     ) {
+        // Kurzlebige Prozesse erreichen den ersten Takt nicht: Überfälliges sofort räumen.
+        let overdue = self.has_expired(&sstables.read().await);
+        if overdue {
+            if let Err(error) = self
+                .maybe_compact_with_cancel(&sstables, &data_path, Some(&shutdown))
+                .await
+            {
+                tracing::error!(%error, "Fristverdichtung beim Start fehlgeschlagen");
+            }
+        }
         loop {
             // Check for shutdown signal
             if shutdown.is_cancelled() {

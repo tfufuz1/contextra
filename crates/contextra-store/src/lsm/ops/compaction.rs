@@ -4,6 +4,7 @@
 
 use super::super::guard::LsmState;
 use super::super::{MemTable, SstableBuilder, SstableReader};
+use crate::compaction::deadline::Staleness;
 use crate::compaction::{retain_key_versions_with_horizon, OutputGuard};
 use crate::erasure::pending::PendingDelete;
 use crate::lsm::actor::ViewFreeze;
@@ -527,6 +528,7 @@ async fn build_and_commit_flush_sstable(
         None
     };
 
+    let mut staleness = Staleness::new(storage.sstables.read().await.clone());
     for (k, mut versions) in key_map {
         if let Some(ref filter) = filter_opt {
             versions.retain(|(_v, seq, _tx)| {
@@ -546,6 +548,11 @@ async fn build_and_commit_flush_sstable(
         let (retained, dropped) =
             retain_key_versions_with_horizon(versions, |(_, seq, _)| *seq, floor_seq);
         history_floor = history_floor.max(dropped);
+        staleness.observe(
+            &k,
+            retained.len(),
+            retained.iter().any(|(_, seq, _)| seq & TOMBSTONE_BIT != 0),
+        );
         for (v, seq, tx) in retained {
             builder.add(&k, &v, seq, tx).await?;
         }
@@ -565,6 +572,16 @@ async fn build_and_commit_flush_sstable(
     )
     .await?;
     reader.raise_history_floor(history_floor);
+    let born = to_flush
+        .iter()
+        .map(|mt| mt.born_ms())
+        .filter(|ms| *ms != 0)
+        .min();
+    let stamp = staleness.stamp(
+        born.unwrap_or(0),
+        storage.manifest.deadline_clock().now_unix_ms(),
+    );
+    reader.set_oldest_tombstone_ms(stamp);
 
     let artifacts = write_fused_artifacts(
         &ctx.deps,
@@ -576,9 +593,8 @@ async fn build_and_commit_flush_sstable(
     )
     .await?;
 
-    // Den Grabsteinstempel liefert `DR1-13`.
     let edit = ManifestEdit::default()
-        .add_sst(witness, 0)
+        .add_sst(witness, stamp)
         .checkpoint(wal_checkpoint)
         .artifacts(cut_seq, &artifacts)?;
 
