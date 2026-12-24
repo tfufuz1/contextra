@@ -744,3 +744,102 @@ async fn st11_submit_commit_respects_erasure_gate() {
         .await;
     assert!(open.into_result().is_ok());
 }
+
+/// Führt `req` von der Annahme bis `Completed`, ohne den Plan zu verwerfen.
+async fn accept_and_complete(storage: &LsmStorage, req: &EraseRequest, plan: &ResolvedScope) {
+    let kernel = storage.erasure_kernel();
+    kernel.accept(req, plan).await.unwrap();
+    kernel.publish_gate(req.id).await.unwrap();
+    drive_purge_to_end(storage, req.id).await;
+    let clock = SystemClock::new();
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, plan, ScanTechnique::Structural, &clock)
+                .unwrap()
+        })
+        .collect();
+    kernel.seal(req.id, &witnesses).await.unwrap();
+    kernel.complete(req.id).await.unwrap();
+}
+
+/// `B-564`: Die Verdichtung aus `complete` darf keinen beendeten Plan verwerfen, den der
+/// Aufrufer noch nicht bestätigt hat; sonst ist sein fehlender Beleg nicht mehr zu erkennen.
+#[tokio::test]
+async fn journalverdichtung_behaelt_unbestaetigte_plaene() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+    let storage = LsmStorage::open(cfg.clone()).await.unwrap();
+
+    let (first, first_plan) = tenant_plan(TenantId::try_new(10).unwrap(), 0x11);
+    accept_and_complete(&storage, &first, &first_plan).await;
+
+    // Fast 1 MiB Regeln: Das Journal liegt danach über der Verdichtungsschwelle.
+    let (second, mut second_plan) = tenant_plan(TenantId::try_new(11).unwrap(), 0x22);
+    let rules = (0..4000u32)
+        .map(|i| {
+            let mut key = format!("t:11:{i:08}:").into_bytes();
+            key.resize(260, b'x');
+            (KeyPattern::Exact(key), Verdict::In)
+        })
+        .collect();
+    second_plan.keys = KeyScope::new(rules).unwrap();
+    accept_and_complete(&storage, &second, &second_plan).await;
+
+    let ids = |done: Vec<contextra_store::erasure::CompletedErasure>| {
+        done.into_iter().map(|c| c.id).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(storage.completed_erasures().await),
+        vec![first.id, second.id]
+    );
+    storage.close().await.unwrap();
+    drop(storage);
+
+    let storage = LsmStorage::open(cfg).await.unwrap();
+    assert_eq!(
+        ids(storage.completed_erasures().await),
+        vec![first.id, second.id],
+        "Plan nach Neustart verloren"
+    );
+    storage.forget_completed_erasures().await.unwrap();
+    assert!(storage.completed_erasures().await.is_empty());
+}
+
+/// `B-564`: Unbestätigte Pläne belegen Auftragsplätze. So bleibt das Journal begrenzt, auch
+/// wenn die Folgeschritte dauerhaft scheitern.
+#[tokio::test]
+async fn unbestaetigte_plaene_sind_begrenzt() {
+    let dir = tempdir().unwrap();
+    let cfg = LsmConfig {
+        path: dir.path().to_path_buf(),
+        ..LsmConfig::default()
+    };
+    let storage = LsmStorage::open(cfg).await.unwrap();
+    let limit =
+        contextra_store::erasure::StoreErasureConfig::for_data_dir(dir.path()).max_open_jobs;
+    for i in 0..limit {
+        let tenant = TenantId::try_new(100 + u64::from(i)).unwrap();
+        let (req, plan) = tenant_plan(tenant, u8::try_from(i).unwrap());
+        accept_and_complete(&storage, &req, &plan).await;
+    }
+    let (req, plan) = tenant_plan(TenantId::try_new(10).unwrap(), 0xEE);
+    let err = storage
+        .erasure_kernel()
+        .accept(&req, &plan)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ErasureError::Busy { active } if active == limit),
+        "{err:?}"
+    );
+    assert_eq!(storage.completed_erasures().await.len(), limit as usize);
+
+    storage.forget_completed_erasures().await.unwrap();
+    storage.erasure_kernel().accept(&req, &plan).await.unwrap();
+}

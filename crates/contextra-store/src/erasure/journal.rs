@@ -1071,7 +1071,6 @@ pub(crate) struct Journal {
     reserve_bytes: u64,
     max_plan_bytes: u32,
     poisoned: Arc<AtomicBool>,
-    completed_since_compact: u64,
 }
 
 impl std::fmt::Debug for Journal {
@@ -1116,7 +1115,6 @@ impl Journal {
                     reserve_bytes,
                     max_plan_bytes,
                     poisoned: Arc::new(AtomicBool::new(false)),
-                    completed_since_compact: 0,
                 },
                 records: Vec::new(),
                 torn_tail_truncated: false,
@@ -1143,7 +1141,6 @@ impl Journal {
                     reserve_bytes,
                     max_plan_bytes,
                     poisoned: Arc::new(AtomicBool::new(false)),
-                    completed_since_compact: 0,
                 },
                 records: Vec::new(),
                 torn_tail_truncated: false,
@@ -1178,7 +1175,6 @@ impl Journal {
         let mut pos = JOURNAL_HEADER_LEN;
         let mut records = Vec::new();
         let mut torn_tail_truncated = false;
-        let mut completed_count = 0u64;
 
         while pos < bytes.len() {
             // Prüfen, ob wir in den vorallokierten Nullbereich am Ende eingetreten sind:
@@ -1268,12 +1264,6 @@ impl Journal {
 
             match JournalRecord::decode_body(body) {
                 Ok(rec) => {
-                    if matches!(
-                        rec,
-                        JournalRecord::Completed { .. } | JournalRecord::Summary { .. }
-                    ) {
-                        completed_count += 1;
-                    }
                     records.push(rec);
                     pos = frame_end;
                 }
@@ -1358,7 +1348,6 @@ impl Journal {
                 reserve_bytes,
                 max_plan_bytes,
                 poisoned: Arc::new(AtomicBool::new(false)),
-                completed_since_compact: completed_count,
             },
             records,
             torn_tail_truncated,
@@ -1383,7 +1372,6 @@ impl Journal {
             reserve_bytes,
             max_plan_bytes,
             poisoned: Arc::new(AtomicBool::new(true)),
-            completed_since_compact: 0,
         }
     }
 
@@ -1395,12 +1383,9 @@ impl Journal {
         self.poisoned.store(true, Ordering::Release);
     }
 
+    #[cfg(test)]
     pub fn offset(&self) -> u64 {
         self.offset
-    }
-
-    pub fn completed_since_compact(&self) -> u64 {
-        self.completed_since_compact
     }
 
     async fn ensure_initialized(&mut self) -> Result<Arc<Mutex<Box<dyn VfsFile>>>, ErasureError> {
@@ -1480,11 +1465,7 @@ impl Journal {
         let f_arc = self.ensure_initialized().await?;
 
         let mut buf = Vec::with_capacity(records.len() * 96);
-        let mut completed_delta = 0u64;
         for rec in records {
-            if matches!(rec, JournalRecord::Completed { .. }) {
-                completed_delta += 1;
-            }
             let frame = rec.encode_frame(self.max_plan_bytes)?;
             buf.extend_from_slice(&frame);
         }
@@ -1530,7 +1511,6 @@ impl Journal {
         res?;
         self.offset = new_offset;
         self.reserved_len = new_reserved;
-        self.completed_since_compact = self.completed_since_compact.saturating_add(completed_delta);
         Ok(())
     }
 
@@ -1561,11 +1541,7 @@ impl Journal {
         buf.extend_from_slice(&0u16.to_le_bytes());
         buf.extend_from_slice(&0u32.to_le_bytes());
 
-        let mut summary_count = 0u64;
         for rec in records {
-            if matches!(rec, JournalRecord::Summary { .. }) {
-                summary_count += 1;
-            }
             let frame = rec.encode_frame(self.max_plan_bytes)?;
             buf.extend_from_slice(&frame);
         }
@@ -1635,7 +1611,6 @@ impl Journal {
         self.file = Some(new_file_arc);
         self.offset = valid_end;
         self.reserved_len = target_len;
-        self.completed_since_compact = summary_count;
         Ok(())
     }
 }

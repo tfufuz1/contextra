@@ -14,7 +14,9 @@
 //!   ausstehende Dateilöschungen erledigt, Quarantäne-Dateien mit möglichem Rest entsorgt und
 //!   das Dateiinventar geprüft.
 //! - Ein beendeter Plan bleibt im Journal, bis der Aufrufer ihn verwirft (`forget_completed`),
-//!   damit der Löschbeleg nach einem Absturz nachholbar ist.
+//!   damit der Löschbeleg nach einem Absturz nachholbar ist. Offene und unbestätigte Pläne
+//!   zählen zusammen gegen `max_open_jobs`; darüber weist `accept` mit `Busy` ab. Das Journal
+//!   hält damit höchstens 64 Pläne zu je höchstens 1 MiB Schlüsselmustern.
 //! - Sperrordnung: `rewrite_gate` (50), `flush_mutex` (100), Kernel-Zustand (150), …,
 //!   Gate (960), siehe `lsm::lock_order`.
 //!
@@ -70,8 +72,6 @@ const DEFAULT_MAX_OPEN_JOBS: u32 = 64;
 const DEFAULT_MAX_PLAN_BYTES: u32 = 16 * 1024 * 1024;
 const DEFAULT_ERASE_IO_SHARE: f32 = 0.5;
 const DEFAULT_PENDING_RETRY_LIMIT: u32 = 10;
-const JOURNAL_COMPACT_SIZE_THRESHOLD: u64 = 1024 * 1024;
-const JOURNAL_COMPACT_COMPLETED_THRESHOLD: u64 = 64;
 
 /// Konfiguration für den [`StoreErasureKernel`] (§3.1).
 ///
@@ -82,7 +82,8 @@ pub struct StoreErasureConfig {
     pub dir: PathBuf,
     /// Vorab reservierter Speicherplatz für das Journal (Default: 64 KiB, lazy bei erstem Job).
     pub reserve_bytes: u64,
-    /// Maximale Anzahl gleichzeitiger nicht-terminaler Aufträge (Default: 64).
+    /// Maximale Anzahl Pläne im Journal: offene Aufträge und beendete, deren Folgeschritte der
+    /// Aufrufer noch nicht bestätigt hat (Default: 64).
     pub max_open_jobs: u32,
     /// Maximale Bytegröße eines einzelnen Journal-Frames (Default: 16 MiB).
     pub max_plan_bytes: u32,
@@ -285,13 +286,6 @@ impl KernelState {
             }
         }
         Arc::new(merged)
-    }
-
-    fn open_job_count(&self) -> usize {
-        self.jobs
-            .values()
-            .filter(|j| !j.state.is_terminal())
-            .count()
     }
 }
 
@@ -1037,10 +1031,11 @@ impl ErasureKernel for StoreErasureKernel {
                 return Err(ErasureError::IdempotencyConflict);
             }
 
-            // (2) max_open_jobs
-            if ks.open_job_count() >= self.cfg.max_open_jobs as usize {
+            // (2) max_open_jobs: auch unbestätigte Pläne belegen einen Platz, sonst wächst das
+            // Journal unbegrenzt, solange die Folgeschritte scheitern (`B-564`).
+            if ks.jobs.len() >= self.cfg.max_open_jobs as usize {
                 return Err(ErasureError::Busy {
-                    active: u32::try_from(ks.open_job_count()).unwrap_or(u32::MAX),
+                    active: u32::try_from(ks.jobs.len()).unwrap_or(u32::MAX),
                 });
             }
 
@@ -1653,16 +1648,8 @@ impl ErasureKernel for StoreErasureKernel {
             // Gate-Eintrag entfernen und Epoche erhöhen (§4.2)
             self.gate.install_snapshot(|s, ep| s.without_job(ep, id));
 
-            // Verdichtung prüfen (§5.5). Der eben beendete Auftrag behält seinen Plan, bis der
-            // Aufrufer die Folgeschritte bestätigt hat ([`Self::forget_completed`]).
-            let should_compact = ks.journal.offset() > JOURNAL_COMPACT_SIZE_THRESHOLD
-                || ks.journal.completed_since_compact() > JOURNAL_COMPACT_COMPLETED_THRESHOLD;
-            if should_compact {
-                if let Err(e) = self.compact_journal(&mut ks, Some(id)).await {
-                    tracing::warn!(error = %e, "erasure journal compaction failed");
-                }
-            }
-
+            // Keine Verdichtung hier: Der Plan bleibt stehen, bis der Aufrufer die Folgeschritte
+            // bestätigt hat ([`Self::forget_completed`], `B-564`).
             let new_collapse = ks.rebuild_collapse_map();
             *self.global_collapse.write() = new_collapse;
             self.refresh_caches(&ks);
@@ -1839,20 +1826,13 @@ pub struct CompletedErasure {
 }
 
 impl StoreErasureKernel {
-    /// Schreibt das Journal ohne die beendeten Aufträge (außer `keep`) neu. Der Speicherstand
-    /// ändert sich erst, wenn das neue Journal dauerhaft ist.
-    ///
-    /// Verworfen wird auch ein anderer beendeter Plan, dessen Folgeschritte noch fehlen; die
-    /// Verdichtung aus `complete` schützt nur den eben beendeten Auftrag.
-    async fn compact_journal(
-        &self,
-        ks: &mut KernelState,
-        keep: Option<ErasureId>,
-    ) -> Result<(), ErasureError> {
+    /// Schreibt das Journal ohne die beendeten Aufträge neu; nur nach bestätigten Folgeschritten
+    /// aufrufen. Der Speicherstand ändert sich erst, wenn das neue Journal dauerhaft ist.
+    async fn compact_journal(&self, ks: &mut KernelState) -> Result<(), ErasureError> {
         let mut compact_records = Vec::new();
         let mut done = Vec::new();
         for (jid, j) in &ks.jobs {
-            if j.state.is_terminal() && Some(*jid) != keep {
+            if j.state.is_terminal() {
                 done.push((*jid, j.to_status()));
             } else {
                 compact_records.extend(j.raw_records.iter().cloned());
@@ -1896,7 +1876,7 @@ impl StoreErasureKernel {
             if !ks.jobs.values().any(|j| j.state.is_terminal()) {
                 return Ok(());
             }
-            self.compact_journal(&mut ks, None).await?;
+            self.compact_journal(&mut ks).await?;
             self.refresh_caches(&ks);
             Ok(())
         })
