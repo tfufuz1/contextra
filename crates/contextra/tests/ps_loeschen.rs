@@ -313,7 +313,8 @@ async fn geteilter_text_ist_kein_rest() {
         .delete_source(&name(), a.to_str().unwrap(), false)
         .await
         .unwrap();
-    assert_eq!(report.stage, Some(EraseStage::Purged));
+    // Nach der Quelle konnte nicht gesucht werden: kein Rest, aber auch kein `Purged` (`B-862`).
+    assert_eq!(report.stage, Some(EraseStage::Purging));
     assert_eq!(report.occurrences, 0, "{report:?}");
     assert_eq!(
         report.disk_check,
@@ -1014,5 +1015,36 @@ async fn purge_nennt_fuer_geteilten_text_kein_content_scan() {
     );
     let verify = db.verify_erased(Some(&name()), a).await.unwrap();
     assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+    db.close().await.unwrap();
+}
+
+/// `B-862`: Konnte der Scan eines Klartextspeichers nach dem Dokument nicht suchen, meldet die
+/// Löschung nicht mehr als der Beleg.
+#[tokio::test]
+async fn nicht_pruefbarer_scan_meldet_nicht_purged() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    for datei in ["a.txt", "b.txt"] {
+        std::fs::write(docs.path().join(datei), format!("Gleicher Text {CANARY}")).unwrap();
+    }
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let a = docs.path().join("a.txt");
+    let a = a.to_str().unwrap();
+
+    let batch = db
+        .erase_batch(&name(), vec![a.to_string()], false)
+        .await
+        .unwrap();
+    let verify = db.verify_erased(Some(&name()), a).await.unwrap();
+    assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+    assert_eq!(batch.report.stage, verify.stage, "{batch:?}");
+    let detail = batch.sources[0].detail.as_ref().unwrap();
+    assert_eq!(detail.stage, EraseStage::Purging, "{batch:?}");
+
+    // Die Wiederholung findet nichts mehr zu löschen und behauptet ebenfalls nicht mehr.
+    if let Ok(report) = db.delete_source(&name(), a, false).await {
+        assert_ne!(report.stage, Some(EraseStage::Purged), "{report:?}");
+    }
     db.close().await.unwrap();
 }

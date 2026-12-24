@@ -152,7 +152,10 @@ pub struct BatchEraseReport {
 #[non_exhaustive]
 pub struct EraseReport {
     /// Niedrigste erreichte Stufe aller Quellen. `Retired`: nur ausgeblendet. `Purged`:
-    /// physisch entfernt. Findet der Plattenscan Reste, höchstens `Purging` (`D-222` Nr. 9). `None`: mindestens eine Quelle ist gescheitert.
+    /// physisch entfernt und belegt. Findet der Plattenscan Reste (`D-222` Nr. 9) oder konnte
+    /// er in einem Klartextspeicher nach einer Quelle nicht suchen (`B-862`), höchstens
+    /// `Purging`, wie [`Contextra::verify_erased`](crate::Contextra::verify_erased). `None`:
+    /// mindestens eine Quelle ist gescheitert.
     pub stage: Option<EraseStage>,
     /// Betroffene Abschnitte, bei `Purged` samt früheren Fassungen.
     pub chunks: usize,
@@ -472,6 +475,25 @@ pub(crate) async fn erase_batch(
 
     // Vor dem Verbrauch von `by_key`: Diese Belege bekommen den Befund des Plattenscans.
     let checked: Vec<DocKey> = by_key.keys().cloned().collect();
+    if physical && by_key.values().any(Result::is_ok) {
+        let marks = check_disk(&scan, marks, &mut report).await?;
+        record_check(col, &marks, &checked, &report).await?;
+        if report.occurrences > 0 {
+            stage = stage.map(|s| lower_stage(s, EraseStage::Purging));
+            for detail in details.values_mut() {
+                detail.stage = lower_stage(detail.stage, EraseStage::Purging);
+            }
+        }
+        // Keine Stufe behauptet mehr als der Beleg (`B-862`).
+        for key in &checked {
+            if by_key.get(key).is_some_and(Result::is_ok) && receipt_unproven(col, key).await? {
+                stage = stage.map(|s| lower_stage(s, EraseStage::Purging));
+                if let Some(detail) = details.get_mut(key) {
+                    detail.stage = lower_stage(detail.stage, EraseStage::Purging);
+                }
+            }
+        }
+    }
     let mut results = Vec::with_capacity(keys.len());
     if let Some(sources) = sources {
         let mut erased = BTreeSet::new();
@@ -517,15 +539,6 @@ pub(crate) async fn erase_batch(
         }
     }
     report.stage = stage.filter(|_| all_ok);
-    if physical && results.iter().any(|s| s.outcome.is_ok()) {
-        let marks = check_disk(&scan, marks, &mut report).await?;
-        record_check(col, &marks, &checked, &report).await?;
-        if report.occurrences > 0 {
-            for detail in results.iter_mut().filter_map(|s| s.detail.as_mut()) {
-                detail.stage = lower_stage(detail.stage, EraseStage::Purging);
-            }
-        }
-    }
     Ok(BatchEraseReport {
         report,
         sources: results,
@@ -660,6 +673,11 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
     let marks = check_disk(&scan, marks, &mut report).await?;
     for (col, keys) in checked {
         record_check(col, &marks, &keys, &report).await?;
+        for key in &keys {
+            if receipt_unproven(col, key).await? {
+                report.stage = report.stage.map(|s| lower_stage(s, EraseStage::Purging));
+            }
+        }
     }
     Ok(report)
 }
@@ -682,6 +700,15 @@ async fn record_check(
         None => return Ok(()),
     };
     col.record_scan(marks, keys, finding).await
+}
+
+/// `true`: Der Beleg trägt kein `Purged`, weil ein Rest gefunden wurde oder nach dem Dokument
+/// nicht gesucht werden konnte. Verschlüsselt trägt ihn das Siegel (`D-226`).
+async fn receipt_unproven(col: &CollectionHandle, key: &DocKey) -> Result<bool, ContextraError> {
+    Ok(matches!(
+        col.erasure_evidence(key).await?,
+        ErasureEvidence::Pending | ErasureEvidence::Unscanned
+    ))
 }
 
 /// Alle Schlüssel, unter denen `source` liegen kann: aus dem Pfad abgeleitet, `source` selbst
