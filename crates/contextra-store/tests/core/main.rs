@@ -91,6 +91,7 @@ mod open_preflight_race;
 mod pa24_document_anomaly;
 mod proptest_sstable_zero_copy_block_decode;
 mod read_path_audit;
+mod record_versiegelt;
 mod recovery_pending_delete_ordering;
 mod recovery_salt_dirlock;
 mod rollback_fail_closed;

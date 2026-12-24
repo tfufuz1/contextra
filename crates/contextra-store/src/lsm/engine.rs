@@ -372,6 +372,11 @@ impl LsmStorage {
     async fn close_once(&self) -> Result<()> {
         crate::lsm::lock_order::operation(async move {
             self.closed.store(true, Ordering::SeqCst);
+            // Laufende Schlüssel-I/O abwarten, bevor die Verzeichnissperre fällt (`D-229`).
+            // Spätere Zugriffe sehen `closed`, sobald sie die Sperre halten.
+            if let Some(registry) = &self.key_registry {
+                drop(registry.lock().await);
+            }
             if let Some(cause) = self.pipeline.poison_cause() {
                 #[expect(clippy::let_underscore_must_use, reason = "D-93/none-is-meaning: Store ist vergiftet; Poisoned wird unten gemeldet und überlagert jeden Shutdown-Fehler")]
                 let _ = self.pipeline.shutdown().await;

@@ -924,6 +924,19 @@ impl SubjectKeyStore {
             .and_then(|at| NonZeroU32::new(at.dek_id))
     }
 
+    /// `id_hash` des DEK `dek_id`, wenn er von der Art `kind` ist; ohne I/O. Ein Leser nimmt
+    /// damit die Kennung zum Umschlagkopf.
+    pub fn id_of(&self, kind: KeyKind, dek_id: NonZeroU32) -> Option<[u8; 16]> {
+        self.directory
+            .name_of(dek_id.get())
+            .and_then(|(k, id_hash)| (k == kind.code()).then_some(id_hash))
+    }
+
+    /// Kennung des Stores aus dem [`KeyContext`].
+    pub fn store_id(&self) -> [u8; 16] {
+        self.ctx.store_id
+    }
+
     /// Alle `(id_hash, dek_id)` der Art `kind`, nach Hash geordnet; ohne I/O.
     pub fn ids(&self, kind: KeyKind) -> impl Iterator<Item = ([u8; 16], NonZeroU32)> + '_ {
         self.directory

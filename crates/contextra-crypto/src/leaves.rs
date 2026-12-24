@@ -65,11 +65,19 @@ pub(crate) struct LeafState {
     pub(crate) stale: bool,
 }
 
+/// Rückweg von der `dek_id` zum Eintrag.
+#[derive(Debug, Clone, Copy)]
+struct Named {
+    leaf: Option<u16>,
+    kind: u8,
+    id_hash: [u8; 16],
+}
+
 /// Alle Einträge eines Stores ohne Schlüsselmaterial.
 #[derive(Debug, Default)]
 pub(crate) struct Directory {
     by_name: BTreeMap<(u8, [u8; 16]), Location>,
-    by_dek: BTreeMap<u32, Option<u16>>,
+    by_dek: BTreeMap<u32, Named>,
     /// Index = Blattnummer; die Nummern sind lückenlos.
     leaves: Vec<LeafState>,
 }
@@ -78,7 +86,12 @@ impl Directory {
     /// Nimmt einen Eintrag auf. Name und `dek_id` müssen über alle Dateien eindeutig sein.
     pub(crate) fn insert(&mut self, kind: u8, id_hash: [u8; 16], at: Location) -> Result<()> {
         let name_taken = self.by_name.insert((kind, id_hash), at).is_some();
-        let dek_taken = self.by_dek.insert(at.dek_id, at.leaf).is_some();
+        let named = Named {
+            leaf: at.leaf,
+            kind,
+            id_hash,
+        };
+        let dek_taken = self.by_dek.insert(at.dek_id, named).is_some();
         if name_taken || dek_taken {
             return Err(CryptoError::IntegrityViolation);
         }
@@ -121,7 +134,12 @@ impl Directory {
 
     /// Datei, in der `dek_id` liegt; außen `None`, wenn es sie nicht gibt.
     pub(crate) fn leaf_of(&self, dek_id: u32) -> Option<Option<u16>> {
-        self.by_dek.get(&dek_id).copied()
+        self.by_dek.get(&dek_id).map(|n| n.leaf)
+    }
+
+    /// `(kind, id_hash)` des Eintrags mit `dek_id`.
+    pub(crate) fn name_of(&self, dek_id: u32) -> Option<(u8, [u8; 16])> {
+        self.by_dek.get(&dek_id).map(|n| (n.kind, n.id_hash))
     }
 
     pub(crate) fn leaves(&self) -> &[LeafState] {

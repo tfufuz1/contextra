@@ -1,6 +1,6 @@
 # D-229 — Ein DEK je Dokument im Schreibpfad (`AP3`)
 
-**Status:** Angenommen 2026-12-24. Umgesetzt sind die Teilschritte 1 und 2 (Teilschritt 2 mit der Abweichung unten), ab Teilschritt 3 Entwurf. Die Reichweite von `crypto_erased` (Abschnitt „Offen für den Besitzer“) ist nicht bestätigt; bis dahin gilt die enge Fassung aus Nr. 2. · **Ergänzt:** `D-203`, `D-215`, `D-216`, `D-222`, `D-225` · **SPEC:** §9.1, §9.2, §9.2.1 (`L-7`) · **Backlog:** `AP3`, `B-304`, `B-308`, `B-573`, `B-596`
+**Status:** Angenommen 2026-12-24. Umgesetzt sind die Teilschritte 1 bis 3 (Teilschritte 2 und 3 mit den Abweichungen unten), ab Teilschritt 4 Entwurf. Die Reichweite von `crypto_erased` (Abschnitt „Offen für den Besitzer“) ist nicht bestätigt; bis dahin gilt die enge Fassung aus Nr. 2. · **Ergänzt:** `D-203`, `D-215`, `D-216`, `D-222`, `D-225` · **SPEC:** §9.1, §9.2, §9.2.1 (`L-7`) · **Backlog:** `AP3`, `B-304`, `B-308`, `B-573`, `B-596`
 
 Ist-Angaben sind am Stand `7bd7f0cd1` statisch geprüft, ohne Testlauf. Pfade ohne Präfix liegen unter `crates/`.
 
@@ -101,7 +101,7 @@ Vor der Grenze liefert `ensure_keys` `ContextraError::LimitExceeded` (bestehende
 ### 4. Format und Altdaten
 
 - Neue `incompat_flags` im `MANIFEST` v3: `DOC_DEK` (Records können versiegelt sein) und `SEALED_SINCE_GENESIS` (Store wurde damit angelegt). Unbekannte Bits lehnt der heutige Leser ab (`manifest/v3.rs:560`); `keys.hdr` v2 lehnt der v1-Weg ebenfalls ab. Beides ist mit Test zu belegen.
-- Versiegelte Records, Vektoren und Manifeste bekommen neue Versionsbytes (`0x81` wie beim gestagten Manifest). Der Umschlag beginnt selbst mit 1 und wäre sonst nicht von `CHUNK_RECORD_VERSION = 1` zu unterscheiden.
+- Versiegelte Records und Vektoren bekommen das Versionsbyte `0x81`, Manifeste mit versiegelter URI und MIME `0x82`: `0x81` ist in `StagedOp::PutManifest` schon das vorbereitete Manifest, der Aktor unterscheidet dort am ersten Byte. Der Umschlag beginnt selbst mit 1 und wäre ohne eigenes Byte nicht von `CHUNK_RECORD_VERSION = 1` zu unterscheiden.
 - In einem Store mit `SEALED_SINCE_GENESIS` ist ein unversiegelter Record ein Integritätsfehler, kein Rückfall.
 - Bestandsstores werden nur ausdrücklich über `migrate_v1` übernommen (Abweichung aus Teilschritt 2, unten): Der alte DEK wird Store-DEK. Alte Records bleiben lesbar; neue Schreibvorgänge versiegeln. Ein solcher Store meldet **nie** `crypto_erased`, auch nicht für neue Dokumente. Wer die Zusage braucht, liest die Quellen in einen neuen Store ein.
 - Die Flags werden erst gesetzt, wenn alle `D`-Stellen versiegelt werden (Teilschritt 8). Vorher darf kein Produktweg versiegeln.
@@ -127,6 +127,14 @@ Je Teilschritt ein Auftrag. Alle zahlen auf `L-7` ein; kein Schritt allein erfü
 **Umgesetzt** (`contextra-store/src/lsm/keys.rs`): Ein neuer verschlüsselter Store legt `keys.hdr` v2 und `keys/subjects.kdb` an, sein Store-DEK verschlüsselt Dateien und WAL. Das `MANIFEST` v3 trägt `store_id` und `epoch_kek_id`; eine offene Rotation wird beim Öffnen und im Passphrasenwechsel zuerst dort verankert, erst dann wird der alte Platz genullt. Die KDF-Kosten folgen dem Profil. Es gibt keine neuen `MANIFEST`-Flags: Ältere Programmstände lehnen den Store an `keys.hdr` ab (Test `alter_leser_und_oeffnen_ohne_passphrase_lehnen_ab`).
 
 **Abweichung:** Bestandsstores mit `keys.hdr` v1 werden beim Öffnen **nicht** migriert. Sie öffnen unverändert, auch der Passphrasenwechsel bleibt v1. `migrate_v1` ist nur an `LsmStorage::migrate_keys_v1` angebunden, das kein Produktweg aufruft. Grund: Die Übernahme ist nicht umkehrbar (ältere Programmstände öffnen den Store danach nicht mehr, und `keys/subjects.kdb` wird zum neuen Totalverlustpfad), und der Sicherungs- und Wiederherstellweg ist nicht entschieden („Offen für den Besitzer“ Nr. 3). Ein `keys.hdr` v1 neben einem `MANIFEST` mit Epoche wird als zurückgespielt abgelehnt. Folge für Teilschritt 8: Ein nicht übernommener Bestand hat keine Registratur, kann also weder `DOC_DEK` tragen noch Dokumente versiegeln.
+
+### Teilschritt 3: Stand (2026-12-24)
+
+**Umgesetzt**, ohne produktiven Schreiber oder Leser: Codecs in `contextra-store/src/record.rs` (`decode_sealed_value`, `SealedDocumentManifest`), Fassade in `src/lsm/doc_keys.rs` (`LsmStorage::ensure_document_keys`, `with_document_crypto` mit `DocumentCrypto`). In `contextra-crypto` neu: `SubjectKeyStore::id_of` (Kennung zur `dek_id` des Umschlagkopfs, ohne I/O) und `store_id`.
+
+Format: Kennung `BLAKE3("CTX-DOC-DEK-V1" ‖ store_id ‖ tenant:u64le ‖ col:u32le ‖ doc_key)[..16]`; in der AAD ist sie das Feld der Subjektkennung, der logische Schlüssel ist `tenant:u64le ‖ col:u32le`, die Record-Art 1 = Chunk, 2 = Vektor, 3 = URI und MIME (`len:u16 ‖ uri ‖ len:u16 ‖ mime`). `pages` bleibt unversiegelt.
+
+**Offen für Teilschritt 5:** Das vorbereitete Manifest mit versiegelter Quelle braucht ein drittes Versionsbyte samt Auflösung im Aktor; der geschlüsselte `content_hash` ist noch nicht gebaut. **Für Teilschritt 4:** `DocumentCrypto` öffnet je Record einzeln; der Indexaufbau über mehr Dokumente, als der Cipher-Cache fasst (1.024), braucht Sammelöffnen je Blatt (`with_ciphers`).
 
 ## Offene Risiken
 

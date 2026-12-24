@@ -654,6 +654,9 @@ fn sammelanlage_ist_idempotent_und_schreibt_ohne_neue_kennung_nichts() {
     assert_eq!(first[0], first[2]);
     assert_ne!(first[0], first[1]);
     assert_eq!(store.ids(KeyKind::Document).count(), 2);
+    assert_eq!(store.id_of(KeyKind::Document, first[0]), Some(a));
+    assert_eq!(store.id_of(KeyKind::Document, first[1]), Some(b));
+    assert_eq!(store.id_of(KeyKind::Subject, first[0]), None);
     let before = vfs.op_count();
     assert_eq!(
         store

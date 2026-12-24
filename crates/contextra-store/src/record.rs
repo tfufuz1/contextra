@@ -28,6 +28,15 @@ pub const DOC_MANIFEST_VERSION: u8 = 1;
 /// Wird vom Store-Aktor vor dem Schreiben des WAL-Frames in Version 1 (`DocumentManifest`) aufgelöst.
 pub const STAGED_MANIFEST_VERSION: u8 = 0x81;
 
+/// Versionsbyte eines versiegelten Chunk-Datensatzes oder Vektoreintrags (`D-229`, `L-7`):
+/// Dahinter steht der Umschlag (`contextra_crypto::RecordCipher`) um die Kodierung in Version 1.
+/// Der Umschlag beginnt selbst mit 1 und wäre ohne dieses Byte nicht zu unterscheiden.
+pub const SEALED_VALUE_VERSION: u8 = 0x81;
+
+/// Versionsbyte eines Dokument-Manifests mit versiegelter URI und MIME (`D-229`). Nicht `0x81`:
+/// `StagedOp::PutManifest` unterscheidet dort am ersten Byte das vorbereitete Manifest.
+pub const SEALED_MANIFEST_VERSION: u8 = 0x82;
+
 /// Maximale Länge eines serialisierten Chunk-Datensatzes oder Manifests (16 MiB).
 const MAX_CODED_FIELD_LEN: usize = 16 * 1024 * 1024;
 
@@ -103,6 +112,25 @@ pub struct DocumentManifest {
     pub chunk_slots: Vec<ChunkSlot>,
     pub gen: GenerationId,
     pub source: ManifestSource,
+    pub acl_labels: BTreeSet<String>,
+    pub embedding_fingerprint: Vec<u8>,
+    pub ingested_at_ms: u64,
+    pub version: u64,
+}
+
+/// Dokument-Manifest, dessen URI und MIME nur im Umschlag des Dokument-DEK stehen (`D-229`).
+///
+/// Die übrigen Felder bleiben ohne den Dokumentschlüssel lesbar: Katalog, Replay und Bereinigung
+/// brauchen Slots und Version auch nach dem Widerruf. Die Verdichtung übernimmt `sealed_source`
+/// bytegleich.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedDocumentManifest {
+    pub content_hash: [u8; 32],
+    pub chunk_slots: Vec<ChunkSlot>,
+    pub gen: GenerationId,
+    /// Umschlag um URI und MIME.
+    pub sealed_source: Vec<u8>,
+    pub pages: u32,
     pub acl_labels: BTreeSet<String>,
     pub embedding_fingerprint: Vec<u8>,
     pub ingested_at_ms: u64,
@@ -287,6 +315,48 @@ pub fn decode_vector_into(data: &[u8], out: &mut Vec<f32>) -> Result<u32> {
             .map(|c| f32::from_le_bytes(*c)),
     );
     Ok(dim)
+}
+
+/// Kodiert einen versiegelten Chunk-Datensatz oder Vektoreintrag als `0x81 | Umschlag`.
+pub(crate) fn encode_sealed_value(envelope: &[u8]) -> Bytes {
+    let mut buf = BytesMut::with_capacity(envelope.len().saturating_add(1));
+    buf.extend_from_slice(&[SEALED_VALUE_VERSION]);
+    buf.extend_from_slice(envelope);
+    buf.freeze()
+}
+
+/// Liefert den Umschlag eines versiegelten Chunk-Datensatzes oder Vektoreintrags.
+///
+/// # Fehler
+/// `Serialization` bei anderem Versionsbyte oder leerem Umschlag.
+pub fn decode_sealed_value(data: &[u8]) -> Result<&[u8]> {
+    match data.split_first() {
+        Some((&SEALED_VALUE_VERSION, envelope)) if !envelope.is_empty() => Ok(envelope),
+        _ => Err(ContextraError::Serialization(
+            "not a sealed record value".into(),
+        )),
+    }
+}
+
+/// Klartext des Umschlags um URI und MIME: `len:u16 | uri | len:u16 | mime`.
+pub(crate) fn encode_source_names(uri: &str, mime: &str) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(uri.len().saturating_add(mime.len()).saturating_add(4));
+    write_str_u16(&mut out, uri)?;
+    write_str_u16(&mut out, mime)?;
+    Ok(out)
+}
+
+/// Umkehrung von [`encode_source_names`]; liefert `(uri, mime)`.
+pub(crate) fn decode_source_names(data: &[u8]) -> Result<(String, String)> {
+    let mut cursor = Cursor::new(data);
+    let uri = cursor.read_str_u16()?;
+    let mime = cursor.read_str_u16()?;
+    if !cursor.is_eof() {
+        return Err(ContextraError::Serialization(
+            "trailing bytes after source names".into(),
+        ));
+    }
+    Ok((uri, mime))
 }
 
 /// Dekodiert einen Vektorschlüssel `t:{tenant}:c:{col_id}:g:{gen}:v:{slot_be32}`.
@@ -708,6 +778,96 @@ impl DocumentManifest {
         UpsertPlan::NoOp {
             existing_version: self.version,
         }
+    }
+}
+
+impl SealedDocumentManifest {
+    /// Kanonische binäre Kodierung: `0x82 | content_hash | count | slots | gen | len | Umschlag
+    /// | pages | acl | fingerprint | ingested_at_ms | version`.
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let chunk_count = u32::try_from(self.chunk_slots.len())
+            .map_err(|_| ContextraError::InvalidInput("chunk_slots exceed u32".into()))?;
+        let sealed_len = u32::try_from(self.sealed_source.len())
+            .map_err(|_| ContextraError::InvalidInput("sealed source exceeds u32".into()))?;
+        let acl_count = u32::try_from(self.acl_labels.len())
+            .map_err(|_| ContextraError::InvalidInput("acl_labels exceed u32".into()))?;
+        let fp_len = u32::try_from(self.embedding_fingerprint.len())
+            .map_err(|_| ContextraError::InvalidInput("fingerprint exceeds u32".into()))?;
+        let mut out = Vec::with_capacity(128 + self.sealed_source.len());
+        out.push(SEALED_MANIFEST_VERSION);
+        out.extend_from_slice(&self.content_hash);
+        out.extend_from_slice(&chunk_count.to_le_bytes());
+        for slot in &self.chunk_slots {
+            out.extend_from_slice(&slot.as_u32().to_le_bytes());
+        }
+        out.extend_from_slice(&self.gen.as_u64().to_le_bytes());
+        out.extend_from_slice(&sealed_len.to_le_bytes());
+        out.extend_from_slice(&self.sealed_source);
+        out.extend_from_slice(&self.pages.to_le_bytes());
+        out.extend_from_slice(&acl_count.to_le_bytes());
+        for label in &self.acl_labels {
+            write_str_u16(&mut out, label)?;
+        }
+        out.extend_from_slice(&fp_len.to_le_bytes());
+        out.extend_from_slice(&self.embedding_fingerprint);
+        out.extend_from_slice(&self.ingested_at_ms.to_le_bytes());
+        out.extend_from_slice(&self.version.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Dekodiert ein Manifest mit versiegelter Quelle fail-closed.
+    pub fn decode(data: &[u8]) -> Result<Self> {
+        let mut cursor = Cursor::new(data);
+        let ver = cursor.read_u8()?;
+        if ver != SEALED_MANIFEST_VERSION {
+            return Err(ContextraError::Serialization(
+                format!("unsupported SealedDocumentManifest version {ver}").into(),
+            ));
+        }
+        let content_hash = cursor.read_array::<32>()?;
+        let count = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("chunk_count exceeds usize".into()))?;
+        // Vor der Reservierung an die vorhandenen Bytes binden.
+        let slot_bytes = cursor.read_exact(count.checked_mul(4).ok_or_else(|| {
+            ContextraError::Serialization("chunk_count exceeds sanity limit".into())
+        })?)?;
+        let chunk_slots = slot_bytes
+            .chunks_exact(4)
+            .filter_map(|c| c.first_chunk::<4>())
+            .map(|c| ChunkSlot(u32::from_le_bytes(*c)))
+            .collect();
+        let gen = GenerationId(cursor.read_u64_le()?);
+        let sealed_len = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("sealed length exceeds usize".into()))?;
+        let sealed_source = cursor.read_exact(sealed_len)?.to_vec();
+        let pages = cursor.read_u32_le()?;
+        let acl_count = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("acl_count exceeds usize".into()))?;
+        let mut acl_labels = BTreeSet::new();
+        for _ in 0..acl_count {
+            acl_labels.insert(cursor.read_str_u16()?);
+        }
+        let fp_len = usize::try_from(cursor.read_u32_le()?)
+            .map_err(|_| ContextraError::Serialization("fp_len exceeds usize".into()))?;
+        let embedding_fingerprint = cursor.read_exact(fp_len)?.to_vec();
+        let ingested_at_ms = cursor.read_u64_le()?;
+        let version = cursor.read_u64_le()?;
+        if !cursor.is_eof() {
+            return Err(ContextraError::Serialization(
+                "trailing bytes after SealedDocumentManifest".into(),
+            ));
+        }
+        Ok(Self {
+            content_hash,
+            chunk_slots,
+            gen,
+            sealed_source,
+            pages,
+            acl_labels,
+            embedding_fingerprint,
+            ingested_at_ms,
+            version,
+        })
     }
 }
 

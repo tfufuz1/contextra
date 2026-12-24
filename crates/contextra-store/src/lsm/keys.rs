@@ -34,7 +34,9 @@ pub(super) struct StoreKeys {
     pub(super) store_id: Option<[u8; 16]>,
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub(super) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| ContextraError::Storage(format!("Schlüssel-Task: {e}").into()))?
