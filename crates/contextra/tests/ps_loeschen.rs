@@ -636,3 +636,63 @@ async fn fristlauf_entfernt_weich_geloeschtes_bis_zur_frist() {
     db.close().await.unwrap();
     assert_eq!(occurrences(data.path(), CANARY), 0);
 }
+
+/// `B-594` (F1): Im verschlüsselten Store bleibt das Segment, das sich das gelöschte Dokument
+/// mit einem anderen teilt, lesbar: `Purged` gelingt im selben Prozess, mit und ohne Vektoren.
+#[tokio::test]
+async fn verschluesselt_purged_bei_geteiltem_segment() {
+    const PASS: &str = "streng-geheim-passphrase";
+    for dim in [0_u32, 4] {
+        let data = tempfile::tempdir().unwrap();
+        let open = || {
+            contextra::builder(data.path())
+                .with_encryption_passphrase(PASS)
+                .build()
+        };
+        let db = open().await.unwrap();
+        let col = db.create_collection(name(), dim, b"").await.unwrap();
+        for (doc, text) in [
+            ("/akten/weg", "Akte alpha wegwerfen"),
+            ("/akten/bleibt", "Akte beta behalten"),
+        ] {
+            col.upsert(DocumentWrite {
+                collection: name(),
+                doc_key: DocKey::try_new(doc.as_bytes().to_vec()).unwrap(),
+                chunks: vec![IngestChunk {
+                    chunk_index: 0,
+                    section_id: "s".to_string(),
+                    text: text.to_string(),
+                    vector: (dim > 0).then(|| vec![0.5; dim as usize]),
+                    metadata: Default::default(),
+                    flags: RecordFlags::new(false, 0),
+                }],
+                source: ManifestSource {
+                    uri: doc.to_string(),
+                    mime: "text/plain".to_string(),
+                    pages: 1,
+                },
+                acl_labels: Default::default(),
+                expected_version: ExpectedVersion::Any,
+                embedding_fingerprint: Vec::new(),
+                ingested_at_ms: 0,
+            })
+            .await
+            .unwrap();
+        }
+
+        let report = db
+            .delete_source(&name(), "/akten/weg", false)
+            .await
+            .unwrap();
+        assert_eq!(report.stage, Some(EraseStage::Purged), "{dim}: {report:?}");
+        let verify = db.verify_erased(Some(&name()), "/akten/weg").await.unwrap();
+        assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+        db.close().await.unwrap();
+
+        let db = open().await.unwrap();
+        let hits = db.search_text(&name(), "Akte", 5).await.unwrap().hits;
+        assert_eq!(hits.len(), 1, "{dim}: {hits:?}");
+        assert_eq!(hits[0].source, "/akten/bleibt");
+        db.close().await.unwrap();
+    }
+}
