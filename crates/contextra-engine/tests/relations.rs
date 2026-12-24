@@ -356,10 +356,8 @@ async fn reject_und_keep_sehen_ausgeblendete_ableitungen() {
     assert_eq!(erase(DerivedPolicy::Keep).await.unwrap().derived_kept, 0);
     for doc in ["kopie", "roh"] {
         let evidence = col.erasure_evidence(&key(doc)).await.unwrap();
-        assert!(
-            matches!(evidence, ErasureEvidence::Purged { .. }),
-            "{doc}: {evidence:?}"
-        );
+        // Abgeschlossen, aber ohne Plattenscan (`B-747`).
+        assert_eq!(evidence, ErasureEvidence::Unscanned, "{doc}");
     }
 }
 

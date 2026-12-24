@@ -31,7 +31,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-738` | P3 | Reste der Suchfrist (`B-45e`): (2) Kosten der Prüfung (`≤ 1 %` p95) und Überschreitung (`≤ 5 ms` p99) messen. (3) Hybridsuchen belegen höchstens `n - 1` Plätze, bei zwei Kernen also nur einen: Durchsatz mit `B-712` messen und den Wert bestätigen oder ändern. | `B-45e` | `D-186` | Statisch geprüft |
 | `B-741` | P3 | Reste zu `D-222` Nr. 10: (1) Ein nicht lesbarer Datensatz einer abgelösten Generation lässt sich keinem Dokument zuordnen; `old_generation_index` scheitert dann für jedes Dokument. (2) `finish_completed` bricht bei nicht lesbarem Quellendatensatz (`source_record`) alle Belege ab. | — | `D-222` | Statisch geprüft |
 | `B-742` | P2 | Reste zum Löschbeleg v2: (1) URI eines schon weich gelöschten Dokuments fehlt in den Marken. (2) `EraseOutcome::exceptions` kann „unbekannt“ nicht ausdrücken und ist bei Belegen der Fassung 1 leer. (3) Absturz zwischen Teilaufträgen und `amend_receipts` verliert deren Ausnahmen. | (2) `B-554` | `D-222` | Statisch geprüft |
-| `B-747` | P2 | `contextra/src/erase.rs:record_check`: Ein Absturz zwischen Purge und Plattenscan verliert den Befund; `erasure_evidence` meldet dann `Purged`, ohne dass gescannt wurde. Gilt für `purge`, `erase_batch` und `delete_source`. Lösung braucht eine dauerhafte Marke „Scan offen“ vor dem Purge. | — | `D-222` | Statisch geprüft |
 | `B-743` | P3 | `src/engine.rs:Engine::quiesce` fragt alle 5 ms ab (`QUIESCE_POLL`), weil Textnachzug, Vektoraufbau und Löschkern kein gemeinsames Fertig-Signal anbieten. Ein `Notify` je Quelle ersetzt die Schleife; Fassade `Contextra::quiesce` (`B-750`) reicht nur durch und bleibt unverändert. | — | `D-207` | Statisch geprüft |
 
 ## Spezifikationen
@@ -64,6 +63,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- Löschbeleg (`B-747`, Fassung 3): `DiskFinding::{Open, Clean, Residue, NotCheckable}`; nur `Clean` ergibt `Purged`, `Open`/`NotCheckable` ergeben `ErasureEvidence::Unscanned`, `Residue` ergibt `Pending`. Belege der Fassungen 1 und 2 sind `Open` (außer gefundenem Rest). Folgearbeit außerhalb dieses Crates: Fassade (`B-759`), dazu in `contextra-cli/src/output.rs` und `contextra-mcp/src/tools_erase.rs` je ein Zweig für `Unscanned` (bis dahin melden beide „Unbekannter Löschbeleg“). `From<bool> for DiskFinding` entfällt mit `B-759`. `record_disk_check` bindet den Befund an das Dokument, nicht an die Auftrags-ID: Ein zwischen Scan und Aufruf neu gelöschtes Dokument bekäme den alten Befund.
 - Einziger Schreibweg ist `LsmStorage::submit_commit` (Soll ab `B-713`: `Store::commit`).
 - Nach einer Verdichtung bleiben die Datensätze der alten Generation auf der Platte, der Katalog kennt deren Slots nicht mehr (`D-197`).
 - Ein laufender `spawn_blocking`-Task lässt sich nicht von außen abbrechen, deshalb die kooperative Frist (`D-186`).

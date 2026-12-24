@@ -21,7 +21,9 @@ use super::{hex_key, CollectionHandle};
 use crate::erasure::driver::{
     decode_intent, decode_intent_key, intent_key, kept_key, slots_key, Receipt, INTENT_PREFIX,
 };
-use crate::erasure::{kernel, EraseOptions, ErasureBacklog, ErasureEvidence, ErasureReceipt};
+use crate::erasure::{
+    kernel, DiskFinding, EraseOptions, ErasureBacklog, ErasureEvidence, ErasureReceipt,
+};
 
 /// Kleinster und größter Abstand zwischen zwei Versuchen des Workers.
 const RETRY_MIN: Duration = Duration::from_millis(250);
@@ -115,7 +117,7 @@ impl CollectionHandle {
                     resumed: own != Some(job.id),
                     exceptions: Some(job.exceptions.clone()),
                     derived_kept: Some(derived_kept),
-                    disk_residue: false,
+                    disk_finding: DiskFinding::Open,
                 };
                 ops.push(StagedOp::KvPut {
                     key: Receipt::key(&self.install_key, tenant, col, &hex)?,
@@ -163,22 +165,27 @@ impl CollectionHandle {
             derived_kept: r
                 .derived_kept
                 .and_then(|n| usize::try_from(n).into_iter().next()),
-            disk_residue: r.disk_residue,
+            disk_finding: r.disk_finding,
         }))
     }
 
     /// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`, `D-222` Nr. 9).
-    /// Mit `residue` meldet [`Self::erasure_evidence`] für diese Dokumente nie `Purged`, bis
-    /// ein späterer Aufruf ohne Rest folgt. Dokumente ohne Beleg bleiben unberührt.
+    /// [`Self::erasure_evidence`] meldet für diese Dokumente nur mit
+    /// [`DiskFinding::Clean`] `Purged`. Dokumente ohne Beleg bleiben unberührt.
     ///
     /// # Fehler
     /// Store- und Commit-Fehler; `Closed` nach dem Schließen.
-    pub async fn record_disk_check(&self, doc_keys: &[DocKey], residue: bool) -> Result<()> {
+    pub async fn record_disk_check(
+        &self,
+        doc_keys: &[DocKey],
+        finding: impl Into<DiskFinding>,
+    ) -> Result<()> {
         self.ensure_open()?;
+        let finding = finding.into();
         for doc_key in doc_keys {
             let _doc = self.doc_locks.write(self.tenant, self.col, doc_key).await;
             self.amend_receipts(std::slice::from_ref(doc_key), |receipt| {
-                receipt.disk_residue = residue;
+                receipt.disk_finding = finding;
             })
             .await?;
         }
@@ -258,11 +265,14 @@ impl CollectionHandle {
             });
         }
         Ok(match self.receipt(doc_key).await? {
-            // Der Plattenscan widerlegt den Beleg.
-            Some(receipt) if receipt.disk_residue => ErasureEvidence::Pending,
-            Some(receipt) => ErasureEvidence::Purged {
-                erasure_id: hex_id(receipt.id),
-                completed_at_ms: receipt.completed_at_ms,
+            Some(receipt) => match receipt.disk_finding {
+                DiskFinding::Clean => ErasureEvidence::Purged {
+                    erasure_id: hex_id(receipt.id),
+                    completed_at_ms: receipt.completed_at_ms,
+                },
+                // Der Plattenscan widerlegt den Beleg.
+                DiskFinding::Residue => ErasureEvidence::Pending,
+                DiskFinding::Open | DiskFinding::NotCheckable => ErasureEvidence::Unscanned,
             },
             None => ErasureEvidence::Unknown,
         })

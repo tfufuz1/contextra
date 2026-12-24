@@ -196,10 +196,11 @@ async fn l02_tausend_loeschungen_unter_leases_ohne_rest() {
         // Unter der Lease ist jeder Ausgang außer einem falschen Erfolg zulässig.
         if let Ok(items) = col.erase_batch(keys, AwaitLevel::Purged).await {
             for item in items.iter().filter(|i| i.outcome.is_ok()) {
-                assert!(matches!(
+                // Abgeschlossen, aber ohne Plattenscan (`B-747`).
+                assert_eq!(
                     col.erasure_evidence(&item.doc_key).await.unwrap(),
-                    contextra_engine::ErasureEvidence::Purged { .. }
-                ));
+                    contextra_engine::ErasureEvidence::Unscanned
+                );
             }
         }
         if runde >= 70 {

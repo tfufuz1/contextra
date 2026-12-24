@@ -539,10 +539,8 @@ async fn defekter_datensatz_haelt_nur_das_eigene_dokument_auf() {
         "{backlog:?}"
     );
     let good = col.erasure_evidence(&docs[1]).await.unwrap();
-    assert!(
-        matches!(good, crate::ErasureEvidence::Purged { .. }),
-        "{good:?}"
-    );
+    // Abgeschlossen, aber ohne Plattenscan (`B-747`).
+    assert_eq!(good, crate::ErasureEvidence::Unscanned);
 }
 
 /// `B-731`: Ausnahmen und behaltene Ableitungen überstehen die Wiederaufnahme.
@@ -645,12 +643,12 @@ async fn rest_im_plattenscan_widerlegt_den_beleg() {
     col.erase_batch(vec![doc.clone()], AwaitLevel::Purged)
         .await
         .unwrap();
-    col.record_disk_check(std::slice::from_ref(&doc), true)
+    col.record_disk_check(std::slice::from_ref(&doc), crate::DiskFinding::Residue)
         .await
         .unwrap();
     let evidence = col.erasure_evidence(&doc).await.unwrap();
     assert_eq!(evidence, ErasureEvidence::Pending);
-    col.record_disk_check(std::slice::from_ref(&doc), false)
+    col.record_disk_check(std::slice::from_ref(&doc), crate::DiskFinding::Clean)
         .await
         .unwrap();
     let evidence = col.erasure_evidence(&doc).await.unwrap();
@@ -658,6 +656,24 @@ async fn rest_im_plattenscan_widerlegt_den_beleg() {
         matches!(evidence, ErasureEvidence::Purged { .. }),
         "{evidence:?}"
     );
+}
+
+/// `B-747`: Ohne Plattenscan gibt es kein `Purged`, auch wenn der Löschlauf fertig ist.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ohne_plattenscan_kein_purged() {
+    let (_dir, _engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    col.erase_batch(vec![doc.clone()], AwaitLevel::Purged)
+        .await
+        .unwrap();
+    let evidence = col.erasure_evidence(&doc).await.unwrap();
+    assert_eq!(evidence, crate::ErasureEvidence::Unscanned);
+    col.record_disk_check(std::slice::from_ref(&doc), crate::DiskFinding::NotCheckable)
+        .await
+        .unwrap();
+    let evidence = col.erasure_evidence(&doc).await.unwrap();
+    assert_eq!(evidence, crate::ErasureEvidence::Unscanned);
 }
 
 /// `B-745`: Namen zählen nicht als geprüfter Text, auch nach dem Zusammenführen.

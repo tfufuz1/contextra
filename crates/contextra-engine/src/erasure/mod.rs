@@ -103,7 +103,11 @@ pub enum ErasureEvidence {
     /// Physische Löschung angenommen, aber noch nicht abgeschlossen oder durch den
     /// Plattenscan widerlegt.
     Pending,
-    /// Löschbeleg, abgeschlossener Journal-Auftrag und keine verbliebenen Datensätze.
+    /// Der Löschlauf ist abgeschlossen, aber kein Plattenscan belegt das Ergebnis: Er steht
+    /// noch aus oder war nicht möglich ([`DiskFinding`]).
+    Unscanned,
+    /// Löschbeleg, abgeschlossener Journal-Auftrag, keine verbliebenen Datensätze und ein
+    /// sauberer Plattenscan.
     Purged {
         /// Auftrags-ID (hexadezimal).
         erasure_id: String,
@@ -125,8 +129,34 @@ pub struct ErasureReceipt {
     pub exceptions: Option<Vec<ErasureException>>,
     /// Behaltene Ableitungen; `None` wie bei `exceptions`.
     pub derived_kept: Option<usize>,
-    /// Der Plattenscan fand nach dem Löschlauf noch Marken.
-    pub disk_residue: bool,
+    /// Befund des Plattenscans nach dem Löschlauf.
+    pub disk_finding: DiskFinding,
+}
+
+/// Dauerhafter Befund des Plattenscans zu einem Löschbeleg (`B-747`, `D-222` Nr. 9).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DiskFinding {
+    /// Scan offen: Anfangswert jedes Belegs.
+    #[default]
+    Open,
+    /// Der Scan fand keine Marken.
+    Clean,
+    /// Der Scan fand noch Marken.
+    Residue,
+    /// Der Stand auf der Platte ist nicht prüfbar.
+    NotCheckable,
+}
+
+/// Übergang für Aufrufer, die nur „Rest gefunden“ kennen (entfällt mit `B-759`).
+impl From<bool> for DiskFinding {
+    fn from(residue: bool) -> Self {
+        if residue {
+            Self::Residue
+        } else {
+            Self::Clean
+        }
+    }
 }
 
 /// Ergebnis der Vorschau

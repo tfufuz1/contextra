@@ -25,14 +25,16 @@ use contextra_types::{
 use parking_lot::Mutex;
 use tokio::sync::{watch, Notify};
 
-use super::EraseOptions;
+use super::{DiskFinding, EraseOptions};
 
 /// Präfix aller Absichten.
 pub(crate) const INTENT_PREFIX: &[u8] = b"erase-intent:";
 const RECEIPT_PREFIX: &str = "erase-receipt:";
 const KEPT_PREFIX: &str = "erase-kept:";
 const SLOTS_PREFIX: &str = "erase-slots:";
-const RECEIPT_VERSION: u8 = 2;
+const RECEIPT_VERSION: u8 = 3;
+/// Fassung 2 führte statt des Befunds nur „Rest gefunden“.
+const RECEIPT_VERSION_RESIDUE_FLAG: u8 = 2;
 const MARK_VERSION: u8 = 1;
 
 /// Prozesslokaler Zustand; wird von der `Engine` besessen und an jedes Handle geteilt.
@@ -331,6 +333,25 @@ pub(crate) fn decode_slots(value: &[u8]) -> Result<(GenerationId, Vec<ChunkSlot>
     Ok((GenerationId(u64::from_le_bytes(*gen)), slots))
 }
 
+fn encode_finding(finding: DiskFinding) -> u8 {
+    match finding {
+        DiskFinding::Open => 0,
+        DiskFinding::Clean => 1,
+        DiskFinding::Residue => 2,
+        DiskFinding::NotCheckable => 3,
+    }
+}
+
+fn decode_finding(code: u8) -> Option<DiskFinding> {
+    match code {
+        0 => Some(DiskFinding::Open),
+        1 => Some(DiskFinding::Clean),
+        2 => Some(DiskFinding::Residue),
+        3 => Some(DiskFinding::NotCheckable),
+        _ => None,
+    }
+}
+
 /// Löschbeleg eines Dokuments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Receipt {
@@ -343,8 +364,8 @@ pub(crate) struct Receipt {
     pub(crate) exceptions: Option<Vec<ErasureException>>,
     /// Behaltene Ableitungen; `None` wie bei `exceptions`.
     pub(crate) derived_kept: Option<u64>,
-    /// Der Plattenscan nach dem Löschlauf fand noch Marken (`B-744`).
-    pub(crate) disk_residue: bool,
+    /// Befund des Plattenscans nach dem Löschlauf (`B-744`, `B-747`).
+    pub(crate) disk_finding: DiskFinding,
 }
 
 impl Receipt {
@@ -371,7 +392,7 @@ impl Receipt {
         out.extend(serde_json::to_vec(&(
             &self.exceptions,
             self.derived_kept,
-            self.disk_residue,
+            encode_finding(self.disk_finding),
         ))?);
         Ok(Bytes::from(out))
     }
@@ -382,9 +403,26 @@ impl Receipt {
         let (id, rest) = rest.split_first_chunk::<16>().ok_or_else(bad)?;
         let (at, tail) = rest.split_first_chunk::<8>().ok_or_else(bad)?;
         let [version, resumed] = *head;
-        let (exceptions, derived_kept, disk_residue) = match version {
-            MARK_VERSION if tail.is_empty() => (None, None, false),
-            RECEIPT_VERSION => serde_json::from_slice(tail).map_err(|_| bad())?,
+        // Altbelege kennen keinen Scan: `false` in Fassung 2 entstand auch ohne ihn, sie
+        // werden deshalb nie zu `Clean`.
+        let (exceptions, derived_kept, disk_finding) = match version {
+            MARK_VERSION if tail.is_empty() => (None, None, DiskFinding::Open),
+            RECEIPT_VERSION_RESIDUE_FLAG => {
+                let (exceptions, derived_kept, residue): (_, _, bool) =
+                    serde_json::from_slice(tail).map_err(|_| bad())?;
+                let finding = if residue {
+                    DiskFinding::Residue
+                } else {
+                    DiskFinding::Open
+                };
+                (exceptions, derived_kept, finding)
+            }
+            RECEIPT_VERSION => {
+                let (exceptions, derived_kept, code): (_, _, u8) =
+                    serde_json::from_slice(tail).map_err(|_| bad())?;
+                let finding = decode_finding(code).ok_or_else(bad)?;
+                (exceptions, derived_kept, finding)
+            }
             _ => return Err(bad()),
         };
         Ok(Self {
@@ -393,7 +431,7 @@ impl Receipt {
             resumed: resumed != 0,
             exceptions,
             derived_kept,
-            disk_residue,
+            disk_finding,
         })
     }
 }
@@ -430,18 +468,38 @@ mod tests {
             resumed: true,
             exceptions: Some(vec![ErasureException::ExternalHardlink { files: 2 }]),
             derived_kept: Some(3),
-            disk_residue: true,
+            disk_finding: DiskFinding::Residue,
         };
-        assert_eq!(
-            Receipt::decode(&receipt.encode().unwrap()).unwrap(),
-            receipt
-        );
+        for disk_finding in [
+            DiskFinding::Open,
+            DiskFinding::Clean,
+            DiskFinding::Residue,
+            DiskFinding::NotCheckable,
+        ] {
+            let receipt = Receipt {
+                disk_finding,
+                ..receipt.clone()
+            };
+            assert_eq!(
+                Receipt::decode(&receipt.encode().unwrap()).unwrap(),
+                receipt
+            );
+        }
+        // Fassung 2: nur ein gefundener Rest bleibt ein Befund, `false` belegt keinen Scan.
+        for (flag, want) in [("true", DiskFinding::Residue), ("false", DiskFinding::Open)] {
+            let mut v2 = vec![RECEIPT_VERSION_RESIDUE_FLAG, 0];
+            v2.extend_from_slice(&[5; 16]);
+            v2.extend_from_slice(&42u64.to_le_bytes());
+            v2.extend_from_slice(format!("[[],0,{flag}]").as_bytes());
+            assert_eq!(Receipt::decode(&v2).unwrap().disk_finding, want);
+        }
         // Fassung 1 endet nach dem Zeitstempel: Ausnahmen unbekannt, nicht leer.
         let mut old = vec![MARK_VERSION, 0];
         old.extend_from_slice(&[5; 16]);
         old.extend_from_slice(&42u64.to_le_bytes());
         let old = Receipt::decode(&old).unwrap();
         assert_eq!((old.exceptions, old.derived_kept), (None, None));
+        assert_eq!(old.disk_finding, DiskFinding::Open);
         assert!(Receipt::decode(b"x").is_err());
         assert!(decode_intent(b"\x02").is_err());
     }
