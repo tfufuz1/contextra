@@ -133,6 +133,25 @@ Damit `AP2` nicht erfüllt: `Regulated` ist in CLI und MCP nicht wählbar (`B-59
 
 **Ausgangsstand (am HEAD `ee6071576`, S):** `record_crypto.rs` und `SubjectKeyStore` haben in `store`, `engine` und Fassade keinen Aufrufer, ein `revoke` allein macht also keine Nutzdaten unlesbar. `MANIFEST` v3 führt `store_id`, `epoch_kek_id`, `clock_hwm_unix_ms`, `oldest_tombstone_unix_ms`; letzteres setzt außerhalb von `manifest/v3.rs` niemand (`B-593`). `Rotation::manifest_written` → `overwrite_previous` steht. `revoke(Subject)` lässt Dokument-DEKs stehen (crypto, „Lücken der Registratur“). `B-573` wartet laut Store-Backlog auf `B-534` und die Hardware-Messung `B-1060`; die Messung blockiert die Umsetzung nicht (`D-223` hat den Bau entschieden).
 
+### Maßnahmen aus dem Prüfbericht vom 2026-12-24
+
+Quelle: [`docs/research/2026-12-24-pruefung-loeschkette.md`](docs/research/2026-12-24-pruefung-loeschkette.md) (informativ). Die Reihenfolge `AP3` → `AP8` bleibt bindend; die Maßnahmen ergänzen die Arbeitspakete. „Konform“ wird nirgends behauptet, solange `L-1` bis `L-9` nicht belegt sind und kein externes Audit vorliegt.
+
+| Maßnahme des Berichts | Kennung | Wo |
+| --- | --- | --- |
+| A1 Kryptolöschung je Dokument, signierter Beleg | `B-308`, `B-573`, `D-229` | `AP3`, `AP5` |
+| A2 Legal Hold in Rust-API, CLI, MCP | `D-222` Nr. 12 | `AP4`, `AP7` |
+| A3 Collection-Löschung | — | `AP6`, `AP7` |
+| A4 `SIGKILL`, CLI/MCP, Frist, Exit-Codes | `B-1003`, `B-1004`, `B-761`, `B-812`, `B-598`, `B-599`, `B-861` | `AP7`, `AP8` |
+| A5 externes Code- und Kryptografie-Audit | — | Aufgabe des Besitzers, nicht durch Agenten ersetzbar |
+| B1 Signaturalgorithmus-Kennung im `DeletionProofV4`, **vor** dem Einfrieren des Formats | `B-313` | `AP5` |
+| B2 Verifikation: Scan-Abdeckung, `verify-proof`, Entschlüsselungs-Negativprobe | `B-760`, `B-314` | `AP5`, `AP7` |
+| B3 Aufbewahrungsfrist für Löschbelege (Vorschlag 3 Jahre, konfigurierbar) | `B-764` | `AP7` |
+| `DerivedPolicy::Keep` für personenbezogene Ableitungen absichern | `B-765` | `AP6` |
+| Personenbezogene Suche: Aufgabe des Betreibers, in der Anleitung benennen | `B-766` | Doku |
+| Betreiberpflichten `V6` bis `V9`, Garantiegrenze, zulässige Aussagen (Abschnitt 7) | — | neue Betriebsanleitung unter `docs/`, `README.md` |
+| Testplan `T-01` bis `T-12` als automatisierte Abnahme | `B-1005` | `AP8` |
+
 ## Crates
 
 | Backlog | Neue Kennungen | Änderungen wirken auf |

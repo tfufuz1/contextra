@@ -10,6 +10,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-314` | P2 | **Entschlüsselungs-Negativprobe:** Nach Widerruf belegt ein Test an einer vorher gezogenen Datenkopie, dass mit dem aktuellen Schlüsselmedium nichts unter dem Dokument-DEK zu öffnen ist; beide Plätze enthalten den alten DEK nicht (`T-03`). | `AP5` | `L-7` | Ungeprüft |
+| `B-313` | P2 | **Kryptoagilität des Löschnachweises:** `DeletionProof` v4 bekommt eine ausdrückliche Signaturalgorithmus-Kennung, bevor das Format eingefroren wird; unbekannte Kennung schlägt fail-closed fehl. Ed25519 bleibt vorerst. Die im Prüfbericht genannte BSI-Meldung vom 12/2026 ist ungeprüft. | `AP5` | `L-7` | Ungeprüft |
 | `B-300` | P2 | Rest: `ScopeKeyring` (`5eb77c97d`). Registratur, `keys.hdr` v2 und Recovery-Slot sind umgesetzt. Erst schreiben, wenn es einen Nutzer gibt. | erster Nutzer | `D-200`, `D-203`, `D-215` | Soll |
 | `B-301` | P2 | Rest: PII-freie HMAC-/Ed25519-Auditkette (`b44620591`). `DeletionProof` v4 samt Prüfer ist umgesetzt. Erst schreiben, wenn es einen Nutzer gibt. | erster Nutzer | `D-203`, `D-216` | Soll |
 | `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
