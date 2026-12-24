@@ -96,6 +96,15 @@ Der Commit enthält Zwischenstände mehrerer Agenten ohne Kennung. Zuordnung am 
 | vector | Index ohne Rohvektoren, Abdeckung je Segment | vermutlich `B-350`, `B-366` |
 | ports, ingest, `tests/arch`, `clippy.toml` | `SeededRng::from_entropy` entfernt (`SPEC` R-3), Zeichenkettenzugriffe ohne Bereichsindex, schärfere Lints | vermutlich `B-950` |
 
+### Stand 2026-12-24 (Abschluss der unterbrochenen Sitzungen)
+
+- **Verifiziert und auf `main` committet:** `DR2-09`/`B-43e` (`7ab4dba05`: IndexCache-Nutzlastformat & Codecs inkl. fehlendem `contextra-text -> contextra-ports`-Eintrag für `--locked`), `B-200` (`22c744737`: Windows-Korrekturen & `hard_link_count` inkl. `WORKSPACE_MAP.md`), `B-758` (`6f72700ed`: Cutover-Replay-Sichtwiederaufbau, `reopen_cutover` 4/4 grün), `B-590`/`B-593` (`a183a5d01`: Doku/Evidenzwert), `B-583` (`65995cb71`: `segment-loss/` nur leere Vermerke, `reopen_cutover` fmt), `B-551`/`B-587`/`B-585` Schritt 5 (`dabd5e481`: `MFW5` v2 mit `durable_to`, `differential` 10/10, `wal_groups` 3/3, Clippy/Zero-Panic grün). `python3 tools/ctx.py checks`: 6/6.
+- **Offene Befunde / Reste:**
+  - `B-585` Schritt 4: `contextra-cli::erase_batch::kill_waehrend_des_loeschens_wird_fortgesetzt` (Runde 5) scheitert an `Katalogzeilen weichen von ACT8 ab` (Fenster zwischen `publish_gate` und `retire`, Details in `crates/contextra-store/BACKLOG.md`).
+  - `B-528`: 3 Clippy-Verstöße in `crates/contextra-store/tests/fault/b528_absturzzyklen.rs:415-417` (`--features fault-injection --test fault`).
+  - Unangewendete Entwurfspatches unter `target/agenten/`: `fade-1..4-*.patch`, `step6-entwurf.patch` (Konflikt u. a. mit `B-583`), `step8-entwurf.patch`.
+  - E2E `B-1003`: nach `B-758` (`6f72700ed`) mit neuem Release-Binary noch auszuführen.
+
 ### Reihenfolge der nächsten Arbeit (Stand 2026-12-23)
 
 1. store: `DR1-12` bis `DR1-14` (Go nach `D-223`), daneben `B-584` (Schreibverstärkung bei Einzel-Commits 6,03 statt `< 6,0`, vorher 8,3; `D-223` Nachtrag).
