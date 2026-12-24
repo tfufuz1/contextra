@@ -145,6 +145,12 @@ fn restart_and_compact(data: &Path, filler: &Path) -> Res {
     Ok(())
 }
 
+/// War der Befehl nach `delay` schon fertig, ist `delay` die neue Obergrenze seiner Dauer. So
+/// treffen die späteren Abbruchpunkte auch dann, wenn die Referenz unter Last gemessen wurde.
+fn shorter(full: Duration, delay: Duration) -> Duration {
+    full.min(delay).max(Duration::from_millis(1))
+}
+
 // --- CLI -------------------------------------------------------------------------------
 
 struct CliStore {
@@ -294,7 +300,7 @@ fn b1003_cli_erase_survives_sigkill() -> Res {
     #[expect(clippy::disallowed_methods, reason = "Testharness: Dauer messen")]
     let start = Instant::now();
     cli(probe.path(), &erase_args(&store.source))?;
-    let full = start.elapsed();
+    let mut full = start.elapsed();
 
     let mut interrupted = 0;
     let mut failures = Vec::new();
@@ -305,9 +311,12 @@ fn b1003_cli_erase_survives_sigkill() -> Res {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
-        thread::sleep(full * percent / 100);
+        let delay = full * percent / 100;
+        thread::sleep(delay);
         if child.try_wait().map_err(|e| e.to_string())?.is_none() {
             interrupted += 1;
+        } else {
+            full = shorter(full, delay);
         }
         child.kill().map_err(|e| e.to_string())?;
         child.wait().map_err(|e| e.to_string())?;
@@ -430,7 +439,7 @@ fn b1003_cli_encrypted_erase_survives_sigkill() -> Res {
     #[expect(clippy::disallowed_methods, reason = "Testharness: Dauer messen")]
     let start = Instant::now();
     cli(probe.path(), &erase)?;
-    let full = start.elapsed();
+    let mut full = start.elapsed();
     check_encrypted(probe.path(), &store, "verschlüsselt ohne Abbruch")?;
 
     let mut interrupted = 0;
@@ -442,9 +451,12 @@ fn b1003_cli_encrypted_erase_survives_sigkill() -> Res {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
-        thread::sleep(full * percent / 100);
+        let delay = full * percent / 100;
+        thread::sleep(delay);
         if child.try_wait().map_err(|e| e.to_string())?.is_none() {
             interrupted += 1;
+        } else {
+            full = shorter(full, delay);
         }
         child.kill().map_err(|e| e.to_string())?;
         child.wait().map_err(|e| e.to_string())?;
@@ -596,7 +608,7 @@ fn mcp_recover_and_check(data: &Path, phase: &str) -> Res {
 fn b1003_mcp_erase_survives_sigkill() -> Res {
     let store = prepare_mcp()?;
     let probe = copy_store(store.path())?;
-    let full = {
+    let mut full = {
         let mut mcp = Mcp::start_with(probe.path(), &[], &ALLOW_ERASE)?;
         #[expect(clippy::disallowed_methods, reason = "Testharness: Dauer messen")]
         let start = Instant::now();
@@ -611,8 +623,11 @@ fn b1003_mcp_erase_survives_sigkill() -> Res {
         {
             let mut mcp = Mcp::start_with(data.path(), &[], &ALLOW_ERASE)?;
             mcp.send("contextra_erase", erase_request())?;
-            thread::sleep(full * percent / 100);
-            if !mcp.answered() {
+            let delay = full * percent / 100;
+            thread::sleep(delay);
+            if mcp.answered() {
+                full = shorter(full, delay);
+            } else {
                 interrupted += 1;
             }
         } // `Drop` beendet den Server mit SIGKILL.

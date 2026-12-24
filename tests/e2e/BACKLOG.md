@@ -12,6 +12,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-1002` | P2 | E2E-Abnahmetests für `verify-proof` (externer Ed25519-Verifier), `LegalHold` → `EraseStage::Restricted` (Exit `10` / `ErasureException::LegalHold`), HPKE-Export/Import-Roundtrip und eindeutige CLI-Semantik (`delete` Retire vs. `erase --stage purged`) ergänzen. | `B-851` | `D-203` | Soll |
 | `B-1003` | P2 | Abnahme der Löschkette, Rest: `tests/erasure.rs` ist grün (2026-12-24, fünf Tests, `D-226`). Offen: Matrix an jeder Schreib- und Entfernungsstelle (`contextra-engine/tests/erase_crash.rs`), Weg über die Fassade, verschlüsselt über MCP, Vektoren und Ableitungen. | — | `D-222`, `D-226` | Verifiziert |
+| `B-1004` | P2 | `tests/erasure.rs` dauert zu lange (Lauf vom 2026-12-24: 19.655 s unter paralleler Last). `b1003_cli_erase_survives_sigkill` war dabei rot, ohne Löschrest: Die Referenzdauer war unter Last gemessen, nur 3 von 10 `SIGKILL` trafen. Abbruchpunkte richten sich jetzt nach der kürzesten beobachteten Dauer; **ein Lauf mit dieser Änderung steht aus**. Offen: Laufzeit je Abbruchpunkt senken (erneutes Ingest und Verdichtung), ohne Kriterien zu streichen. | — | `B-1003` | Verifiziert |
 
 ## Wissen für Änderungen
 
