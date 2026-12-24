@@ -143,7 +143,7 @@ Jeder Schritt ist ein Commit mit grüner Store-Suite. „Wahrheit“ ist, woraus
 - Vor `ManifestStore::resume` keine Datei entfernen: Nach gescheitertem `sync_dir` ist die gelesene Fassung vielleicht nicht dauerhaft.
 - Im Schreibpfad nie bei `Interrupted` wiederholen: Das `CrashVfs` meldet nach dem Absturz genau das, die Schleife endet nicht.
 - Ein Fehler mit `poison` vergiftet den ganzen Store, nicht nur den `ManifestStore`. Fehlender Platz tut das nicht; der verbrauchte Beleg heißt aber, dass der Flush seine SSTable neu schreibt.
-- Rest aus `B-574`: Der SSTable-Footer (Lage der Abschnitte, `min_seq`, `max_seq`) ist nicht authentisiert, nur die Blöcke sind es. Der Digest im `MANIFEST` v3 deckt ihn ab, aber nur dort, wo er auch geprüft wird (`verify_ssts` mit `digests`). Schritt 6 legt fest, wann das geschieht.
+- Der SSTable-Footer trägt ab Version 7 einen Prüfwert, mit Schlüssel einen MAC (`src/sstable/builder.rs::trailer_tag`). Damit ist der Rest aus `B-574` erledigt, ohne dass das Öffnen den Digest aus dem `MANIFEST` v3 prüfen muss. Tabellen bis Version 6 bleiben lesbar.
 - `src/erasure/inventory.rs`, `src/file_ledger.rs` und `block-io` lesen den alten `ManifestState` und wechseln in Schritt 6 mit. Dort entfallen auch Namen mit `.erase.` und `.stage.`.
 
 **`B-551`: Was das `MANIFEST` löst und was nicht.** Es trägt die beim Veröffentlichen mit `fsync` bestätigte WAL-Grenze (`confirms_frame_at`). Ein Schaden davor ist sicher Schaden, ein dort endendes WAL sicher gekürzt. Commits danach kennt es nicht. Deshalb Schritt 5: Liegt der defekte Frame vor der Grenze eines späteren Frames, ist es Schaden an bestätigten Daten. Sonst gehört er zur selben Gruppe. Die kann bestätigt gewesen sein, also `WalTailPolicy` anwenden (Quarantäne mit Bericht), nie still kürzen.
@@ -159,18 +159,17 @@ Jeder Schritt ist ein Commit mit grüner Store-Suite. „Wahrheit“ ist, woraus
 
 ### `B-593` — Stand der FADE-Patches (`DR1-13`)
 
-Die Patches liegen unter `target/agenten/` (git-ignoriert, `cargo clean` löscht sie), Basis `f121a47bb`. Einspielen in dieser Reihenfolge:
+Die übrigen Patches liegen unter `target/agenten/` (git-ignoriert, `cargo clean` löscht sie), Basis `f121a47bb`. Einspielen in dieser Reihenfolge:
 
-1. `fade-3-trailer-pruefwert.patch`: SSTable-Format V7 mit 16-Byte-Prüfwert im Footer, mit Schlüssel ein MAC. Erledigt den Rest aus `B-574`. **Muss vor oder mit Schritt 6 von `B-585` hinein**, sonst gibt es einen zweiten Formatwechsel. Enthält Fixtures für V6 und V7; V0 bis V6 bleiben lesbar.
+1. `fade-3` ist eingespielt (SSTable V7, `375d921ae`). Verifiziert am 2026-12-24: `--test core -- format` 45/45, `--test stress chaos_bitflip` 4/4, rote Probe (Tag-Vergleich abgeschaltet: 2 Tests rot).
 2. `fade-2b-loeschfundstellen-nach-schritt-3.patch`: `Purged` schreibt nur Tabellen um, die eine zu verwerfende Version tragen.
 3. `fade-1-fristverdichtung.patch`: Grabstein-Frist, erst nach Schritt 6 und dafür neu aufzusetzen. Felder fürs `MANIFEST`: `fade-manifest-felder.md`; Entwurf des Verdrahtungstests: `fade-1-verdrahtungstest.rs`, nie übersetzt.
 
 | Patch | Gelaufen (2026-12-23) | Nicht gelaufen |
 | --- | --- | --- |
-| `fade-3` | `check --all-targets` (mit und ohne Testfeatures), beide Clippy-Läufe, `--lib sstable` 46/46, Fixtures erzeugt | `--test core format` (darin Fälschung, Herabstufung, Lesbarkeit der Fixtures), `--test stress chaos_bitflip`, ganze Suite, `--test fault`, rote Probe (Tag-Vergleich im Leser entfernen) |
 | `fade-2b`, `fade-1` | nur `rustfmt` und `git apply --check` | Übersetzung, Clippy, alle Tests und roten Proben |
 
-Nächster Befehl, nach dem Einspielen von `fade-3`: `tools/cc/iso.sh cargo test -p contextra-store --locked --test core -- format`. `AB-6` bleibt auch mit allen drei Patches verfehlt (`B-590`).
+`AB-6` bleibt auch mit allen drei Patches verfehlt (`B-590`).
 
 ### `B-542` — Miri-Markierung für fremde Testmodule (P0-Rest)
 
