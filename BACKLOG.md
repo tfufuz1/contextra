@@ -31,12 +31,78 @@ Zum Abschluss: E2E-Abnahme `B-1003` gegen das Release-Binary (`L-9`).
 
 ## Parallel arbeiten
 
-1. Ein Agent bearbeitet genau ein Crate und ändert nur dessen Verzeichnis. Braucht er etwas aus einem anderen Crate, trägt er dort eine Zeile ein und nimmt sich den nächsten Eintrag.
+1. Jeder Auftrag läuft in einem eigenen Worktree (`D-228`, `tools/cc/worktree.sh`). Ein Agent bearbeitet genau ein Crate und ändert nur dessen Verzeichnis. Braucht er etwas aus einem anderen Crate, trägt er dort eine Zeile ein und nimmt sich den nächsten Eintrag.
 2. Die Verträge unten legen Schnittstellen vorab fest. Wer davon abweichen muss, ändert zuerst den Vertrag hier.
 3. Öffentliche Schnittstellen in drei Schritten ändern: Neues ergänzen, Aufrufer umstellen, Altes entfernen. `main` übersetzt nach jedem Commit.
 4. Wurzeldateien (`Cargo.toml`, `capabilities.toml`, `clippy.toml`, `docs/`, diese Datei) nur kurz anfassen und sofort committen.
 5. Cargo nur über `tools/cc/iso.sh`: Das Werkzeug lässt je nach freiem Speicher bis zu drei Läufe zugleich zu, weitere warten. Wartet ein Lauf lange, ist das kein Hänger.
 6. Committen mit `git commit -m … -- <eigene Pfade>`, neue Dateien vorher mit `git add <Pfad>`. Nie `git add -A` oder `-u`, kein Stash, kein Pull, Rebase oder Push, solange fremde Änderungen im Arbeitsbaum liegen. Der Bericht nennt Commit-Hash und „nicht gepusht“.
+
+## Wellen-Protokoll (Produktionsreife 1.0)
+
+Ein Orchestrator plant die Wellen, Sonnet-Agenten setzen um, Haiku-Agenten messen und pflegen Doku. Klassen: **V** verifiziert (Befehl und Ausgabe), **S** statisch geprüft, **U** ungeprüft.
+
+| Welle | Inhalt | Voraussetzung | Stand |
+| --- | --- | --- | --- |
+| 0 | Baseline, Re-Verifikation (inkl. `AP0`), Spec-Addendum, `D-228`, Wellenplan (seriell) | — | läuft seit 2026-12-24 |
+| 1 | **Löschkette** `AP1` bis `AP8` (Abschnitt „Auftrag Löschkette“); darin `DR1-12` (Rest), `DR1-13` (Fristverdichtung), Anschluss `DR1-08`/`-09` | Welle 0 | offen |
+| 2 | Synchroner Speicherkern: `DR1-11` (Rest), `-14` bis `-17`, `DR1-13` (Rest) | Welle 1 | offen |
+| 3 | `DR2-01`/`-02` (Reste), `B-536` im Store (`DR1-M2`) | Welle 2 | offen |
+| 4 | Vektor, SIMD, Engine-Suche: `DR2-05` bis `-11` | Welle 3, `DR1-M2` | offen |
+| 5 | `DR1-18`, `-19` (`DR1-M3`), dann `DR2-12` bis `-19` | Welle 4 | offen |
+| 6 | Verifikation und Abnahme: `DR1-20` bis `-22`, `DR2-20` | alle vorherigen | offen |
+
+**Abweichungen vom Vorschlag, gegen die Spalte „Vorgänger“ der Specs geprüft:**
+
+- Welle 1 ist die Löschkette nach `D-224`, nicht eine Liste von `DR1`-Commits. Die Vorgänger `DR1-05`/`-06`, die erst für Welle 2 vorgesehen waren, sind schon umgesetzt.
+- `DR1-18`/`-19` rücken von Welle 3 nach Welle 5: Sie löschen `CSG2`, und dafür muss die Engine den `IndexCache` nutzen (`DR2-09`, Welle 4; `B-536`, `B-713`). `DR2-13` setzt wiederum `DR1-M3` voraus.
+- `DR1-M1` (`B-545`, `B-203`) ist erreicht (**S**).
+
+### Baseline vom 2026-12-24 (Rust-Stand `c0fc0cff2`; `ee6071576` ändert nur `.claude/`, `tools/`)
+
+Befehle: `target/reports/welle/messung.sh` (jeder Cargo-Lauf über `tools/cc/iso.sh`), Logs daneben.
+
+| Prüfung | Ergebnis | Klasse |
+| --- | --- | --- |
+| `fmt --check`, Clippy `--all-targets -D warnings`, Zero-Panic-Clippy `-F` (`--workspace`) | grün | V |
+| `cargo test --workspace --locked --no-fail-fast` (inkl. `tests/arch`) | 2912 grün, 0 rot, 30 ignoriert | V |
+| Store `--test fault` (`fault-injection`) | 84 grün | V |
+| Loom `loom_gate` | 3 grün | V |
+| `cargo deny check`, `ctx.py checks` (6/6), Workspace-Karte, Git-Hygiene, Release ohne Fault-Code | grün | V |
+| Release-Build und E2E gegen das Release-Binary | läuft | U |
+| `ctx.py ringe` / `unsafe` | 0 Ringverstöße; 0 `unsafe` außerhalb der Inseln, 0 ohne `SAFETY` | V |
+| `ctx.py panics` (Heuristik, verbindlich bleibt `clippy -F`) | 22 Meldungen im Produktionscode, noch nicht gesichtet | U |
+| Kern-LoC `contextra-store` / `-engine` | 52.448 / 18.927 (Ziel Store `<= 30.000` Prod-LoC) | V |
+| `tokio::` / `csg2` in `contextra-store/src` | 363 / 157 Zeilen | V |
+
+### Auftrag Löschkette (`AP0` bis `AP8`, Vorgabe des Besitzers vom 2026-12-24)
+
+**Fertig, wenn:** jedes Kriterium `L-1` bis `L-9` (`SPEC §9.2.1`) einen automatisierten Test **mit belegter Rot-Probe** hat, E2E gegen das Release-Binary grün ist (`B-1003`), kein Weg `Purged` oder `CryptoErased` ohne Nachweis meldet und Code, SPEC, Entscheidung und Backlog je Commit übereinstimmen. „Rest“ = Text, Metadaten, URI, Dokumentschlüssel, Terme oder Vektorbytes, auch als ungeschlüsselter Hash, in einer aktiven Datei im `data_dir`; Garantiegrenze `SPEC §9.2` Nr. 7. **Nicht im Umfang:** der `Single-Truth-8R`-Umbau (`CSG2`-Abbau, 0 `tokio`, Lethe/FADE als Ersatz von `purge_segments.rs`), außer ein `L`-Kriterium ist sonst nachweislich unerfüllbar; keine neue Abhängigkeit auf `CSG2`/`ACT7`. `SPEC-LOESCHKETTE.md` lag nicht vor.
+
+Normativ zusätzlich: `D-203`, `D-215`, `D-216`, `D-221`, `D-222`, `D-225`, `D-226`, `D-227`. Für Arbeitsbäume gilt `D-228`. Der Agent `impl` arbeitet nicht an `store`, WAL, Locks, Loom oder Krypto. Unfertiges bleibt fail-closed (`CapabilityUnsupported`). Je Auftrag ein `AP` (bei `AP3`/`AP5` ein Teilschritt); Ablauf: Befund am Code, Baseline, roter Test, kleinster Fix, Gates, Backlog, Commit mit Kennung. Gefragt wird nur, wenn Bestandsdaten unwiederbringlich gefährdet wären oder ein Kriterium ohne geänderte Garantiezusage unerfüllbar ist.
+
+**Invarianten für jede Änderung:**
+
+- Reihenfolge: `Gated` dauerhaft → Hold-Prüfung → `revoke` → `MANIFEST`-Epoche → alten Schlüsselplatz überschreiben → physisch bereinigen → Siegel → `Completed` → Proof → Beleg (`D-222` Nr. 11).
+- Der Widerruf ist unumkehrbar: Was die Bereinigung danach braucht (Slots, Herkunft, Schlüsselmenge), ist vorher dauerhaft oder ohne Entschlüsselung der Nutzdaten ableitbar. Klartext-Marken werden nie gespeichert.
+- Widerruf allein ergibt nie `Purged`; ein gescheiterter Widerruf hält den Auftrag in `KeysDestroying`.
+- Gate fail-closed in jedem Zustand außer `Requested`, `Planned`, `Completed`. Abbruch nach Annahme: `DurabilityOutcomeUnknown`.
+- `unlink` ohne erfolgreiches `sync_dir` verhindert `Completed`. Jede neue Dateiart steht in `erasure/inventory.rs`; jede neue Persistenz hat Löschweg, Crash-Test und Bytesuche.
+- Sperren: Dokumentsperren → `ErasureDriver::run`; kein `.await` unter synchronem Lock.
+
+| `AP` | Inhalt | Kriterien, Kennungen | Stand |
+| --- | --- | --- | --- |
+| `AP0` | Realitätsabgleich: Lösch-Tests aller Crates, E2E, `erasure_gates.py`; Matrix `L-x → Test → Status`; je `AP` Dateien, Testweg, Risiken | alle | läuft (Teil von Welle 0) |
+| `AP1` | Nachweis-Harness: {Klartext, verschlüsselt} × {selber Prozess, Neustart, Abbruch an jeder mutierenden I/O und `SIGKILL`}, Kanarie je Schicht mit Positivkontrolle (auch `IndexCache`, HNSW, Vektoren, Ableitungen, Temp, Quarantäne, `orphan/`). Verschlüsselt zählt keine Bytesuche, sondern entschlüsselnde Strukturscanner plus Schlüssel-/Metadatenprüfung. Vorhandenes erweitern (`store/tests/fault/loeschkette_reste.rs`, `engine/tests/erase_recovery.rs`); die Matrix wächst mit jedem `AP` | `L-1`, `L-2`, `L-3` | offen |
+| `AP2` | Reste und Frist: Grabsteine und Altfassungen stempeln und fristgerecht verdichten, auch ruhend und über Neustarts; `Regulated` = 24 h wählbar; simulierte Uhr, Rücksprung verschiebt die Frist nicht unbegrenzt. Altbestand `ACT7`, Ausnahmen über Abbruch, `verify_erased` für eigene `DocKey`s. `B-760`: Vollabdeckung mit begrenztem RAM (Streaming-Scan) prüfen, sonst heißt das Ergebnis überall `sample_clean` und die Grenze steht in der SPEC | `L-3`, `L-4`, `L-5`; `B-593`, `B-761`, `B-812`, `B-575`, `B-742`, `B-762`, `B-763`, `B-760` | offen |
+| `AP3` | **DEK je Dokument im Schreibpfad**, Voraussetzung für `L-7`. Zuerst Entscheidungsdatei: `KIND_DOCUMENT` je Dokument (Subjekt-DEK nur mit Subjektzuordnung in der API); jede Persistenzstelle kanonischer Nutzdaten mit Schutzart gelistet, unklassifiziert ist ein Fehler, geteilte Indizes bleiben Store-DEK plus Bereinigung (`D-203`); DEK dauerhaft vor dem ersten Chiffrat, verwaiste einsammeln; Sammelanlage `ensure_keys` mit Messung vorher/nachher; typisierter Fehler vor der Obergrenze aus `MAX_SLOT_ENTRIES`/`MAX_ROOT_ENTRIES`/`MAX_LEAVES`; Format-Flag, alte Leser fail-closed, Altdaten ohne DEK nie `crypto_erased`; Upsert, Verdichtung und Cutover kopieren das Chiffrat mit demselben DEK. `B-304` (SSTable-AAD) im selben Formatschritt | `L-7`; `B-308`, `B-304` | offen |
+| `AP4` | LegalHold, **vor** Freischaltung des Widerrufs: setzen/aufheben über Sub-Handle `compliance()` (`I-FAS-2`), atomare Umschlüsselung auf `Hold-DEK`, Absturz in jeder Phase lässt die Daten für den Hold lesbar und regulär gesperrt; Ergebnis `Restricted`, nie `Purged`; Race `set_hold`/`erase` unter Loom oder Shuttle | `L-8`; `D-222` Nr. 12 | offen |
+| `AP5` | Crypto-Shred und `DeletionProof` v4: `revoke` → `manifest_written` → `overwrite_previous`, idempotent ab jedem Zwischenstand samt offener Rotation; Dokument- und Mehr-Subjekt-DEKs explizit widerrufen; unverschlüsselt `CapabilityUnsupported`; Proof erst nach `Purged`/`Restricted` und `pending_graph_ops == 0`, Signierschlüssel `KIND_SIGNING_SEED`, nach Absturz genau reproduzierbar; vorher kopierte Datendateien sind mit dem aktuellen Schlüsselmedium nicht entschlüsselbar | `L-7`; `B-573` | offen |
+| `AP6` | Alle Löschwege: `drop_collection` (und `EraseTarget::Tenant`, falls öffentlich) über denselben Journalautomaten, seitenweise, `KeyScope`-Grenzen (4096 Regeln / 1 MiB) teilen; offener Teilauftrag → nie `Purged`; paralleles `insert`/`upsert` definiert und getestet; Ableitungen nach `DerivedPolicy` | `L-8` | offen |
+| `AP7` | Schnittstellen: Fassade, CLI, MCP melden gleiche Stufen, Grundlage (`basis`), Ausnahmen und `Unscanned`; CLI `--stage crypto-erased`, `verify-proof <datei> --pubkey <datei>`, Exit-Codes nach `SPEC §9.3`; MCP `contextra_erase` mit `scope`, `drop_collection`, `B-810` entscheiden, `B-811`; `--allow-erase` mit `confirm: true` bleibt; Verschlüsselung in CLI und MCP per E2E | `L-5`, `L-6`; `B-851`, `B-810`, `B-811` | offen |
+| `AP8` | Abnahme: Release-Binary ohne Testfeatures, E2E mit `--test-threads=1`, Matrix aus `AP1` über CLI und MCP samt Vektoren, Ableitungen, Hold, Drop, Proof; alle Gates aus `CLAUDE.md`; `B-590` (`AB-6`) messen und berichten, Korrektheit vor Tempo | `L-9`; `B-1002`, `B-1003`, `B-590` | offen |
+
+**Ausgangsstand (am HEAD `ee6071576`, S):** `record_crypto.rs` und `SubjectKeyStore` haben in `store`, `engine` und Fassade keinen Aufrufer, ein `revoke` allein macht also keine Nutzdaten unlesbar. `MANIFEST` v3 führt `store_id`, `epoch_kek_id`, `clock_hwm_unix_ms`, `oldest_tombstone_unix_ms`; letzteres setzt außerhalb von `manifest/v3.rs` niemand (`B-593`). `Rotation::manifest_written` → `overwrite_previous` steht. `revoke(Subject)` lässt Dokument-DEKs stehen (crypto, „Lücken der Registratur“). `B-573` wartet laut Store-Backlog auf `B-534` und die Hardware-Messung `B-1060`; die Messung blockiert die Umsetzung nicht (`D-223` hat den Bau entschieden).
 
 ## Crates
 
@@ -84,20 +150,41 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 
 ## Stand der Arbeitspakete `DR1` und `DR2`
 
-Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort geht jeweils §1.3 (Korrekturen) dem übrigen Text vor. Die Arbeit selbst steht im Backlog des genannten Crates.
+Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort gehen §1.3 (Korrekturen) und §1.4 (Stand) dem übrigen Text vor. **„umgesetzt“** heißt: Code am HEAD vorhanden und Workspace-Tests grün (Baseline). **Die Rot-Probe aus der Spec ist für keinen dieser Commits in dieser Sitzung nachgewiesen**, deshalb steht noch keiner auf „erledigt“.
 
-| Paket | Crate | Stand | Voraussetzung |
+| Commit | Status | Beleg (Hash) | Rest, Voraussetzung |
 | --- | --- | --- | --- |
-| `DR1-03` bis `DR1-07`, `DR2-03`/`04`, `DR2-16`, `DR2-17` | types, ports, sys, crypto, simd, infer-http, ingest | erledigt, Reste im jeweiligen Backlog | — |
-| `DR1-08`, `DR1-09` (`B-300`, `B-301`, `B-307`) | crypto | Schlüsselregister und Löschnachweis v4 im Crate erledigt (`50135808d` ff.); Anschluss an den Store offen (`B-573`) | `DR1-12` |
-| `DR1-10`, `B-545`, `B-554`, `B-571` | store | erledigt (`78d3f770e`), Rollback-Schutz folgt mit `DR1-12` | — |
-| `DR1-11` (`B-553`) | store | erledigt ohne Backend `shuttle` | — |
-| `DR1-15` (`B-533`, `B-556`) | store | erledigt, vorhandene Sperren noch umzustellen (`B-581`) | — |
-| `DR1-12` bis `DR1-14`, `DR1-16` bis `DR1-18` | store | offen, in dieser Reihenfolge | — (Go nach `D-223`) |
-| Löschkette nach `D-222` (`B-731` bis `B-733`, `B-736`, `B-578`) | engine | erledigt (`9128783fd`); offen `B-742`, `B-744` | — |
-| `DR2-12`, `DR2-13` | vector, text | durch Entfernen der ungenutzten Persistenz und des asynchronen Textindex erledigt (`131872eea`, `efdb1a5ce`) | — |
-| `DR2-07` → `DR2-06` (`B-717` → `B-350`) | engine → vector | offen; umgekehrte Reihenfolge verliert Vektoren | — |
-| `DR2-08` → `DR2-10` | engine | `DR2-10` erledigt; `DR2-08` offen, `panic_handler` im L1-Pool zuerst | — |
+| `DR1-01` | umgesetzt | `Cargo.lock` mit den geforderten Versionen | — |
+| `DR1-02` | umgesetzt | `cfd8211e4` | — |
+| `DR1-03`, `-04` | umgesetzt | `4037d72f1` | — |
+| `DR1-05`, `-06` | umgesetzt | `93efa36e8` | Store wertet nicht aus (`B-204`, `B-202`) |
+| `DR1-07` | umgesetzt | `b76f90681` | ohne Aufrufer (`AP3`) |
+| `DR1-08`, `-09` | teilweise | `50135808d` ff. | Anschluss an den Store (`B-573`, `AP5`) |
+| `DR1-10` | umgesetzt | `78d3f770e` | `B-556` |
+| `DR1-11` | teilweise | `78d3f770e` | Backend `shuttle` (`B-553`) |
+| `DR1-12` | teilweise | `f121a47bb`, `11e42c202`, `434c595af` | `B-585` Schritt 8, `B-536` |
+| `DR1-13` | offen | Patches unter `target/agenten/fade-*` | `B-593` (`AP2`), `B-535` |
+| `DR1-14` | teilweise | `use_mmap`, `memmap2`, `ACT7`-Code ohne Treffer | `CSG2`-Schreiber (`B-536`, `B-557`) |
+| `DR1-15` | teilweise | `2a218991f` | vorhandene Sperren (`B-581`) |
+| `DR1-16` bis `-22` | offen | — | `B-541`, `B-537`, `B-539` |
+| `DR2-01`, `-02` | teilweise | Sammelcommits; `B-1071` | Rest `B-1071` |
+| `DR2-03`, `-04` | umgesetzt | `ae4990f90` | AVX-512/NEON auf Hardware **U** (`B-250`) |
+| `DR2-05` | umgesetzt | `188407eac` | — |
+| `DR2-06` | teilweise | `ece2337a3` | `store_raw` steht noch auf `true` (`B-350`) |
+| `DR2-07` | umgesetzt | `5c32da4d2`, `7a4a3b9b9` | `B-717` Rest |
+| `DR2-08` | teilweise | `afe0582db` | `B-718` |
+| `DR2-09` | teilweise | `7ab4dba05` (Codecs) | Engine und Store (`B-43e`, `B-536`) |
+| `DR2-10` | umgesetzt | `9128783fd` | — |
+| `DR2-11` | teilweise | `9128783fd`, `4a7733f4c` | `B-45f`/`g` (P3, zurückgestellt nach `D-224`) |
+| `DR2-12` | umgesetzt | `131872eea` | — |
+| `DR2-13` | teilweise | `efdb1a5ce` | Engine auf Sync-Ports (`B-713`), `TRANSITION E29` |
+| `DR2-14` | teilweise | `b1bf97d6e`, `3c37875f9` | nur `contextra-vector` |
+| `DR2-15` | teilweise | `b3de16a8b` | `B-44e` |
+| `DR2-16` | umgesetzt | `213fd0fae` | `B-652` (P3) |
+| `DR2-17` | umgesetzt | `cada9670e`, `858bd8268` | `B-613` |
+| `DR2-18` | teilweise | `405427397` | `B-26`, `B-851`, `B-852` |
+| `DR2-19` | offen | — | `sqlite-vec`, CycloneDX, Otava |
+| `DR2-20` | teilweise | `FusionMode` lehnt `ConvexCombination` ab | 1.1-Anker zurückgestellt (`D-224`), `rtrb`-Bann |
 
 ### Sammelcommit `66f135b04` („Shell-Commit“, 2026-12-23)
 
@@ -119,11 +206,9 @@ Der Commit enthält Zwischenstände mehrerer Agenten ohne Kennung. Zuordnung am 
   - Unangewendete Entwurfspatches unter `target/agenten/`: `fade-1`, `fade-2b`, `step8-entwurf.patch` (`fade-3` und Schritte 5 bis 7 sind eingespielt, `375d921ae`, `11e42c202`).
   - E2E `B-1003`: nach `B-758` (`6f72700ed`) mit neuem Release-Binary noch auszuführen.
 
-### Reihenfolge der nächsten Arbeit (Stand 2026-12-23)
+### Reihenfolge der nächsten Arbeit
 
-0. Vor allem anderen: die Löschkette oben (F1 zuerst).
-1. store: `DR1-12` bis `DR1-14` (Go nach `D-223`), daneben `B-584` (Schreibverstärkung bei Einzel-Commits 6,03 statt `< 6,0`, vorher 8,3; `D-223` Nachtrag).
-2. Unabhängig davon engine `B-717`, dann vector `B-350`.
+Es gilt der Wellenplan im „Wellen-Protokoll“.
 
 ## Arbeit ohne Crate
 

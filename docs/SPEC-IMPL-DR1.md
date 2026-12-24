@@ -87,6 +87,12 @@ Neun lesende Audits haben diesen Bauplan gegen den Code geprüft. Wo unten nicht
 
 **Befehl:** richtig ist `cargo deny --locked check`, nicht `cargo deny check --locked`.
 
+### 1.4 Addendum: Stand vom 2026-12-24
+
+- Diese Spezifikation wurde am HEAD `557a91ed5` geschrieben; der Code steht bei `ee6071576` (rund 200 Commits weiter). Zeilennummern, Ist-Befunde und LoC-Angaben sind vor Gebrauch neu zu prüfen.
+- Normativ ist `docs/SPEC.md` v10.3, das Entscheidungsregister reicht bis `D-228`. Bei Widerspruch gehen sie vor.
+- Stand je Commit und Wellenplan: Wurzel-`BACKLOG.md`, „Wellen-Protokoll“ und „Stand der Arbeitspakete“. Die Löschkette (`D-224`) geht der Reihenfolge in §8 vor; Arbeitsbäume nach `D-228`.
+
 ---
 ## 2. Single-Truth-8R Store-Reduktion, PII-freies SST-KV-Schema, Atomares MANIFEST v3 und F-03-Fix-Katalog (Paket A)
 

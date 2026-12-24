@@ -70,6 +70,12 @@ Evidenz, wo nichts anderes steht: **Statisch geprüft**. Vor jeder Umsetzung zue
 | `DR2-16` | `show_model` läuft ohne Prüfung und liest unbegrenzt; Fehler und Audit enthalten URLs samt Zugangsdaten; im Allowlist-Modus prüft der Resolver nichts; Resolver-Fehler würden wiederholt | Alle vier beheben; eigener Fehlertyp für `EgressViolation` über die `source()`-Kette. Die `..`-Härtung für `unix://` entfällt |
 | `DR2-17` | `lopdf` begrenzt je Strom auf 256 MiB, aber nicht in Summe; Limitfehler werden zur Warnung. Der DOCX-Pfad fehlt: `gridSpan` wird ungeprüft alloziert, `archive.rs` verbucht nur die deklarierte Größe. Eine riesige Markdown-Überschrift wird in jeden Abschnitt kopiert | **DOCX zuerst**, dann Archiv, Überschriften, PDF. `ChunkLimits` wirkt im Produktpfad nicht, weil `sections()` genutzt wird; Profil durchreichen oder dort begrenzen |
 
+### 1.4 Addendum: Stand vom 2026-12-24
+
+- Diese Spezifikation wurde am HEAD `557a91ed5` geschrieben; der Code steht bei `ee6071576` (rund 200 Commits weiter). Zeilennummern, Ist-Befunde und LoC-Angaben sind vor Gebrauch neu zu prüfen.
+- Normativ ist `docs/SPEC.md` v10.3, das Entscheidungsregister reicht bis `D-228`. Bei Widerspruch gehen sie vor.
+- Stand je Commit und Wellenplan: Wurzel-`BACKLOG.md`, „Wellen-Protokoll“ und „Stand der Arbeitspakete“. Die Löschkette (`D-224`) geht der Reihenfolge in §8 vor; Arbeitsbäume nach `D-228`.
+
 ---
 ## 2. Paket A: Spur A RAM (SQ8-only Zero-Duplication), StoreRescoreReader auf SSTable V5 und Ring-0-Entkopplung
 
