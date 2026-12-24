@@ -1095,7 +1095,7 @@ const LOAD_TEXT_BATCH_SIZE: usize = 256;
 /// Vektorschlüssel je Lesestapel beim Öffnen; begrenzt die Vollpräzision im RAM.
 const LOAD_VECTOR_BATCH_SIZE: usize = 512;
 
-/// Lädt Vektoren lebender Slots aus dem Store, die kein Segment geliefert hat (`B-717`).
+/// Lädt die Vektoren lebender Slots aus dem Store, die das WAL nicht eingespielt hat (`B-717`).
 ///
 /// Ein Slot ohne Vektorschlüssel ist ein Chunk ohne Vektor: Der Store schreibt Datensatz und
 /// Vektor im selben Commit, ein Lesefehler bricht das Öffnen ab.

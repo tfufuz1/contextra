@@ -984,7 +984,6 @@ async fn suche_ohne_rohvektoren_bewertet_aus_dem_store_nach() {
         .await
         .unwrap();
     let view = col.applier.view(col.tenant, col.col).unwrap();
-    view.state.write().vectors = crate::apply::views::VectorState::sq8_only();
     for (key, vector) in [("daneben", [1.0, 0.0]), ("treffer", [0.0, 1.0])] {
         let mut write = doc_write(&name, key, &[], false, key);
         for chunk in &mut write.chunks {
@@ -1036,8 +1035,6 @@ async fn paralleler_upsert_liegt_nicht_hinter_dem_leser() {
         .create_collection(TenantId::SYSTEM, name.clone(), 2, &[])
         .await
         .unwrap();
-    let view = col.applier.view(col.tenant, col.col).unwrap();
-    view.state.write().vectors = crate::apply::views::VectorState::sq8_only();
     let write = |key: &str| {
         let mut write = doc_write(&name, key, &[], false, key);
         for chunk in &mut write.chunks {
@@ -1087,7 +1084,6 @@ async fn fehlender_vektor_im_store_ist_ein_fehler() {
         .await
         .unwrap();
     let view = col.applier.view(col.tenant, col.col).unwrap();
-    view.state.write().vectors = crate::apply::views::VectorState::sq8_only();
     col.insert(doc_write(&name, "ohne", &[], false, "hallo"))
         .await
         .unwrap();

@@ -316,11 +316,7 @@ impl CollectionHandle {
         }
         {
             let state = snapshot.view.state.read();
-            for (chunk, &slot) in chunks.iter_mut().zip(&manifest.chunk_slots) {
-                // Fassungen ohne Vektorschlüssel stehen nur im RAM-Bestand.
-                if chunk.vector.is_none() {
-                    chunk.vector = state.vectors.raw(slot).map(<[f32]>::to_vec);
-                }
+            for (chunk, &slot) in chunks.iter().zip(&manifest.chunk_slots) {
                 // Ein stillschweigend verlorener Vektor machte die Ableitung unauffindbar.
                 if chunk.vector.is_none() && state.has_vector.contains(slot.as_u32()) {
                     return Err(ContextraError::Internal(

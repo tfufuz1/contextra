@@ -125,26 +125,22 @@ async fn vektoren_ueberleben_flush_neustart_und_verdichtung() {
     engine.close().await.unwrap();
 }
 
-/// `B-717`: Fehlen die Vektorsegmente, kommen die Vektoren aus dem Store.
+/// `B-717`: Es entstehen keine Vektorsegmente; die Vektoren kommen aus dem Store.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn beschaedigte_vektorsegmente_kosten_keinen_vektor() {
+async fn vektoren_liegen_nur_im_store() {
     let dir = tempfile::tempdir().unwrap();
     let (engine, col) = create(dir.path()).await;
     for i in 0..DOCS {
         col.insert(write(i)).await.unwrap();
     }
     flush_and_close(engine, col, dir.path()).await;
-    let mut damaged = 0;
     for entry in std::fs::read_dir(dir.path()).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.starts_with("vec-") && name.ends_with(".csg") {
-            std::fs::write(&path, b"kaputt").unwrap();
-            damaged += 1;
-        }
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(
+            !(name.starts_with("vec-") && name.ends_with(".csg")),
+            "Vektorsegment geschrieben: {name}"
+        );
     }
-    assert!(damaged > 0, "kein Vektorsegment geschrieben");
-
     let (engine, col) = support::reopen(support::disk_cfg(dir.path())).await;
     let live: Vec<u64> = (0..DOCS).collect();
     let found = recall(&col, &live).await;

@@ -582,8 +582,7 @@ impl CollectionHandle {
     }
 
     /// Prüft, ob nachgereichte oder geänderte Vektoren vorliegen, die im `content_hash`
-    /// nicht abgebildet sind (`EX-23`). Vergleicht mit dem Store; der RAM-Bestand dient nur
-    /// für Fassungen ohne Vektorschlüssel (`B-717`).
+    /// nicht abgebildet sind (`EX-23`). Vergleicht mit dem Store (`B-717`).
     async fn vectors_changed(
         &self,
         existing: Option<&DocumentManifest>,
@@ -607,24 +606,18 @@ impl CollectionHandle {
             .open_batch_reader(u64::MAX)
             .await
             .get_many(&refs)?;
-        let view = self.applier.view(self.tenant, self.col);
         let mut values = Vec::new();
-        for ((&slot, chunk), raw) in m.chunk_slots.iter().zip(&write.chunks).zip(stored) {
+        for (chunk, raw) in write.chunks.iter().zip(stored) {
             let Some(offered) = chunk.vector.as_deref() else {
                 continue;
             };
-            let same = match raw {
-                Some(raw) => {
-                    // `decode_vector_into` hängt an.
-                    values.clear();
-                    decode_vector_into(&raw, &mut values)?;
-                    values.as_slice() == offered
-                }
-                None => view
-                    .as_ref()
-                    .is_some_and(|v| v.state.read().vectors.raw(slot) == Some(offered)),
+            let Some(raw) = raw else {
+                return Ok(true);
             };
-            if !same {
+            // `decode_vector_into` hängt an.
+            values.clear();
+            decode_vector_into(&raw, &mut values)?;
+            if values.as_slice() != offered {
                 return Ok(true);
             }
         }
@@ -897,11 +890,9 @@ impl CollectionHandle {
         // Erst der Stand, dann der Leser auf genau diesem Stand (`B-748`): Sonst kennt der Scope
         // Slots, deren Vektor der Leser nicht sieht.
         let snapshot = self.acquire_consistent_snapshot()?;
-        // Nur ein Index ohne Rohvektoren liest beim Suchen nach (`DR2-07`). Der Leser entsteht
-        // hier, weil der Suchauftrag auf dem Rechenpool nicht warten darf.
-        let needs_stored =
-            query.vector.is_some() && snapshot.view.state.read().vectors.needs_stored_vectors();
-        let stored = if needs_stored {
+        // Die Vektorsuche bewertet aus dem Store nach (`DR2-07`). Der Leser entsteht hier, weil
+        // der Suchauftrag auf dem Rechenpool nicht warten darf.
+        let stored = if query.vector.is_some() {
             let seq = snapshot.pin.seq_no();
             Some(self.storage.open_batch_reader(seq).await)
         } else {

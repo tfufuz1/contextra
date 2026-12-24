@@ -273,7 +273,6 @@ fn rekey_view(
             for (&from, &to) in prev.chunk_slots.iter().zip(&manifest.chunk_slots) {
                 new.observe_slot(to);
                 new.total_slots.fetch_add(1, Ordering::AcqRel);
-                // Nicht `raw`: Ohne Rohvektoren im RAM verschwände die Kennzeichnung.
                 if old_st.has_vector.contains(from.as_u32()) {
                     st.has_vector.insert(to.as_u32());
                 }
@@ -628,14 +627,6 @@ impl CommitApplier for EngineApplier {
                 }
             }
             let mut st = view.state.write();
-            for (slot, dim, values) in &c.vectors {
-                st.vectors.put(*slot, values).map_err(|e| {
-                    ContextraError::Internal(
-                        format!("restore: Vektor (dim {dim}) abgelehnt: {e}").into(),
-                    )
-                })?;
-                st.has_vector.insert(slot.as_u32());
-            }
             // P4: Stimmt der Analyzer-Fingerabdruck des Textsegments mit dem aktuellen Analyzer
             // überein, werden die dekodierten Postings direkt übernommen (kein Re-Analyze in
             // `load_records`). Bei Altstand oder Abweichung folgt kontrollierter Rebuild.
@@ -647,8 +638,6 @@ impl CommitApplier for EngineApplier {
                         )
                     })?;
             }
-            drop(st);
-            views::maybe_spawn_hnsw_build(&view);
         }
         *self.applied_seq.lock() = frozen.seq;
         Ok(())
@@ -851,7 +840,7 @@ mod freeze_delta_tests {
         assert!(v.vis.visible(ChunkSlot(1), seq));
         assert!(!v.vis.visible(ChunkSlot(2), seq));
         let st = v.state.read();
-        assert_eq!(st.vectors.raw(ChunkSlot(1)).unwrap(), [2.0, 1.0]);
+        assert!(st.has_vector.contains(0) && st.has_vector.contains(1));
         assert_eq!(st.vectors.len(), 2);
         assert!(st.no_acl.contains(1));
         assert_eq!(st.manifests.len(), 1);
@@ -894,16 +883,21 @@ mod freeze_delta_tests {
             .freeze_delta(CommitSeq::from_wire(1), CommitSeq::from_wire(3))
             .unwrap();
         let c = &d.collections[0];
-        assert_eq!(c.vectors.len(), 1);
-        assert_eq!(c.vectors[0].0, ChunkSlot(1));
         assert_eq!(c.vis_entries.len(), 2);
 
+        // `B-717`: Vektoren liegen nur im Store, `freeze` trägt keine in ein Segment.
         let full_at_2 = a.freeze_at(CommitSeq::from_wire(2)).unwrap();
-        assert_eq!(full_at_2.collections[0].vectors.len(), 2);
+        assert!(full_at_2.collections[0].vectors.is_empty());
+        assert_eq!(full_at_2.collections[0].doc_lengths.len(), 2);
 
         let full = a.freeze_at(CommitSeq::from_wire(3)).unwrap();
-        assert_eq!(full.collections[0].vectors.len(), 1);
-        assert_eq!(full.collections[0].vectors[0].0, ChunkSlot(1));
+        assert!(full.collections[0].vectors.is_empty());
+        let slots: Vec<_> = full.collections[0]
+            .doc_lengths
+            .iter()
+            .map(|d| d.0)
+            .collect();
+        assert_eq!(slots, vec![ChunkSlot(1)]);
         assert!(a
             .freeze_delta(CommitSeq::from_wire(3), CommitSeq::from_wire(4))
             .is_err());
@@ -947,9 +941,9 @@ mod freeze_delta_tests {
                 let cs = CommitSeq::from_wire(s);
                 let frozen = a.freeze_at(cs).unwrap();
                 let frozen_slots: BTreeSet<u32> = frozen.collections[0]
-                    .vectors
+                    .doc_lengths
                     .iter()
-                    .map(|(slot, _, _)| slot.as_u32())
+                    .map(|(slot, _)| slot.as_u32())
                     .collect();
                 let vis_slots: BTreeSet<u32> = (0..next_slot)
                     .filter(|&slot| view.vis.visible(ChunkSlot(slot), cs))
@@ -957,7 +951,7 @@ mod freeze_delta_tests {
                 proptest::prop_assert_eq!(frozen_slots, vis_slots);
             }
 
-            // Für `freeze_delta(a, b)`: neue Vektoren sind genau die in `(a, b]` eingefügten,
+            // Für `freeze_delta(a, b)`: neue Segmenteinträge sind genau die in `(a, b]` eingefügten,
             // bei `b` noch sichtbaren Slots — also `freeze_at(b) \ freeze_at(a)` bei reinen
             // Einfügungen bzw. alle in `freeze_at(b)` mit `ins > a`.
             for s_a in 1..seq {
@@ -966,9 +960,9 @@ mod freeze_delta_tests {
                     let cb = CommitSeq::from_wire(s_b);
                     let delta = a.freeze_delta(ca, cb).unwrap();
                     let delta_slots: BTreeSet<u32> = delta.collections[0]
-                        .vectors
+                        .doc_lengths
                         .iter()
-                        .map(|(slot, _, _)| slot.as_u32())
+                        .map(|(slot, _)| slot.as_u32())
                         .collect();
                     let expected_slots: BTreeSet<u32> = (0..next_slot)
                         .filter(|&slot| {

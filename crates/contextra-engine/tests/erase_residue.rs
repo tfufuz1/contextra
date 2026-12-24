@@ -597,13 +597,22 @@ async fn wp5_negative_probe_without_purge_detects_canary() {
 async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flush() {
     let dir = tempfile::tempdir().unwrap();
     let canary_term = "b24canaryterm7e4b";
+    // Eigener Vektor je Dokument, damit sein Rest in jeder Datei byteweise erkennbar ist.
+    let canary_vector = [0.618_034_f32, 0.754_877_f32];
+    let vector_bytes: Vec<u8> = canary_vector.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let needles: [(&str, &[u8]); 2] = [
+        ("b24", canary_term.as_bytes()),
+        ("b24-vektor", &vector_bytes),
+    ];
 
     {
         let (engine, col) = open_with(disk_cfg(dir.path())).await;
         // Weniger als 64 (PURGE_MIN_DEAD) Chunks einfügen und flushen.
-        col.insert(write("doc-erased", canary_term, 4, ExpectedVersion::Absent))
-            .await
-            .unwrap();
+        let mut erased = write("doc-erased", canary_term, 4, ExpectedVersion::Absent);
+        for chunk in &mut erased.chunks {
+            chunk.vector = Some(canary_vector.to_vec());
+        }
+        col.insert(erased).await.unwrap();
         col.insert(write(
             "doc-live",
             "lebendes-dokument",
@@ -613,6 +622,11 @@ async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flus
         .await
         .unwrap();
         engine.storage().flush().await.unwrap();
+        let (_, _, before) = scan_directory(dir.path(), &needles);
+        assert!(
+            before.iter().any(|h| h.detail.contains("b24-vektor")),
+            "Positivkontrolle: Vektorbytes vor dem Löschen nicht gefunden"
+        );
 
         let out = col
             .erase(
@@ -625,14 +639,14 @@ async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flus
             .unwrap();
         assert_eq!(out.stage, EraseStage::Purged);
 
-        // Erneuter Flush nach erase: abgeleitete CSG2-Segmente (Text + Vektor) dürfen
-        // weder die gelöschten Terme noch die zurückgezogenen Vektor-Slots enthalten.
+        // Erneuter Flush nach erase: Weder die gelöschten Terme noch die Vektorbytes dürfen
+        // zurückkehren.
         engine.storage().flush().await.unwrap();
         drop(col);
         engine.close().await.unwrap();
     }
 
-    let (_files, _bytes, hits) = scan_directory(dir.path(), &[("b24", canary_term.as_bytes())]);
+    let (_files, _bytes, hits) = scan_directory(dir.path(), &needles);
     assert!(
         hits.is_empty(),
         "B-24: Roh-/CSG2-Scan darf nach erase + flush keine Reste finden:\n{}",
@@ -640,13 +654,17 @@ async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flus
     );
 
     let mut csg2_text_checked = 0usize;
-    let mut csg2_vec_checked = 0usize;
     for path in collect_files(dir.path()) {
         let bytes = std::fs::read(&path).unwrap();
         if !bytes.starts_with(b"CSG2") {
             continue;
         }
         let name = path.display().to_string();
+        // `B-717`: Vektoren stehen nur im Store, ein Vektorsegment darf es nicht geben.
+        assert!(
+            decode_csg2_vector(bytes::Bytes::copy_from_slice(&bytes), &name, None).is_err(),
+            "Vektorsegment {name}"
+        );
         if let Ok((hdr, dl, postings)) =
             decode_csg2_text(bytes::Bytes::copy_from_slice(&bytes), &name, None)
         {
@@ -661,21 +679,11 @@ async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flus
                 "B-24: Gelöschte Slots noch in CSG2-Textsegment {name}: dl={}",
                 dl.len()
             );
-        } else if let Ok((hdr, vecs)) =
-            decode_csg2_vector(bytes::Bytes::copy_from_slice(&bytes), &name, None)
-        {
-            assert_eq!(hdr.kind, Csg2Kind::Vector);
-            csg2_vec_checked += 1;
-            assert!(
-                vecs.len() <= 2,
-                "B-24: Gelöschte Vektor-Slots noch in CSG2-Vektorsegment {name}: vecs={}",
-                vecs.len()
-            );
         }
     }
     assert!(
-        csg2_text_checked > 0 && csg2_vec_checked > 0,
-        "Erwartete mindestens ein CSG2-Text- und ein CSG2-Vektorsegment (text={csg2_text_checked}, vec={csg2_vec_checked})"
+        csg2_text_checked > 0,
+        "Erwartete mindestens ein CSG2-Textsegment"
     );
 }
 
