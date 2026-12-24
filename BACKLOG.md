@@ -44,7 +44,7 @@ Ein Orchestrator plant die Wellen, Sonnet-Agenten setzen um, Haiku-Agenten messe
 
 | Welle | Inhalt | Voraussetzung | Stand |
 | --- | --- | --- | --- |
-| 0 | Baseline, Re-Verifikation (inkl. `AP0`), Spec-Addendum, `D-228`, Wellenplan (seriell) | — | bis auf E2E-Ergebnis und Rot-Proben der alten Commits erledigt; Welle 1 auf Weisung vorgezogen |
+| 0 | Baseline, Re-Verifikation (inkl. `AP0`), Spec-Addendum, `D-228`, Wellenplan (seriell) | — | bis auf Rot-Proben der alten Commits erledigt; E2E mit einem roten Test (`B-1004`); Welle 1 auf Weisung vorgezogen |
 | 1 | **Löschkette** `AP1` bis `AP8` (Abschnitt „Auftrag Löschkette“); darin `DR1-12` (Rest), `DR1-13` (Fristverdichtung), Anschluss `DR1-08`/`-09` | Welle 0 | läuft (`AP3`) |
 | 2 | Synchroner Speicherkern: `DR1-11` (Rest), `-14` bis `-17`, `DR1-13` (Rest) | Welle 1 | offen |
 | 3 | `DR2-01`/`-02` (Reste), `B-536` im Store (`DR1-M2`) | Welle 2 | offen |
@@ -70,7 +70,7 @@ Befehle: `target/reports/welle/messung.sh` (jeder Cargo-Lauf über `tools/cc/iso
 | Loom `loom_gate` | 3 grün | V |
 | `cargo deny check`, `ctx.py checks` (6/6), Workspace-Karte, Git-Hygiene, Release ohne Fault-Code | grün | V |
 | Release-Build | grün | V |
-| E2E gegen das Release-Binary | `b1003_cli_erase_survives_sigkill` **rot**, Ursache ungeklärt; übrige bisher gelaufene Tests grün, Lauf noch nicht beendet | V |
+| E2E gegen das Release-Binary (Stand vor `AP1`) | 11 von 12 grün; `b1003_cli_erase_survives_sigkill` rot ohne Löschrest (nur 3 von 10 `SIGKILL` trafen, `B-1004`); 19.655 s | V |
 | `ctx.py ringe` / `unsafe` | 0 Ringverstöße; 0 `unsafe` außerhalb der Inseln, 0 ohne `SAFETY` | V |
 | `ctx.py panics` (Heuristik, verbindlich bleibt `clippy -F`) | 22 Meldungen im Produktionscode, noch nicht gesichtet | U |
 | Kern-LoC `contextra-store` / `-engine` | 52.448 / 18.927 (Ziel Store `<= 30.000` Prod-LoC) | V |
