@@ -194,6 +194,9 @@ impl Vfs for HookVfs {
     fn create_dir_all(&self, path: &Path) -> Result<()> {
         self.inner.create_dir_all(path)
     }
+    fn write_atomic_private(&self, path: &Path, data: &[u8]) -> Result<()> {
+        self.inner.write_atomic_private(path, data)
+    }
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
         self.inner.rename(from, to)
     }

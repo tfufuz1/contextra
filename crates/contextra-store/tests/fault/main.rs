@@ -12,6 +12,8 @@
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
+#[path = "../support/delta_applier.rs"]
+mod delta_applier;
 #[path = "../support/manifest_v3.rs"]
 mod manifest_v3;
 
@@ -26,6 +28,7 @@ mod fault_kinds;
 mod fsync_sites;
 mod gen_cutover;
 mod group_commit_actor;
+mod loeschkette_reste;
 mod replaced_sync_open;
 mod st_befunde_fault;
 mod t_apply_1_replay_over_budget;
