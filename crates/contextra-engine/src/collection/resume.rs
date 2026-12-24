@@ -575,6 +575,9 @@ impl CollectionHandle {
                 }
                 let handle = self.for_collection(tenant, col, name);
                 match handle.resume_marks(&id.2).await {
+                    // Ohne eigene Textmarke wird nach dem Dokument nicht gesucht: Es bleibt
+                    // beim Siegel, statt den Scan eines anderen als Grundlage zu nennen.
+                    Ok(marks) if marks.text_len() == 0 => {}
                     Ok(marks) => {
                         found.extend(marks);
                         docs.push(id);

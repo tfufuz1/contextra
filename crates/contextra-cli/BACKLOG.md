@@ -14,7 +14,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-852` | P2 | `contextra doctor` um Linux-Hardware-Prüfungen (`/proc/mounts` `barrier=1`/`data=ordered`, `/sys/block/<dev>/queue/fua`, NVMe-VWC, `fsync`-Latenzprobe `< 20 µs`, RTC-/NTS-Prüfung in `Regulated`) erweitern. | `B-203` | `D-201`, `D-203` | Soll |
 | `B-857` | P3 | Schlüssel auf unverschlüsseltem Bestand meldet der Store als `UnsupportedStoreVersion` „verschlüsselter Store ohne keys.hdr“ (`contextra-store/src/lsm/recovery.rs:preflight`), was in die Irre führt. CLI/MCP ergänzen nur einen Hinweis (`contextra-mcp/src/key_source.rs:explain_open_error`). | `store` | Audit F4 | Statisch geprüft |
 | `B-859` | P2 | `src/output.rs` an die Fassade aus AP2 anschließen: `EraseReport::exceptions_unknown` als „unbekannt“ statt leerer Liste (`B-742`); `VerifyReport::unchecked_own_keys` bei `verify-erased` nennen (`B-763`). Der Scan ohne Fund heißt dort schon `sample_clean` (`B-760`). | — | `L-5` | Statisch geprüft |
-| `B-860` | P2 | Test `tests/erase_batch.rs:rest_meldet_nie_purged_und_bericht_ohne_quelle` ist im Stand AP2 rot (auf `450b2b4da` nicht getrennt gegengeprüft); Ursache nach `B-597`: Das Öffnen räumt die untergeschobene Temp-Datei in `keys/`, `erase` findet keinen Rest und endet mit 3 statt 7. Rest anders einschleusen, Zusicherung nicht abschwächen. | — | `B-854`, `B-597` | Verifiziert |
 | `B-39c` | P4 | Unterkommando `wal repair`. | — | `D-171` | Soll |
 | `B-32` | P4 | Unterkommando `reembed`. | `B-26` | `D-171` | Soll |
 

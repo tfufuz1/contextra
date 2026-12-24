@@ -181,9 +181,9 @@ fn rest_meldet_nie_purged_und_bericht_ohne_quelle() {
     ])
     .status
     .success());
-    // Temp-Name der Schlüsseldatei: Das Inventar lässt ihn zu, nichts räumt ihn (`B-571`).
-    std::fs::create_dir_all(data.path().join("keys")).unwrap();
-    std::fs::write(data.path().join("keys/.subjects.kdb.0.0.tmp"), text).unwrap();
+    // Kopie in der Sperrdatei: Das Inventar lässt die Datei zu, ihr Inhalt wird beim Öffnen
+    // weder gelesen noch geräumt (anders als Temp-Reste, `B-597`).
+    std::fs::write(data.path().join(".dirlock"), text).unwrap();
 
     let out = run(&[
         "erase",
@@ -196,7 +196,8 @@ fn rest_meldet_nie_purged_und_bericht_ohne_quelle() {
         "--json",
     ]);
     assert_eq!(out.status.code(), Some(7), "{out:?}");
-    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let json: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
     assert_ne!(json["stage"], "purged");
     let raw = std::fs::read_to_string(&report).unwrap();
     assert!(!raw.contains("a.txt") && !raw.contains("gibt/es"), "{raw}");

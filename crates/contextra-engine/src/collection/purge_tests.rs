@@ -1078,3 +1078,32 @@ async fn wiederaufnahme_mit_rest_meldet_nicht_purged() {
         crate::ErasureEvidence::Pending
     );
 }
+
+/// `B-762`: Ohne eigene Textmarke wurde nach dem Dokument nicht gesucht. Sein Beleg darf den
+/// Plattenscan eines anderen Dokuments nicht als Grundlage nennen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wiederaufnahme_ohne_textmarke_bleibt_beim_siegel() {
+    use crate::erasure::{ErasureEvidence, PurgeBasis};
+
+    let (_dir, engine, col, name) = open().await;
+    col.insert(write(&name, "quelle", 1)).await.unwrap();
+    let mut without_text = write(&name, "leer", 1);
+    for chunk in &mut without_text.chunks {
+        chunk.text = String::new();
+    }
+    col.insert(without_text).await.unwrap();
+    let doc = DocKey::try_new(b"quelle".to_vec()).unwrap();
+    let empty = DocKey::try_new(b"leer".to_vec()).unwrap();
+    nach_abbruch_angenommen(&col, &doc).await;
+    nach_abbruch_angenommen(&col, &empty).await;
+    engine.resume_erasures().await.unwrap();
+
+    let basis = |evidence: ErasureEvidence| match evidence {
+        ErasureEvidence::Purged { basis, .. } => basis,
+        other => panic!("{other:?}"),
+    };
+    let scanned = basis(col.erasure_evidence(&doc).await.unwrap());
+    let unscanned = basis(col.erasure_evidence(&empty).await.unwrap());
+    assert!(matches!(scanned, PurgeBasis::ContentScan), "{scanned:?}");
+    assert!(matches!(unscanned, PurgeBasis::Seal), "{unscanned:?}");
+}
