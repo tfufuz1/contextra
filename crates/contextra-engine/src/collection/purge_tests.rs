@@ -804,3 +804,32 @@ async fn vektorbytes_sind_marken() {
         "lebender Vektor zählt als Rest"
     );
 }
+
+/// `B-762`: Ein gefundener Rest bleibt sichtbar, bis ein Scan ihn widerlegt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wiederholung_nach_rest_meldet_nicht_purged() {
+    let (_dir, _engine, col, name) = open().await;
+    let doc = DocKey::try_new(b"ziel".to_vec()).unwrap();
+    col.insert(write(&name, "ziel", 1)).await.unwrap();
+    let _ = col
+        .erase_with_marks(doc.clone(), AwaitLevel::Purged)
+        .await
+        .unwrap();
+    let docs = std::slice::from_ref(&doc);
+    col.record_disk_check(docs, crate::DiskFinding::Residue)
+        .await
+        .unwrap();
+    let (again, _) = col
+        .erase_with_marks(doc.clone(), AwaitLevel::Purged)
+        .await
+        .unwrap();
+    assert_eq!(again.stage, crate::EraseStage::Purging);
+    // Ohne Scan widerlegt nichts den Fund.
+    col.record_disk_check(docs, crate::DiskFinding::NotCheckable)
+        .await
+        .unwrap();
+    assert_eq!(
+        col.erasure_evidence(&doc).await.unwrap(),
+        crate::ErasureEvidence::Pending
+    );
+}

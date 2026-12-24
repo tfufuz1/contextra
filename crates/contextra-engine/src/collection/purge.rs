@@ -31,7 +31,8 @@ use crate::erasure::driver::{
     decode_slots, encode_intent, encode_slots, intent_key, kept_key, slots_key, OldGenerations,
 };
 use crate::erasure::{
-    kernel, BatchEraseItem, DerivedPolicy, EraseOptions, EraseOutcome, ErasePreview, EraseStage,
+    kernel, BatchEraseItem, DerivedPolicy, DiskFinding, EraseOptions, EraseOutcome, ErasePreview,
+    EraseStage,
 };
 
 /// Längste und kürzeste Inhaltsmarke in Bytes für den blockweisen Plattenscan.
@@ -900,15 +901,23 @@ impl CollectionHandle {
                 } else {
                     None
                 };
+                // Ein bekannter Rest bleibt sichtbar, auch wenn nichts mehr zu löschen ist.
+                let residue = receipt
+                    .as_ref()
+                    .is_some_and(|r| r.disk_finding == DiskFinding::Residue);
                 let earlier = match resumed.get(&doc_key) {
                     Some(slots) => Some(*slots),
-                    None => receipt.as_ref().filter(|r| r.resumed).map(|_| 0),
+                    None => receipt.as_ref().filter(|r| r.resumed || residue).map(|_| 0),
                 };
                 items.push(BatchEraseItem {
                     outcome: match earlier {
                         // Der Aufrufer wiederholt eine Löschung, die inzwischen beendet ist.
                         Some(affected_slots) => Ok(EraseOutcome {
-                            stage: EraseStage::Purged,
+                            stage: if residue {
+                                EraseStage::Purging
+                            } else {
+                                EraseStage::Purged
+                            },
                             affected_slots,
                             exceptions: receipt
                                 .as_ref()

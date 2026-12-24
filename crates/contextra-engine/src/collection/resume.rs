@@ -175,17 +175,15 @@ impl CollectionHandle {
     ///
     /// # Fehler
     /// Store- und Commit-Fehler; `Closed` nach dem Schließen.
-    pub async fn record_disk_check(
-        &self,
-        doc_keys: &[DocKey],
-        finding: impl Into<DiskFinding>,
-    ) -> Result<()> {
+    pub async fn record_disk_check(&self, doc_keys: &[DocKey], finding: DiskFinding) -> Result<()> {
         self.ensure_open()?;
-        let finding = finding.into();
         for doc_key in doc_keys {
             let _doc = self.doc_locks.write(self.tenant, self.col, doc_key).await;
             self.amend_receipts(std::slice::from_ref(doc_key), |receipt| {
-                receipt.disk_finding = finding;
+                // Einen gefundenen Rest widerlegt nur ein Scan, nicht sein Ausbleiben.
+                if receipt.disk_finding != DiskFinding::Residue || finding == DiskFinding::Clean {
+                    receipt.disk_finding = finding;
+                }
             })
             .await?;
         }

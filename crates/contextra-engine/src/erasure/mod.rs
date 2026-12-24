@@ -148,17 +148,6 @@ pub enum DiskFinding {
     NotCheckable,
 }
 
-/// Übergang für Aufrufer, die nur „Rest gefunden“ kennen (entfällt mit `B-759`).
-impl From<bool> for DiskFinding {
-    fn from(residue: bool) -> Self {
-        if residue {
-            Self::Residue
-        } else {
-            Self::Clean
-        }
-    }
-}
-
 /// Ergebnis der Vorschau
 /// ([`CollectionHandle::erase_preview`](crate::CollectionHandle::erase_preview)).
 #[derive(Debug, Clone, PartialEq, Eq)]
