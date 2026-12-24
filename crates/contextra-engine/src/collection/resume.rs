@@ -24,7 +24,7 @@ use contextra_types::{
     CatalogColId, ContextraError, DocKey, ErasureException, ErasureId, Result, TenantId, TxId,
 };
 
-use super::purge::{DocRecords, ErasureMarks, MAX_ERASE_BATCH_DOCS};
+use super::purge::{DocRecords, ErasureMarks, ScanCoverage, MAX_ERASE_BATCH_DOCS};
 use super::{hex_key, CollectionHandle};
 use crate::erasure::driver::{
     decode_exceptions, decode_intent, decode_intent_key, encode_exceptions, intent_key, kept_key,
@@ -310,6 +310,43 @@ impl CollectionHandle {
             }
         }
         Ok(())
+    }
+
+    /// Hält den Befund eines Scans nach `marks` in den Belegen der `doc_keys` fest (`B-767`).
+    /// [`DiskFinding::Clean`] bekommt nur ein Dokument, nach dem mit eigener Textmarke gesucht
+    /// wurde; ein anderes in diesem Aufruf gelöschtes erhält [`DiskFinding::NotCheckable`].
+    /// Dokumente, die dieser Aufruf nicht gelöscht hat, bleiben unberührt. Ein Rest lässt sich
+    /// keinem Dokument zuordnen und gilt für alle gelöschten mit Marken.
+    /// [`DiskFinding::SealOnly`] ist eine Eigenschaft des Stores und gilt für alle `doc_keys`.
+    ///
+    /// # Fehler
+    /// Wie [`Self::record_disk_check`].
+    pub async fn record_scan(
+        &self,
+        marks: &ErasureMarks,
+        doc_keys: &[DocKey],
+        finding: DiskFinding,
+    ) -> Result<()> {
+        if finding == DiskFinding::SealOnly {
+            return self.record_disk_check(doc_keys, finding).await;
+        }
+        let mut found = Vec::new();
+        let mut unchecked = Vec::new();
+        for doc_key in doc_keys {
+            match marks.coverage(&(self.tenant, self.col, doc_key.clone())) {
+                ScanCoverage::NotErased => {}
+                ScanCoverage::Searched => found.push(doc_key.clone()),
+                ScanCoverage::Unsearched if finding == DiskFinding::Residue => {
+                    found.push(doc_key.clone());
+                }
+                ScanCoverage::Unmarked | ScanCoverage::Unsearched => {
+                    unchecked.push(doc_key.clone());
+                }
+            }
+        }
+        self.record_disk_check(&found, finding).await?;
+        self.record_disk_check(&unchecked, DiskFinding::NotCheckable)
+            .await
     }
 
     /// Ändert vorhandene Löschbelege in einem Commit.

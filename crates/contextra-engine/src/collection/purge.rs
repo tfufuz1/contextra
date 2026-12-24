@@ -34,7 +34,7 @@ use super::{hex_key, CollectionHandle};
 use crate::commit::prepare::prepare_delete;
 use crate::erasure::driver::{
     decode_slots, encode_exceptions, encode_intent, encode_slots, intent_key, kept_key, slots_key,
-    split_key, union_exceptions, OldGenerations,
+    split_key, union_exceptions, DocId, OldGenerations,
 };
 use crate::erasure::{
     kernel, BatchEraseItem, DerivedPolicy, DiskFinding, EraseOptions, EraseOutcome, ErasePreview,
@@ -103,6 +103,22 @@ pub struct ErasureMarks {
     name_only: BTreeSet<Vec<u8>>,
     /// Nadeln aus Vektorbytes: Inhalt, aber kein geprüfter Text.
     vectors: BTreeSet<Vec<u8>>,
+    /// Je in diesem Aufruf gelöschtem Dokument seine eigenen Textmarken; `None`: Es hat gar
+    /// keine Marke beigetragen (`B-767`).
+    documents: BTreeMap<DocId, Option<BTreeSet<Vec<u8>>>>,
+}
+
+/// Was die Marken über ein Dokument aussagen können.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScanCoverage {
+    /// Nicht in diesem Aufruf gelöscht.
+    NotErased,
+    /// Gelöscht, aber keine eigene Marke.
+    Unmarked,
+    /// Gelöscht mit Marken, aber keine eigene Textmarke ist noch in der Suche.
+    Unsearched,
+    /// Mindestens eine eigene Textmarke wird gesucht.
+    Searched,
 }
 
 impl fmt::Debug for ErasureMarks {
@@ -132,6 +148,36 @@ impl ErasureMarks {
         for window in windows(&folded) {
             self.name_only.remove(window);
             self.long_needles.insert(window.to_vec());
+        }
+    }
+
+    /// Ordnet alle bisher gesammelten Marken dem Dokument `id` zu, das dieser Aufruf löscht.
+    /// Vor dem Zusammenführen mit den Marken anderer Dokumente aufzurufen.
+    pub(super) fn claim(&mut self, id: DocId) {
+        let texts = (!self.is_empty()).then(|| {
+            self.long_needles
+                .iter()
+                .chain(&self.short_needles)
+                .filter(|n| !self.name_only.contains(*n) && !self.vectors.contains(*n))
+                .cloned()
+                .collect()
+        });
+        self.documents.insert(id, texts);
+    }
+
+    /// Stand nach Positivkontrolle und Ausschluss geteilter Texte.
+    pub(super) fn coverage(&self, id: &DocId) -> ScanCoverage {
+        match self.documents.get(id) {
+            None => ScanCoverage::NotErased,
+            Some(None) => ScanCoverage::Unmarked,
+            Some(Some(texts))
+                if texts
+                    .iter()
+                    .any(|n| self.long_needles.contains(n) || self.short_needles.contains(n)) =>
+            {
+                ScanCoverage::Searched
+            }
+            Some(Some(_)) => ScanCoverage::Unsearched,
         }
     }
 
@@ -218,6 +264,12 @@ impl ErasureMarks {
             .retain(|n| other.name_only.contains(n) || !other.long_needles.contains(n));
         self.name_only.append(&mut other.name_only);
         self.vectors.append(&mut other.vectors);
+        for (id, texts) in other.documents {
+            let known = self.documents.entry(id).or_default();
+            if let Some(texts) = texts {
+                known.get_or_insert_with(BTreeSet::new).extend(texts);
+            }
+        }
         self.long_needles.extend(other.long_needles);
         self.short_needles.extend(other.short_needles);
         self.empty_count = self.empty_count.saturating_add(other.empty_count);
@@ -1021,6 +1073,9 @@ impl CollectionHandle {
                 if let Some(uri) = uri {
                     records.marks.push_name(uri.as_bytes());
                 }
+                records
+                    .marks
+                    .claim((self.tenant, self.col, doc_key.clone()));
                 marks.extend(std::mem::take(&mut records.marks));
                 to_purge.push((doc_key.clone(), records));
                 purged_items.push(items.len());
@@ -1406,6 +1461,7 @@ impl CollectionHandle {
                 }
             }
             self.mark_vectors(recs).await?;
+            recs.marks.claim((self.tenant, self.col, doc_key.clone()));
             marks.extend(std::mem::take(&mut recs.marks));
         }
         if !documents.is_empty() {

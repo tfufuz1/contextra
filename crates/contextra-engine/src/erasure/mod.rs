@@ -26,8 +26,9 @@
 //! 6. [`finish_completed`](crate::CollectionHandle::finish_completed): Löschbeleg mit
 //!    [`DiskFinding::Open`], erst danach verwirft das Journal den Plan.
 //! 7. Fassade `contextra` (`erase.rs`): Plattenscan,
-//!    [`record_disk_check`](crate::CollectionHandle::record_disk_check). Die Engine allein
-//!    durchsucht die Platte nur bei einer Wiederaufnahme.
+//!    [`record_scan`](crate::CollectionHandle::record_scan): `Clean` nur für Dokumente, nach
+//!    denen mit eigener Textmarke gesucht wurde (`B-767`). Die Engine allein durchsucht die
+//!    Platte nur bei einer Wiederaufnahme.
 //!
 //! `Retired` und `Gated` enden nach Schritt 2 (ohne Absicht).
 //!

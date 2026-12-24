@@ -921,3 +921,98 @@ async fn verify_erased_bei_eigenem_dokumentschluessel() {
     );
     db.close().await.unwrap();
 }
+
+/// `B-767`: Der Scan eines Stapels sagt nichts über ein Dokument, für das dieser Aufruf keine
+/// Marke hatte. A ist früher nach dem Purge und vor dem Befund abgebrochen.
+#[cfg(unix)]
+#[tokio::test]
+async fn stapel_ohne_eigene_marke_nennt_kein_content_scan() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let a = docs.path().join("a.txt");
+    let text = format!("Notiz mit {CANARY} im Text, die als Rest liegen bleibt.");
+    std::fs::write(&a, &text).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let a = a.to_str().unwrap().to_string();
+    db.delete_source(&name(), &a, true).await.unwrap();
+    plant_residue(data.path(), &text);
+    let rest = data.path().join("keys/.subjects.kdb.0.0.tmp");
+    std::fs::set_permissions(&rest, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let abbruch = db.purge().await;
+    assert!(
+        abbruch.is_err(),
+        "Scan lief trotz Sperre (root?): {abbruch:?}"
+    );
+    std::fs::remove_file(&rest).unwrap();
+    let verify = db.verify_erased(Some(&name()), &a).await.unwrap();
+    assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+
+    let b = docs.path().join("b.txt");
+    std::fs::write(&b, "Ganz anderer Inhalt: Quittenmarmelade im Kellerregal.").unwrap();
+    db.ingest_path(&name(), &b).await.unwrap();
+    let b = b.to_str().unwrap().to_string();
+    let batch = db
+        .erase_batch(&name(), vec![a.clone(), b.clone()], false)
+        .await
+        .unwrap();
+    assert!(batch.sources[1].outcome.is_ok(), "{batch:?}");
+
+    let verify = db.verify_erased(Some(&name()), &b).await.unwrap();
+    assert!(
+        matches!(
+            verify.evidence,
+            ErasureEvidence::Purged {
+                basis: PurgeBasis::ContentScan,
+                ..
+            }
+        ),
+        "Positivkontrolle: {verify:?}"
+    );
+    let verify = db.verify_erased(Some(&name()), &a).await.unwrap();
+    assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+    db.close().await.unwrap();
+}
+
+/// `B-767`: Sind alle Marken eines Dokuments durch gespeicherte Quellen gedeckt, wurde nach
+/// ihm nicht gesucht, auch wenn der Scan der übrigen sauber ist.
+#[tokio::test]
+async fn purge_nennt_fuer_geteilten_text_kein_content_scan() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let geteilt = "Gleichlautender Absatz ueber die Quittenmarmelade im Kellerregal.";
+    let [a, lebt, b] = ["a.txt", "lebt.txt", "b.txt"].map(|n| docs.path().join(n));
+    std::fs::write(&a, geteilt).unwrap();
+    std::fs::write(&lebt, geteilt).unwrap();
+    std::fs::write(&b, format!("Notiz mit {CANARY}, die nur hier steht.")).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let (a, b) = (a.to_str().unwrap(), b.to_str().unwrap());
+    db.delete_source(&name(), a, true).await.unwrap();
+    db.delete_source(&name(), b, true).await.unwrap();
+    let report = db.purge().await.unwrap();
+    assert!(report.shared_marks > 0, "Aufbau prüft nichts: {report:?}");
+    assert!(
+        matches!(report.disk_check, Some(DiskCheck::Clean { .. })),
+        "Aufbau prüft nichts: {report:?}"
+    );
+
+    let verify = db.verify_erased(Some(&name()), b).await.unwrap();
+    assert!(
+        matches!(
+            verify.evidence,
+            ErasureEvidence::Purged {
+                basis: PurgeBasis::ContentScan,
+                ..
+            }
+        ),
+        "Positivkontrolle: {verify:?}"
+    );
+    let verify = db.verify_erased(Some(&name()), a).await.unwrap();
+    assert_eq!(verify.evidence, ErasureEvidence::Unscanned, "{verify:?}");
+    db.close().await.unwrap();
+}

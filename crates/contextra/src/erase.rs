@@ -518,8 +518,8 @@ pub(crate) async fn erase_batch(
     }
     report.stage = stage.filter(|_| all_ok);
     if physical && results.iter().any(|s| s.outcome.is_ok()) {
-        check_disk(&scan, marks, &mut report).await?;
-        record_check(col, &checked, &report).await?;
+        let marks = check_disk(&scan, marks, &mut report).await?;
+        record_check(col, &marks, &checked, &report).await?;
         if report.occurrences > 0 {
             for detail in results.iter_mut().filter_map(|s| s.detail.as_mut()) {
                 detail.stage = lower_stage(detail.stage, EraseStage::Purging);
@@ -657,21 +657,19 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
             }
         }
     }
-    check_disk(&scan, marks, &mut report).await?;
+    let marks = check_disk(&scan, marks, &mut report).await?;
     for (col, keys) in checked {
-        record_check(col, &keys, &report).await?;
+        record_check(col, &marks, &keys, &report).await?;
     }
     Ok(report)
 }
 
 /// Hält den Befund des Plattenscans in den Löschbelegen fest (`B-744`, `B-747`). Bis dahin,
-/// auch wenn der Ablauf vorher abbricht, steht der Beleg auf „Scan offen“.
-///
-/// Bekannte Lücke: Der Befund gilt für alle `keys`, auch für solche, von denen der Scan keine
-/// Marke hatte (etwa `NotFound` mit älterem offenem Beleg im selben Stapel). `Clean` belegt
-/// für sie keine Suche.
+/// auch wenn der Ablauf vorher abbricht, steht der Beleg auf „Scan offen“. Welche Belege der
+/// Befund trifft, entscheiden die Marken (`B-767`, [`CollectionHandle::record_scan`]).
 async fn record_check(
     col: &CollectionHandle,
+    marks: &ErasureMarks,
     keys: &[DocKey],
     report: &EraseReport,
 ) -> Result<(), ContextraError> {
@@ -683,7 +681,7 @@ async fn record_check(
         Some(DiskCheck::NotPossible(_)) => DiskFinding::NotCheckable,
         None => return Ok(()),
     };
-    col.record_disk_check(keys, finding).await
+    col.record_scan(marks, keys, finding).await
 }
 
 /// Alle Schlüssel, unter denen `source` liegen kann: aus dem Pfad abgeleitet, `source` selbst
@@ -739,16 +737,17 @@ async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, Context
 }
 
 /// Zweite, unabhängige Prüfung nach dem Purge: Stehen Marken der gelöschten Texte noch auf der
-/// Platte? Der strukturelle Nachweis (`report.stage`) hängt nicht davon ab.
+/// Platte? Der strukturelle Nachweis (`report.stage`) hängt nicht davon ab. Liefert die Marken,
+/// nach denen zuletzt gesucht wurde (ohne die geteilten).
 async fn check_disk(
     scan: &ScanContext<'_>,
     mut marks: ErasureMarks,
     report: &mut EraseReport,
-) -> Result<(), ContextraError> {
+) -> Result<ErasureMarks, ContextraError> {
     let not_possible = |why| Some(DiskCheck::NotPossible(why));
     if scan.encrypted || is_encrypted_dir(scan.data_dir) {
         report.disk_check = not_possible(NotCheckable::Encrypted);
-        return Ok(());
+        return Ok(marks);
     }
     if marks.is_empty() {
         report.disk_check = not_possible(if marks.unconfirmed_count() > 0 {
@@ -756,7 +755,7 @@ async fn check_disk(
         } else {
             NotCheckable::TextTooShort
         });
-        return Ok(());
+        return Ok(marks);
     }
     marks = scan_marks(scan.data_dir, marks, report).await?;
     if report.occurrences > 0 {
@@ -769,7 +768,7 @@ async fn check_disk(
         if marks.is_empty() {
             report.occurrences = 0;
             report.disk_check = not_possible(NotCheckable::SharedText);
-            return Ok(());
+            return Ok(marks);
         }
         marks = scan_marks(scan.data_dir, marks, report).await?;
     }
@@ -791,7 +790,7 @@ async fn check_disk(
     if report.occurrences > 0 {
         report.stage = report.stage.map(|s| lower_stage(s, EraseStage::Purging));
     }
-    Ok(())
+    Ok(marks)
 }
 
 async fn scan_marks(
