@@ -68,7 +68,7 @@ Gelöscht wird nach Quelle oder Dokumentschlüssel. Welche Quellen eine Person b
 - **Swap, Core-Dumps, Ruhezustand:** abschalten oder verschlüsseln. Besonders geschützt sind nur Seiten des Schlüsseltresors (`crates/contextra-sys/src/vault.rs:4`), nicht Klartexte und Indizes im Prozessspeicher.
 - **Copy-on-Write (btrfs, ZFS u. a.):** Die Fassade öffnet solche Dateisysteme; die Ablehnung ist abgeschaltet (`crates/contextra-store/src/lsm/config.rs:128`, `recovery.rs:354`). Snapshots selbst verwalten oder ein anderes Dateisystem wählen.
 - **Festplattenverschlüsselung (FDE)** für Daten-, Swap- und Sicherungsträger. Sie schützt gegen Verlust des Geräts, entfernt aber nichts.
-- **Hardlinks:** keine Hardlink-Sicherungen (etwa `cp -al`) des `data_dir`. Entfernt wird nur der eigene Name; das steht als Ausnahme im Beleg (`crates/contextra-store/src/erasure/mod.rs:1479-1484`). `verify-erased` nennt `hardlinked_files`, **ohne** deshalb den Exit-Code zu ändern; `erase --resume` meldet dann `7`.
+- **Hardlinks:** keine Hardlink-Sicherungen (etwa `cp -al`) des `data_dir`. Entfernt wird nur der eigene Name; das steht als Ausnahme im Beleg (`crates/contextra-store/src/erasure/mod.rs:1479-1484`). `erase`, `delete`, `purge`, `erase --resume` und `verify-erased` enden dann mit `7` (`D-230`); `verify-erased` bleibt für diese Quelle bei `7`.
 
 ### 4.5 Externe Inferenzdienste
 
@@ -85,7 +85,7 @@ Vorgabe ist `Reject`: Die Löschung wird abgewiesen, solange Ableitungen bestehe
 | Exit `7` von `erase`, `purge`, `verify-erased` | Reste, offen oder nicht belegt: Löschung **nicht** als erledigt melden |
 | `stage` nicht `purged` (auch leer), `disk_check` nicht `sample_clean`, `basis=seal` | Ergebnis und Grundlage prüfen und mit festhalten |
 | `contextra doctor`: `open_erasures`, `pending_documents`, `outstanding_files`, `stuck_documents` ungleich 0 | Offene Löschung; `erase --resume`. `stuck_documents` braucht Eingriff |
-| `contextra doctor`: `oldest_retired_at_ms` älter als die Frist, `retired_age_unknown` über 0 | Fristlauf fehlt. Der Exit-Code zeigt das **nicht** an (`crates/contextra-cli/src/commands.rs`, `doctor`) |
+| `contextra doctor`: `oldest_retired_at_ms` älter als die Frist, `retired_age_unknown` über 0 | Fristlauf fehlt. `doctor` endet dann mit `7` (`D-230`, `crates/contextra-cli/src/commands.rs`, `doctor_exit`) |
 | MCP `contextra_erase_status`: `purge_error` | Fristlauf des Servers gescheitert |
 | Log „Löschfrist überschritten: …“ (CLI), „Löschfrist: Bereinigung gescheitert“ (MCP) | wie oben |
 
