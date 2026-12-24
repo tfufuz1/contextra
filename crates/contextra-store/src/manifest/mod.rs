@@ -359,7 +359,8 @@ pub(crate) async fn inspect_store_format(dir: &Path, io: &StoreIo) -> Result<Sto
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
 pub fn fuzz_load(dir: &Path) -> Result<()> {
-    if let Some(loaded) = v3::load(&crate::io_seam::RealFs, dir, None)? {
+    let env = crate::io_seam::StoreEnv::system();
+    if let Some(loaded) = v3::load(env.io.vfs().as_ref(), dir, None)? {
         ManifestState::new(loaded)?;
     }
     Ok(())
