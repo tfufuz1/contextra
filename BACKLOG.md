@@ -142,7 +142,7 @@ Quelle: [`docs/research/2026-12-24-pruefung-loeschkette.md`](docs/research/2026-
 | A1 Kryptolöschung je Dokument, signierter Beleg | `B-308`, `B-573`, `D-229` | `AP3`, `AP5` |
 | A2 Legal Hold in Rust-API, CLI, MCP | `D-222` Nr. 12 | `AP4`, `AP7` |
 | A3 Collection-Löschung | — | `AP6`, `AP7` |
-| A4 `SIGKILL`, CLI/MCP, Frist, Exit-Codes | `B-1003`, `B-1004`, `B-761`, `B-812`, `B-598`, `B-599`, `B-861` | `AP7`, `AP8` |
+| A4 `SIGKILL`, CLI/MCP, Frist, Exit-Codes | `B-1003`, `B-1004`, `B-761`, `B-812`, `B-598`, `B-599`; Exit-Codes erledigt (`e487f0790`, `D-230`); neu `B-862` | `AP7`, `AP8` |
 | A5 externes Code- und Kryptografie-Audit | — | Aufgabe des Besitzers, nicht durch Agenten ersetzbar |
 | B1 Signaturalgorithmus-Kennung im `DeletionProofV4`, **vor** dem Einfrieren des Formats | `B-313` | `AP5` |
 | B2 Verifikation: Scan-Abdeckung, `verify-proof`, Entschlüsselungs-Negativprobe | `B-760`, `B-314` | `AP5`, `AP7` |
