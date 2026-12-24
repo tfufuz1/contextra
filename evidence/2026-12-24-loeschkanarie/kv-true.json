@@ -1,0 +1,619 @@
+{
+  "engine": "kv",
+  "encrypted": true,
+  "documents": 10000,
+  "bytes_before": 88117248,
+  "marks_before": [
+    "alt-text-term",
+    "kontrolle-text-term",
+    "neu-text-term",
+    "schluessel",
+    "uri"
+  ],
+  "marks_missing_before": [
+    "alt-metadatum",
+    "alt-metadatum-term",
+    "alt-text",
+    "alt-vektor",
+    "kontrolle-text",
+    "neu-metadatum",
+    "neu-metadatum-term",
+    "neu-text",
+    "neu-vektor",
+    "schluessel-term",
+    "uri-term"
+  ],
+  "delete_millis": 46.012863,
+  "delete_write_bytes": 479232,
+  "sites_total": 11,
+  "sites_hit": 11,
+  "points_total": 52,
+  "trials": [
+    {
+      "point": "ohne Abbruch",
+      "killed": false,
+      "site": null,
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db #1",
+      "killed": true,
+      "site": "fsync db",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite #1",
+      "killed": true,
+      "site": "fsync db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite #2",
+      "killed": true,
+      "site": "fsync db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite-wal #1",
+      "killed": true,
+      "site": "fsync db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite-wal #2",
+      "killed": true,
+      "site": "fsync db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite-wal #3",
+      "killed": true,
+      "site": "fsync db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite-wal #4",
+      "killed": true,
+      "site": "fsync db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite-wal #5",
+      "killed": true,
+      "site": "fsync db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/kv.sqlite-wal #6",
+      "killed": true,
+      "site": "fsync db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "ftruncate db/kv.sqlite #1",
+      "killed": true,
+      "site": "ftruncate db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "ftruncate db/kv.sqlite #2",
+      "killed": true,
+      "site": "ftruncate db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "ftruncate db/kv.sqlite-shm #1",
+      "killed": true,
+      "site": "ftruncate db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "ftruncate db/kv.sqlite-wal #1",
+      "killed": true,
+      "site": "ftruncate db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #1",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #2",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #3",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #4",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #5",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #6",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #7",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #8",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite #9",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #1",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #2",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #3",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #4",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #5",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #6",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #7",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-shm #8",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #1",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #2",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #3",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #4",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #5",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #6",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #7",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #8",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #9",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #10",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #11",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #12",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #13",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #14",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #15",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #16",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #17",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [
+        "Dokument noch da, erneut geloescht"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #18",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #19",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/kv.sqlite-wal #20",
+      "killed": true,
+      "site": "pwrite64 db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/kv.sqlite-shm #1",
+      "killed": true,
+      "site": "unlink db/kv.sqlite-shm",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/kv.sqlite-wal #1",
+      "killed": true,
+      "site": "unlink db/kv.sqlite-wal",
+      "claimed_purged": true,
+      "states": [],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    }
+  ]
+}

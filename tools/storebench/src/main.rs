@@ -709,7 +709,13 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
 }
 
 fn main() -> ExitCode {
-    match parse_args().and_then(run) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = if args.first().is_some_and(|c| c.starts_with("canary-")) {
+        storebench::canary::main(&args)
+    } else {
+        parse_args().and_then(run)
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("storebench Fehler: {e}");

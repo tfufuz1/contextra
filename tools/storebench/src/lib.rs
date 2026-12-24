@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod canary;
 pub mod corpus;
 pub mod measure;
 pub mod report;

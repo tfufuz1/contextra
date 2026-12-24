@@ -1,0 +1,2081 @@
+{
+  "engine": "own",
+  "encrypted": true,
+  "documents": 10000,
+  "bytes_before": 28187358,
+  "marks_before": [],
+  "marks_missing_before": [
+    "alt-metadatum",
+    "alt-metadatum-term",
+    "alt-text",
+    "alt-text-term",
+    "alt-vektor",
+    "kontrolle-text",
+    "kontrolle-text-term",
+    "neu-metadatum",
+    "neu-metadatum-term",
+    "neu-text",
+    "neu-text-term",
+    "neu-vektor",
+    "schluessel",
+    "schluessel-term",
+    "uri",
+    "uri-term"
+  ],
+  "delete_millis": 4532.540224,
+  "delete_write_bytes": 51036160,
+  "sites_total": 33,
+  "sites_hit": 33,
+  "points_total": 5843,
+  "trials": [
+    {
+      "point": "ohne Abbruch",
+      "killed": false,
+      "site": null,
+      "claimed_purged": true,
+      "states": [
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fdatasync db/erasure/journal.log #1",
+      "killed": true,
+      "site": "fdatasync db/erasure/journal.log",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fdatasync db/erasure/journal.log #2",
+      "killed": true,
+      "site": "fdatasync db/erasure/journal.log",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fdatasync db/erasure/journal.log #6",
+      "killed": true,
+      "site": "fdatasync db/erasure/journal.log",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fdatasync db/wal_000009.wal #1",
+      "killed": true,
+      "site": "fdatasync db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync  #1",
+      "killed": true,
+      "site": "fsync ",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db #1",
+      "killed": true,
+      "site": "fsync db",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db #13",
+      "killed": true,
+      "site": "fsync db",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/.MANIFEST.5.1.tmp #1",
+      "killed": true,
+      "site": "fsync db/.MANIFEST.#.#.tmp",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/.MANIFEST.5.9.tmp #1",
+      "killed": true,
+      "site": "fsync db/.MANIFEST.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/.txt-t0-c1-g0-s00000000000000005038-l0000000000-f0000-x000001.csg.5.16.tmp #1",
+      "killed": true,
+      "site": "fsync db/.txt-t#-c#-g#-s#-l#-f#-x#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/.txt-t0-c1-g0-s00000000000000010004-l0000005001-f0002-x000002.csg.5.17.tmp #1",
+      "killed": true,
+      "site": "fsync db/.txt-t#-c#-g#-s#-l#-f#-x#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/.vis-t0-c1-g0-s00000000000000010005-l0000007502-f0000.csg.5.2.tmp #1",
+      "killed": true,
+      "site": "fsync db/.vis-t#-c#-g#-s#-l#-f#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/erasure #1",
+      "killed": true,
+      "site": "fsync db/erasure",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/erasure #8",
+      "killed": false,
+      "site": "fsync db/erasure",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/erasure/.pending-delete.list.5.10.tmp #1",
+      "killed": true,
+      "site": "fsync db/erasure/.pending-delete.list.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/erasure/.pending-delete.list.5.8.tmp #1",
+      "killed": true,
+      "site": "fsync db/erasure/.pending-delete.list.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/erasure/journal.log #1",
+      "killed": true,
+      "site": "fsync db/erasure/journal.log",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/erasure/journal.new #1",
+      "killed": true,
+      "site": "fsync db/erasure/journal.new",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/sst-0000000000000003.sst.tmp.5 #1",
+      "killed": true,
+      "site": "fsync db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/sst-0000000000000007.sst.tmp.5 #1",
+      "killed": true,
+      "site": "fsync db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/wal_000007.wal #1",
+      "killed": true,
+      "site": "fsync db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "fsync db/wal_000009.wal #1",
+      "killed": true,
+      "site": "fsync db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "ftruncate db/erasure/journal.log #1",
+      "killed": true,
+      "site": "ftruncate db/erasure/journal.log",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "ftruncate db/erasure/journal.new #1",
+      "killed": true,
+      "site": "ftruncate db/erasure/journal.new",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/erasure/journal.log #1",
+      "killed": true,
+      "site": "pwrite64 db/erasure/journal.log",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/erasure/journal.log #7",
+      "killed": true,
+      "site": "pwrite64 db/erasure/journal.log",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/erasure/journal.new #1",
+      "killed": true,
+      "site": "pwrite64 db/erasure/journal.new",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000007.wal #1",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000007.wal #46",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000007.wal #135",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000007.wal #224",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000009.wal #56",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000009.wal #145",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000009.wal #234",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwrite64 db/wal_000009.wal #258",
+      "killed": true,
+      "site": "pwrite64 db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/.MANIFEST.5.1.tmp #1",
+      "killed": true,
+      "site": "pwritev2 db/.MANIFEST.#.#.tmp",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/.MANIFEST.5.9.tmp #1",
+      "killed": true,
+      "site": "pwritev2 db/.MANIFEST.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000003.sst.tmp.5 #1",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #57",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #146",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #235",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #324",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #413",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #502",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #591",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #680",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #769",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #858",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #947",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1036",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1125",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1214",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1303",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1393",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1482",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1571",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1660",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1749",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1838",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #1927",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #2016",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #2105",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #2194",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #2283",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #2372",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #2461",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000004.sst.tmp.5 #2550",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #22",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #111",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #200",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #289",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #378",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #467",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #556",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #645",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #735",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #824",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #913",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1002",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1091",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1180",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1269",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1358",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1447",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1536",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1625",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1714",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1803",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1892",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #1981",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #2070",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #2159",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #2248",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #2337",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #2426",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000005.sst.tmp.5 #2515",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "pwritev2 db/sst-0000000000000007.sst.tmp.5 #4",
+      "killed": true,
+      "site": "pwritev2 db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/.MANIFEST.5.1.tmp #1",
+      "killed": true,
+      "site": "rename db/.MANIFEST.#.#.tmp",
+      "claimed_purged": true,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Active beleg(key)=Active",
+        "delete_source: stage=Some(Purged) disk=Some(NotPossible(Encrypted))",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/.MANIFEST.5.9.tmp #1",
+      "killed": true,
+      "site": "rename db/.MANIFEST.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/.txt-t0-c1-g0-s00000000000000005038-l0000000000-f0000-x000001.csg.5.16.tmp #1",
+      "killed": true,
+      "site": "rename db/.txt-t#-c#-g#-s#-l#-f#-x#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/.txt-t0-c1-g0-s00000000000000010004-l0000005001-f0002-x000002.csg.5.17.tmp #1",
+      "killed": true,
+      "site": "rename db/.txt-t#-c#-g#-s#-l#-f#-x#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/.vis-t0-c1-g0-s00000000000000010005-l0000007502-f0000.csg.5.2.tmp #1",
+      "killed": true,
+      "site": "rename db/.vis-t#-c#-g#-s#-l#-f#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/erasure/.pending-delete.list.5.10.tmp #1",
+      "killed": true,
+      "site": "rename db/erasure/.pending-delete.list.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/erasure/.pending-delete.list.5.8.tmp #1",
+      "killed": true,
+      "site": "rename db/erasure/.pending-delete.list.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/erasure/journal.new #1",
+      "killed": true,
+      "site": "rename db/erasure/journal.new",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/sst-0000000000000003.sst.tmp.5 #1",
+      "killed": true,
+      "site": "rename db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "rename db/sst-0000000000000007.sst.tmp.5 #1",
+      "killed": true,
+      "site": "rename db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/sst-0000000000000001.sst #1",
+      "killed": true,
+      "site": "unlink db/sst-#.sst",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/sst-0000000000000003.sst #1",
+      "killed": true,
+      "site": "unlink db/sst-#.sst",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/sst-0000000000000004.sst.tmp.5 #1",
+      "killed": true,
+      "site": "unlink db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/sst-0000000000000006.sst.tmp.5 #1",
+      "killed": true,
+      "site": "unlink db/sst-#.sst.tmp.#",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/txt-t0-c1-g0-s00000000000000005038-l0000000000-f0000.csg #1",
+      "killed": true,
+      "site": "unlink db/txt-t#-c#-g#-s#-l#-f#.csg",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/txt-t0-c1-g0-s00000000000000010004-l0000005001-f0002.csg #1",
+      "killed": true,
+      "site": "unlink db/txt-t#-c#-g#-s#-l#-f#.csg",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/wal_000007.wal #1",
+      "killed": true,
+      "site": "unlink db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "unlink db/wal_000009.wal #1",
+      "killed": true,
+      "site": "unlink db/wal_#.wal",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): Fehler Not found: DocKey([REDACTED 30 bytes])",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "write db/.txt-t0-c1-g0-s00000000000000005038-l0000000000-f0000-x000001.csg.5.16.tmp #1",
+      "killed": true,
+      "site": "write db/.txt-t#-c#-g#-s#-l#-f#-x#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "write db/.txt-t0-c1-g0-s00000000000000010004-l0000005001-f0002-x000002.csg.5.17.tmp #1",
+      "killed": true,
+      "site": "write db/.txt-t#-c#-g#-s#-l#-f#-x#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "write db/.vis-t0-c1-g0-s00000000000000010005-l0000007502-f0000.csg.5.2.tmp #1",
+      "killed": true,
+      "site": "write db/.vis-t#-c#-g#-s#-l#-f#.csg.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "write db/erasure/.pending-delete.list.5.10.tmp #1",
+      "killed": true,
+      "site": "write db/erasure/.pending-delete.list.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    },
+    {
+      "point": "write db/erasure/.pending-delete.list.5.8.tmp #1",
+      "killed": true,
+      "site": "write db/erasure/.pending-delete.list.#.#.tmp",
+      "claimed_purged": false,
+      "states": [
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned",
+        "delete_source: Fehler Not found: DocKey([REDACTED 73 bytes])",
+        "erase(key): stage=Purged",
+        "resume: offen=0",
+        "verify(uri)=Unknown beleg(key)=Unscanned"
+      ],
+      "canary_hits": [],
+      "control_present": true,
+      "error": null
+    }
+  ]
+}

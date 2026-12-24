@@ -1,0 +1,4 @@
+kv klar: faelle=53 getoetet=52 mit_treffern=0 falsches_purged=0 nie_purged=0 fehler=0 kontrolle_fehlt=0 stellen=11/11 punkte=52 bytes=88117248 loeschen_ms=53 loeschen_bytes=610304
+kv verschluesselt: faelle=53 getoetet=52 mit_treffern=0 falsches_purged=0 nie_purged=0 fehler=0 kontrolle_fehlt=0 stellen=11/11 punkte=52 bytes=88117248 loeschen_ms=46 loeschen_bytes=479232
+own klar: faelle=121 getoetet=120 mit_treffern=0 falsches_purged=0 nie_purged=105 fehler=0 kontrolle_fehlt=0 stellen=33/33 punkte=5839 bytes=28032144 loeschen_ms=4908 loeschen_bytes=44343296
+own verschluesselt: faelle=121 getoetet=119 mit_treffern=0 falsches_purged=0 nie_purged=110 fehler=0 kontrolle_fehlt=0 stellen=33/33 punkte=5843 bytes=28187358 loeschen_ms=4533 loeschen_bytes=51036160

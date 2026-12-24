@@ -61,6 +61,10 @@ Seit Rust 1.87 sind viele `std::arch`-Aufrufe innerhalb von `#[target_feature]`-
 - **Speicherkern gegen `SQLite` als reinen KV-Speicher.** Entschieden wird mit dem Löschkanarien-Versuch (`storebench canary-run`): eine Tabelle `kv`, `WAL`, `synchronous=FULL`, `secure_delete=ON`, Merker und `wal_checkpoint(TRUNCATE)`; 5.000 Dokumente vor und nach der Kanarie, eine Altfassung, unverschlüsselt und verschlüsselt, `SIGKILL` an jeder Schreibstelle, danach Fortsetzen und Bytesuche.
   **Abbruchkriterium:** Ein Treffer nach dem Fortsetzen oder ein falsches `Purged` scheidet die Variante aus. Trifft es `SQLite`, ist `D-211` belegt und der Punkt endet. Bleibt `SQLite` bei 0 und der eigene Store nicht, wird `D-211` neu entschieden. Bestehen beide, entscheidet der Aufwand und der eigene Kern bleibt. Ein Befund, dessen Ursache bekannt und noch unbehoben ist, entscheidet nicht; nach der Behebung wird der Lauf wiederholt.
 
-## Folgen
+## Ergebnis des Löschkanarien-Versuchs (2026-12-24, `99dc2cab4`)
+
+Protokoll: [`evidence/2026-12-24-loeschkanarie`](../../evidence/2026-12-24-loeschkanarie/README.md). Weder der eigene Store noch `SQLite` als KV hatte nach dem Fortsetzen einen Treffer oder ein falsches `Purged`, unverschlüsselt und verschlüsselt. Damit entscheidet der Aufwand: **Der eigene Kern bleibt, `D-211` gilt.** Damit ist der Punkt unter „Offen“ erledigt.
+
+Der eigene Store ist darin nicht nachweislich besser: Nach den meisten Abbrüchen bleibt der Beleg `Unscanned` (`B-762`), und eine Einzellöschung schreibt ein Vielfaches. Für den verschlüsselten eigenen Store belegt die Bytesuche nur, dass kein Klartext entsteht. Ein neuer Versuch ist nötig, wenn diese Grenzen geschlossen werden sollen oder sich Löschweg oder Format ändern.
 
 `SPEC` bleibt unverändert: Keine Festlegung widerspricht ihr. Offene Arbeit steht in der `BACKLOG.md` des jeweiligen Crates.
