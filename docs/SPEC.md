@@ -1,8 +1,10 @@
-# Contextra – Master-Spezifikation (v10.2 — Unified Dual-Purpose Core, `O7 Single-Truth-8R`)
+# Contextra – Master-Spezifikation (v10.3 — Löschkette zuerst, `O7 Single-Truth-8R`)
 
 *Stand: 2026-12-21 · Code-Basis: `HEAD 82611d4e0` · Entscheidungsregister: [`docs/ENTSCHEIDUNGEN.md`](ENTSCHEIDUNGEN.md) (Rev. 25, aktiv `D-180` bis `D-211`) · Technische Implementierungsspezifikation: [`docs/SPEC-IMPL-8R.md`](SPEC-IMPL-8R.md)*
 
-*Neu in v10.2 (`D-211`): Finaler Speicherkern-Entscheid **O7 — Single-Truth-8R** mit VoI-gegatetem Stufenpfad (Phase 0 bis Phase 4). Reduziert Format 8 (`STORE_FORMAT = 8`, `MANIFEST` v3) auf `MFW5`-WAL und `SSTable V5` als alleinige Datenwahrheit, entfernt die `CSG2`/`ACT7`-Doppelpersistenz ersatzlos, führt Lethe/FADE-Tombstone-Compaction, ersetzbare `IndexCache`-Dateien (`Z-9`: `MandatorySync` vs. `RankingAsync`), synchronen `0-tokio`-Store-Kern (`CommitActor`/`CommitTicket` + `RankedMutex`) sowie Laufzeit-Kernel-Feature-Detection für JetPack 6.x (Linux 5.15) und JetPack 7.x (Linux 6.8) ein. Revidiert `D-207 §1.5` auf die dreistufige Entscheidungsregel (`Single-Truth-8R` → bedingtes `Blob-V6` → bedingter Fallback `O2 Format 9S`), aktualisiert Normenreferenzen auf NIST SP 800-88 Rev. 2 (26.09.2025) und EDPB Guidelines 02/2025 v2.0 (07.07.2026) und stellt das Recall-Gate von 128d-i.i.d.-Zufallsvektoren auf geclusterte/reale Embeddings um.*
+*Neu in v10.3 (`D-224`): Die Löschkette hat oberste Priorität, mit verbindlichen Kriterien „keine Reste“ (§9.2.1) und Gate A-9. Physical AI und Release 1.1 samt Gate B sind zurückgestellt, ohne Zusage.*
+
+*Historie v10.2 (`D-211`): Finaler Speicherkern-Entscheid **O7 — Single-Truth-8R** mit VoI-gegatetem Stufenpfad (Phase 0 bis Phase 4). Reduziert Format 8 (`STORE_FORMAT = 8`, `MANIFEST` v3) auf `MFW5`-WAL und `SSTable V5` als alleinige Datenwahrheit, entfernt die `CSG2`/`ACT7`-Doppelpersistenz ersatzlos, führt Lethe/FADE-Tombstone-Compaction, ersetzbare `IndexCache`-Dateien (`Z-9`: `MandatorySync` vs. `RankingAsync`), synchronen `0-tokio`-Store-Kern (`CommitActor`/`CommitTicket` + `RankedMutex`) sowie Laufzeit-Kernel-Feature-Detection für JetPack 6.x (Linux 5.15) und JetPack 7.x (Linux 6.8) ein. Revidiert `D-207 §1.5` auf die dreistufige Entscheidungsregel (`Single-Truth-8R` → bedingtes `Blob-V6` → bedingter Fallback `O2 Format 9S`), aktualisiert Normenreferenzen auf NIST SP 800-88 Rev. 2 (26.09.2025) und EDPB Guidelines 02/2025 v2.0 (07.07.2026) und stellt das Recall-Gate von 128d-i.i.d.-Zufallsvektoren auf geclusterte/reale Embeddings um.*
 
 *Historie 2026-12-19 (`D-210`, Konsolidierung Tiefenaudit `D-NEU-1..12`): Schließt `INV-DELETE-2`, `INV-LOG-4/5`, `INV-PUB-3`, `INV-RECOVER-3`, `INV-DELETE-6`, `INV-IDEM-2`, `INV-KEY-1`, `INV-CAP-1`, `INV-SCRUB-1`, `INV-MIG-1`, `INV-ROLLBACK-1`, `INV-BACKUP-1`, `INV-LOCK-2` und `INV-CLOCK-1`; korrigiert `ERASE_RESERVE_MIN_*` auf `20 / 72 / 264 MiB` (`B-8`), `KeyVersion` auf mutierende `CommitSeq` (`B-4`, ABA-frei), Writer-Wasserstand-Idempotenz (`D-NEU-7`), 10-Bit-Blocked-Bloom (`B-9`), `RecordKind::Pad` (`Z-2`), `MandatorySync`/`RankingAsync` + `engine_applied_seq`-Klammerung (`Z-9`) sowie das externe `ErasureLedger` (`B-5`).*
 
@@ -27,8 +29,8 @@
 
 Contextra nutzt eine verbindliche **3-Schichten-Dokumentation**. Bei Widerspruch gewinnt die niedrigere Rangzahl:
 
-1. **`docs/SPEC.md`** (diese Datei, v10.2) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag für B2B-DSGVO-RAG und Physical AI.
-2. **`docs/ENTSCHEIDUNGEN.md`** — Index der Einzelentscheidungen unter `docs/entscheidungen/` (`D-180` bis `D-211`), ergänzt durch die verbindliche technische Implementierungsspezifikation [`docs/SPEC-IMPL-8R.md`](SPEC-IMPL-8R.md) (Rang unter dieser SPEC). Ältere Kennungen sind vergeben, ihr Herleitungstext ist entfernt; Nachweis in [`docs/entscheidungen/00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md).
+1. **`docs/SPEC.md`** (diese Datei, v10.3) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag für eingebettetes DSGVO-RAG.
+2. **`docs/ENTSCHEIDUNGEN.md`** — Index der Einzelentscheidungen unter `docs/entscheidungen/` (`D-180` bis `D-224`), ergänzt durch die verbindliche technische Implementierungsspezifikation [`docs/SPEC-IMPL-8R.md`](SPEC-IMPL-8R.md) (Rang unter dieser SPEC). Ältere Kennungen sind vergeben, ihr Herleitungstext ist entfernt; Nachweis in [`docs/entscheidungen/00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md).
 3. **`capabilities.toml`** — Ringe, Reifegrade, Unsafe-Inseln und erlaubte Kanten (`may_depend_on`), erzwungen durch `tests/arch`.
 4. **`BACKLOG.md`** in der Wurzel (Regeln, crate-übergreifende Verträge) und je Crate (`D-194`). Keine `PLAN.md`-, `HANDOFF.md`- oder Schatten-Auditdateien.
 5. **Code am HEAD mit grünen Tests** sowie die automatisch generierte **`docs/WORKSPACE_MAP.md`**.
@@ -39,13 +41,12 @@ Generierte Detailberichte (Interface-Spezifikation, Coupling-Report) werden **ni
 
 ---
 
-## 2. Produktauftrag, Dual-Purpose-Architektur und Profile (`D-171`, `D-180`, `D-192`, `D-195`, `D-200`)
+## 2. Produktauftrag, Architektur und Profile (`D-171`, `D-192`, `D-195`, `D-200`, `D-224`)
 
 ### 2.1 Mission und Produktversprechen
 
-Contextra ist eine **eingebettete, crash-sichere, budgetgebundene Wissens-, Retrieval- und Langzeitgedächtnis-Engine in Rust** für zwei gleichrangige Einsatzwelten auf genau einem gehärteten Speicherkern:
-1. **Lokales DSGVO-RAG (B2B-OEM, Kanzleien, Kliniken, Mittelstand):** Deutsche und mehrsprachige Volltextsuche (BM25), optionale Vektorsuche, verifizierbare physische Löschung (`Purged`), Subject-DEK-`CryptoShred` und extern prüfbare Ed25519-Löschnachweise — vollständig offline.
-2. **Autarkes Physical-AI-Langzeitgedächtnis (Robotik, Embedded-KI auf ARM64/x86_64):** Deadline-gebundener Anytime-Abruf, lock-freier Beobachtungs-Ingest, monotones Zeitmodell ohne Wanduhr-Abhängigkeit, bitemporale Relationen/Wissensgraph und deterministische Kognition — unter strikten RAM-, Flash- und Energiebudgets.
+Contextra ist eine **eingebettete, crash-sichere, budgetgebundene Wissens-, Retrieval- und Retrieval-Engine in Rust** für lokales DSGVO-RAG auf genau einem gehärteten Speicherkern. **Oberste Priorität hat die sichere, stabile und vollständige Löschung ohne Reste (§9.2.1, `D-224`).**
+Einsatz: B2B-OEM, Kanzleien, Kliniken, Mittelstand. Deutsche und mehrsprachige Volltextsuche (BM25), optionale Vektorsuche, verifizierbare physische Löschung (`Purged`), Subject-DEK-`CryptoShred` und extern prüfbare Ed25519-Löschnachweise, vollständig offline. Physical AI: zurückgestellt, keine Zusage (`D-224`).
 
 **Sechs verbindliche Produktversprechen:**
 1. **Crash-sicher:** Jeder Commit ist genau ein atomarer Log-Frame mit monotoner `CommitSeq` (`INV-COMMIT-1`). Nach Stromausfall startet der Store konsistent (`INV-RECOVER-1`).
@@ -53,32 +54,32 @@ Contextra ist eine **eingebettete, crash-sichere, budgetgebundene Wissens-, Retr
 3. **Nie im Regelkreis (`INV-ROB-1`):** Contextra steuert keine Aktoren und liegt niemals im Pfad einer Sicherheitsfunktion.
 4. **Erklärbar & deterministisch:** Jedes Ergebnis trägt Herkunft, Zeit, Vertrauensstufe und Signal-Provenienz; gleiche Eingabe + Zustand + Seed liefern bytegleiche **Rankings über den kanonischen Pfad** (`i32`-Akkumulation im SQ8-Bulk-Scan + feste, FMA-freie 8-Bahn-`f64`-Reduktion im Top-`3·k`-Rescoring, Tie-Break `(distance.total_cmp, slot)`). Die schnellen `f32`-SIMD-Distanzkernel selbst sind **nicht** Teil der Bitgleichheitszusage (`D-208`).
 5. **Nachweisbar löschbar:** Physische Entfernung aus aktiven Dateien in `data_dir` plus Subject-DEK-`CryptoShred` und extern prüfbarer Ed25519-`DeletionProof` innerhalb der klar dokumentierten Garantiegrenze (§9.2).
-6. **Offline (`INV-EGRESS-1`):** Kein Netzwerkport im Kern, keine Cloud-Pflicht, kein Cloud-Egress-Pfad im gesamten Kern und Robotikprofil.
+6. **Offline (`INV-EGRESS-1`):** Kein Netzwerkport im Kern, keine Cloud-Pflicht, kein Cloud-Egress-Pfad im gesamten Kern.
 
 ### 2.2 Vier kanonische Erweiterungsnähte (`D-200`)
 
-Alle B2B-, Robotik- und wiederhergestellten historischen Funktionen binden ausschließlich an diese vier Schnittstellen an (erzwungen durch `tests/arch`):
+Alle fachlichen und wiederhergestellten historischen Funktionen binden ausschließlich an diese vier Schnittstellen an (erzwungen durch `tests/arch`):
 
 1. **Persistenz-Naht (`CommitApplier` + `_ctx.`-Präfix):** Alle Zustände (Dokumente, `_ctx.*`-Beobachtungen, `_ctx.relations`, Graph-Batches, Konsolidierungs-Provenienz, `RetentionPin`, versionierte Adaptivitätszustände) laufen ausschließlich als `CommitRequest` durch den einen Schreibweg des Stores (heute `LsmStorage::submit_commit`, Soll `Store::commit`). Nur Schlüssel gehen einen eigenen Weg nach `keys/` (§9.1). `EngineApplier` übernimmt bestätigte Commits in RAM-Sichten. Index-Dateien speichert die Engine über den Port `IndexCache`. Neue Fachfelder brauchen kein neues Plattenformat. Kein 2PC, kein Seitenpfad.
 2. **Lese- und Frist-Naht (`QueryScope` + `SearchBudget` + `SearchLimiter`):** Kein Modul greift direkt auf den Store zu. Jeder Lesezugriff pinnt genau einen `CommitSeq` (`INV-SEARCH-1`), erhält die vorab berechnete `allowed: RoaringBitmap` (`D-202`) und prüft kooperativ `DeadlineGuard` alle `DEADLINE_CHECK_STRIDE = 64` [P] Schritte.
 3. **Lösch- und Nachweis-Naht (`ErasureLayer` + `LayerScanner` + Provenienz-Kaskade):** Jedes zustandsbehaftete Modul implementiert `ErasureLayer` + `LayerScanner` und besteht `c1_idempotence` bis `c7_gate_respect` in `contextra-testkit`. Abgeleitete Artefakte (Relationen, Entitäten, Konsolidierungs-Zusammenfassungen) tragen zwingend Quellen-Provenienz (`derived_from` / `provenance_docs`).
 4. **Fassaden- und Profil-Naht (`I-FAS-2`-Sub-Handles + `DeploymentProfile`):** `Contextra` bleibt auf ≤ 20 Methoden begrenzt (`crates/contextra/tests/api_surface.rs`). Domänen-APIs werden über geborgte Sub-Handles exponiert: `observations()`, `relations()`/`graph()`, `maintenance()`, `compliance()`.
 
-### 2.3 Auflösung der sechs Dual-Purpose-Zielkonflikte
+### 2.3 Auflösung der sechs Zielkonflikte
 
 | Zielkonflikt | Verbindliche Lösung |
 | --- | --- |
 | **1. Checkpoints vs. Art. 17 DSGVO** | `contextra-checkpoint` bleibt hinter Feature `checkpoint` (Default aus) bis zur Implementierung der Tombstone-Restore-Sperre (`E-9`) und eines `WitnessLayer::Checkpoints`-Scanners. In `Regulated` sind unbereinigte Hardlinks im `data_dir` verboten. |
 | **2. Konsolidierung & Graph vs. Art. 17 DSGVO** | Harte Provenienzpflicht (`derived_from` / `provenance_docs`). `erase` sperrt betroffene Ableitungen in `Gated` sofort und **löscht alle transitiven Ableitungen** als sicheren Default (`D-203`); deterministische Neuberechnung von Stufe-1-Zentroiden läuft ausschließlich nachgelagert im Hintergrund. Auto-Extraktion ist in `Regulated` aus. |
 | **3. Wanduhr (Audit/TTL) vs. Offline-BootClock** | Ordnung, `TimeIndex` und kognitiver Decay nutzen ausschließlich `CommitSeq` bzw. `(boot_epoch, CLOCK_BOOTTIME)` (`INV-ROB-5`, `D-202`). Kalendarische Rechtsfristen nutzen `RetentionClass` mit **asymmetrischem Offline-Konservatismus** (§9.2): Mindestfristen zählen offline nur akkumulierte `CLOCK_BOOTTIME` (nie zu früh löschen), Höchstfristen erfordern in `Regulated` eine batteriegepufferte RTC oder NTS-Sync (`contextra doctor`-Gate) plus rückwirkenden Abbau nach Zeitsync. |
-| **4. Office-Ingest & Wortschätze vs. Edge-Footprint** | Optionale Cargo-Features `ingest-office` (`contextra-ingest`) und `domain-vocabs` (`contextra-text`): im B2B-CLI/MCP standardmäßig an, im Robotik-Edge-Build per `--no-default-features` abwählbar (`D-195`). |
-| **5. Cloud-Egress-DLP vs. Offline-Garantie** | Striktes Egress-Verbot (`INV-EGRESS-1`) im Kern und Robotikprofil. Optionales B2B-Cloud-Sanitisierungs-Gateway nur als separates Ring-4-Crate (`contextra-egress-guard`, Release 1.2+), nie im Robotik-Dependency-Graphen. |
+| **4. Office-Ingest & Wortschätze vs. Edge-Footprint** | Optionale Cargo-Features `ingest-office` (`contextra-ingest`) und `domain-vocabs` (`contextra-text`): im B2B-CLI/MCP standardmäßig an, im schlanken Edge-Build per `--no-default-features` abwählbar (`D-195`). |
+| **5. Cloud-Egress-DLP vs. Offline-Garantie** | Striktes Egress-Verbot (`INV-EGRESS-1`) im Kern. Optionales B2B-Cloud-Sanitisierungs-Gateway nur als separates Ring-4-Crate (`contextra-egress-guard`, Release 1.2+), nie im Dependency-Graphen des Kerns. |
 | **6. Adaptivität vs. Determinismus & Sicherheit** | Vollständige Isolation in Ring-3-Crate `contextra-adapt` (Release 1.2, Feature aus, ≤ 2 % CPU), verpflichtender Schattenmodus (`INV-ROB-8`), harte Klemmen, korrigierte Mathematik (`D-204`) und automatischer Rückfall auf feste Baselines. |
 
 ### 2.4 Release-Stufen, Lieferform und Lizenz (`D-171`, `D-172`, `D-195`)
 
 - **Release 1.0 („Verified Core & Compliance Bridge“ — Gate A):** Messbar gehärteter, synchroner `0-tokio`-Speicherkern **`O7 — Single-Truth-8R`** (`D-211`, `STORE_FORMAT = 8`, `MANIFEST` v3, `MFW5`-WAL + `SSTable V5` als alleinige Wahrheit, `CSG2`/`ACT7` entfernt, Lethe/FADE-Compaction, `IndexCache` mit `Z-9`, bedingter Escape-Hatch `Blob-V6`, bedingter Fallback `Format 9S` nach `D-207 §1.5`) auf Linux (`x86_64`, `aarch64`), samt `O_DIRECT` + S3-FIFO (mit Laufzeit-Kernel-Detection für Linux 5.15/6.8+ und `BufferedNoCache`-Fallback nach `EXP-3`), `INV-ENOSPC-1` (`ERASE_RESERVE_MIN = 20/72/264 MiB`) + CoW-FS-Sperre, kaltem Neuladen nach Sync-Fehlern und geordnetem Herunterfahren; SQ8-in-RAM + `f32`-Nachbewertung direkt aus `SSTable V5` + ARM64-NEON-`u8`, Pre-Scope-Retrieval + SQ8-Crossover + ACORN-1 + RRF, getrenntes Schlüsselmedium `keys/subjects.kdb` + Subject-DEK-`CryptoShred` + zweistufiges `verify-erased` + Ed25519-`DeletionProof` v4 + PII-freies Audit-Log + `RetentionClass`/`LegalHold` (`Hold-DEK`) + HPKE-Export + `mlock` (`≤ 512 KiB`) + CRA-SBOM (CycloneDX 1.6).
-- **Release 1.1 („Physical-AI-Profil, C-ABI, Weltmodell, Kalibrierung & Kognition“ — Gate B):** `search_within`/`recall_within` (L1-/L2-Permits), `try_observe` (P0–P3 mit P0-Coalescing), `(boot_epoch, CLOCK_BOOTTIME)` + `TimeIndex`, `erase_source`, `RetentionPin`, Profil `Micro`, gehärtete C-ABI `contextra-ffi` + externe ROS-2-Brücke (Actions), Rohfeature-Kalibrierung & statische Split-Conformal-Abstention (`ECE ≤ 0,05`, `AUROC ≥ 0,80`), vertikale `_ctx.relations`-/`contextra-graph`-Verschmelzung (Hyperkanten, gewichtetes Forward-Push-PPR, PathRAG, Leiden, `CONTRADICTS`, Edge-Reinforcement, `RelationIndex` mit `ErasureLayer`/`c1`–`c7`), Clean-Room-Habituation, korrigierter `StepFloor`/adaptiver Decay, Konsolidierung Stufe 1 + Transitivity Veto + Grounding, `ClmScratchpad` + Missionsschleife/DLQ, optionaler Reranker, `DiBuD`, `AdaptiveEf`, Checkpoints mit Tombstone-Restore-Sperre (`E-9`).
+- **Release 1.1 (Physical-AI-Profil, C-ABI, Weltmodell und Kognition):** Zurückgestellt, keine Zusage (`D-224`). Die §§7 und 8 bleiben als Entwurf stehen.
 - **Release 1.2 („Schatten-Adaptivität & Großskalierung“ — Gate C):** `contextra-adapt` (Velocity-PI, Homöostat, JSD-CUSUM + Catoni-CUSUM, Cholesky-Discounted-LinUCB, FC-TS, Online-ACI, IPS, Replicator), DiskANN (Vamana), RaBitQ, Konsolidierung Stufe 2 + GASP-Grounding, KV-Cache/KIVI (neuer Port in `contextra-ports`), `contextra-py`, optionales Ring-4-`contextra-egress-guard`.
 - **Lizenzmodell (`D-172`, `D-195`):** **Ist (Statisch geprüft):** Dual-Licensing `AGPL-3.0-only OR LicenseRef-Contextra-Commercial` ([`LICENSE`](../LICENSE), [`COMMERCIAL.md`](../COMMERCIAL.md)): AGPLv3 oder kommerzielle OEM-Lizenz nach schriftlicher Vereinbarung, dazu eine gebührenfreie Startup-/Pilot-Evaluierungslizenz. Fassungen vor der Umstellung bleiben unter `MIT OR Apache-2.0` nutzbar.
 - **Dauerhafte Nicht-Ziele:** Echtzeitsteuerung/Aktorik (`INV-ROB-1`), Rohsensor-/Audio-/Video-Verarbeitung, In-Process-LLM-Inferenz im Kern, WASM-Merge-Operator, Legacy-2PC, wählbare Storage-Backends (`redb`/`sled`; `redb` dient nur als Vergleich in Tests und als Rückfall nach `D-207` Abschnitt 1.5), GUI, eigene Benutzerverwaltung, Cloud-Egress im Kern, Rechtsberatung.
@@ -247,7 +248,7 @@ Alle 23 historischen Referenz-Commits (Kategorie B) sowie 16 von 17 Kategorie-C-
 | `INV-SEARCH-3` | Mandant, Scope, ErasureGate, Bitemporalität und Filter greifen als Pre-Scope **vor** Signalausführung und Top-`k`-Kürzung; Cache-Zustand verändert Ergebnisse nie. |
 | `INV-MCP-1` | Jedes MCP-Werkzeug hat eine explizite Kategorie; Catch-all ist `CodeExecution` (fail-closed). |
 | `INV-MCP-2` | `drop_collection` und `contextra_erase` lehnen ohne `confirm: true` ab (Nicht-Bool = `false`). |
-| `INV-EGRESS-1` | Im Kern und Robotikprofil existiert kein Code-Pfad für Datenabfluss außerhalb von `localhost` / Unix-Socket. |
+| `INV-EGRESS-1` | Im Kern existiert kein Code-Pfad für Datenabfluss außerhalb von `localhost` / Unix-Socket. |
 | `INV-CFG-1` | Ungültige Konfigurationskombinationen verhindern den Start fail-closed; nie stille Degradation. |
 | `INV-CFG-2` | Es gibt keine Store-Konfiguration ohne Profil. |
 
@@ -398,7 +399,9 @@ Jedes Signal ist einzeln abschaltbar; **BM25-only** ist ein vollwertiger, durch 
 
 ---
 
-## 7. Weltmodell (Relationen & Graph) und Deterministische Kognition (Release 1.1, `D-200`, `D-202`, `D-203`)
+## 7. Weltmodell (Relationen & Graph) und Deterministische Kognition (zurückgestellt, `D-224`)
+
+> Entwurf ohne Zusage und ohne Termin. Was davon schon im Code steht, bleibt. Die Löschpflichten für Ableitungen (§9.2) gelten für vorhandenen Code unverändert.
 
 ### 7.1 Vertikale Verschmelzung: `_ctx.relations` + `contextra-graph`
 
@@ -423,7 +426,9 @@ Statt zweier konkurrierender Graph-Systeme verschmilzt Contextra zwei komplement
 
 ---
 
-## 8. Physical-AI-Laufzeit, C-ABI, ROS-2 und Schatten-Adaptivität (`D-186`..`D-190`, `D-198`, `D-204`)
+## 8. Laufzeit, C-ABI, ROS-2 und Schatten-Adaptivität (zurückgestellt, `D-224`)
+
+> Entwurf ohne Zusage und ohne Termin (`D-186` bis `D-190`, `D-198`, `D-204`). Vorhandener Code bleibt.
 
 ### 8.1 Latenzklassen und Viersäulen-Thread-Topologie (`D-198`, `D-204`)
 
@@ -493,6 +498,24 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
    - `LegalHold` führt zu `EraseStage::Restricted` (mit `Hold-DEK`-Umschlüsselung) und protokolliert `ErasureException::LegalHold` im `DeletionProof`.
 7. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`, `D-193`, `D-211`, `B-5`):** Die Byte-Verifikation gilt ausschließlich für aktive Dateien im `data_dir`. **Nicht erfasst** sind Dateisystem-Journals (`ext4 jbd2`), Copy-on-Write-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-/eMMC-Wear-Leveling/FTL-Reserveblöcke, OS-Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints und Caches externer Inferenzdienste. Diese Ebenen werden durch das zweistufige Modell adressiert: Subject-DEK-`CryptoShred` gemäß **NIST SP 800-88 Rev. 2** (26.09.2025, *Cryptographic Erase* als anerkanntes *Purge*-Verfahren bei ≥ 128 Bit Schlüsselstärke) und **BSI IT-Grundschutz CON.6** **kombiniert mit** physischer FADE-Bereinigung aktiver Dateien. Eigene Schlussfolgerung, keine Vorgabe und keine Bestätigung für eingebettete Speicher: Die **EDPB Guidelines 02/2025 Version 2.0** (07.07.2026) behandeln die Verarbeitung über Blockchains; daraus übertragen wir, dass verschlüsselte personenbezogene Daten personenbezogen bleiben und Schlüsselvernichtung allein die physische Bereinigung aktiver Dateien nicht ersetzt und **DIN EN ISO/IEC 27555:2025-09** — **unter der expliziten Betriebsvoraussetzung**, dass `keys/subjects.kdb` (und `Kind 4`-Caches) nicht gemeinsam mit dem Daten-Backup archiviert werden. `erase --stage purged` ändert exportierte Offline-Backups nicht rückwirkend; bei Totalverlust des `data_dir` schützt das extern signierte **`ErasureLedger`** per Pre-Open-Löschreplay in `Health::RestoreSanitizing` (`INV-BACKUP-1`).
 
+### 9.2.1 Oberste Priorität: saubere Löschkette ohne Reste (`D-224`)
+
+Arbeit an diesen Kriterien geht jeder anderen P0- und P1-Arbeit vor. „Rest“ heißt Text, Metadaten, URI, Dokumentschlüssel, Terme oder Vektorbytes einer gelöschten Quelle, auch als ungeschlüsselter Hash, in einer aktiven Datei im `data_dir`. Die Grenze aus §9.2 Nr. 7 gilt; darüber hinaus wird nichts zugesagt.
+
+**Die Tabelle ist Soll.** Kein Kriterium ist vollständig nachgewiesen. **Ist (Audit am Stand `a183a5d01`, Statisch geprüft):** `Purged` scheitert im verschlüsselten Store, `CryptoShred` und `DeletionProof` v4 sind nicht an den Store angeschlossen, `drop_collection` ist nicht unterstützt, die E2E-Abnahme ist nicht grün. Offene Punkte: Wurzel-`BACKLOG.md`, Abschnitt „Löschkette“.
+
+| # | Kriterium (prüfbar) |
+| --- | --- |
+| `L-1` | Jede Löschprüfung läuft verschlüsselt **und** unverschlüsselt. |
+| `L-2` | Sie gilt im selben Prozess, nach Neustart und nach `SIGKILL` an jeder Schreib- und Entfernungsstelle: entweder `Purged` ohne Rest oder ein sichtbar offener Auftrag, der fortgesetzt wird. |
+| `L-3` | Erfasst sind alle aktiven Dateien: WAL, Tabellen, `MANIFEST`, Katalog, Text- und Vektordaten, `IndexCache`, Altfassungen, Ableitungen sowie Temp-, Quarantäne-, Verlust- und `orphan`-Verzeichnisse. Die Bytesuche hat je Schicht eine Positivkontrolle. |
+| `L-4` | Die Löschfrist (`INV-DELETE-5`) gilt auch für zurückgezogene Daten und Altfassungen, über Neustarts und bei ruhendem Store (Test mit simulierter Uhr). |
+| `L-5` | Nie Erfolg ohne Nachweis: Fassade, CLI und MCP melden `Purged` nur nach vollständiger Prüfung; nicht gescannt oder nicht prüfbar ist nie `Purged`. |
+| `L-6` | Verschlüsselung und Löschung sind über Bibliothek, CLI und MCP nutzbar. |
+| `L-7` | `CryptoShred` widerruft den Schlüssel; der signierte `DeletionProof` v4 ist extern prüfbar. Schlüsselwiderruf allein ergibt nie `Purged`. |
+| `L-8` | `LegalHold` führt zu `Restricted`, nie zu `Purged`. Jeder Löschweg, auch `drop_collection`, erfüllt `L-1` bis `L-7` oder meldet „nicht unterstützt“. |
+| `L-9` | Die E2E-Abnahme gegen das Release-Binary (`B-1003`) prüft `L-1` bis `L-8` und ist Release-Gate (A-9). |
+
 ### 9.3 Öffentliche Schnittstellen (Rust-Fassade, CLI, MCP)
 
 - **Rust-Fassade (`crates/contextra/src/lib.rs`, `I-FAS-2` ≤ 20 Methoden auf `Contextra`, Statisch geprüft in `api_surface.rs`: aktuell 17 Methoden + 2 freie Funktionen `builder`/`open`):** Kernmethoden bleiben stabil; Erweiterungen laufen über geborgte Sub-Handles (`observations()`, `relations()`/`graph()`, `maintenance()`, `compliance()`).
@@ -511,10 +534,10 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 - **R0 (Micro):** Cortex-A53/A55, 1 GB RAM, 32 GB eMMC `ext4`.
 - **R1 (x86_64 IPC / B2B):** 4–8 Kerne, ≥ 16 GB RAM, NVMe `ext4`.
 - **R2 (Edge ARM64):** NVIDIA Jetson Orin NX 16 GB, NVMe `ext4`, JetPack 6/7.
-- **Plattform-Tiers:** **Tier 1 (Pflicht-Gate 1.0/1.1):** Linux `x86_64` und Linux `aarch64`. **Tier 2 (Best-Effort bis Windows-Pilot / 1.2):** Windows `x86_64`, macOS `aarch64` (**Ungeprüft** in CI: aktuell `continue-on-error`).
+- **Plattform-Tiers:** **Tier 1 (Pflicht-Gate 1.0):** Linux `x86_64` und Linux `aarch64`. **Tier 2 (Best-Effort bis Windows-Pilot / 1.2):** Windows `x86_64`, macOS `aarch64` (**Ungeprüft** in CI: aktuell `continue-on-error`).
 - **Miri-, Sanitizer-, Loom-/Shuttle- und Messhygiene-Gate (`D-204`, `D-208`, `D-211`, `N-08`):** Miri (Stacked + Tree Borrows) läuft für Pointer-, Buffer-, Codec-, MemTable-, Bloom-, SSTable- (`InMemoryVfs`, `cfg!(miri)`-skaliert, `< 180 s`, **kein** Fake-`fsync` in `contextra-sys`), FFI-Marshaling- und Miri-fähige SIMD-Tests; für OS-Syscall-Wrapper (`contextra-sys`), `contextra-ffi` und native AVX2-/AVX-512-/NEON-Kernels treten ASan (`ASAN_OPTIONS=detect_stack_use_after_return=1:quarantine_size_mb=16:detect_leaks=1`, ohne RSS-Assertions) + UBSan + TSan (`TSAN_OPTIONS=history_size=4:halt_on_error=1`, `chaos_power_cut` via `current_exe()`) + `strace`-`fsync`-Nachweis + reale `x86_64`/ARM64-Differenztests hinzu. `AB-2` (ASan/TSan) läuft auf 10-GB-RAM-Hosts zwingend **target-weise sequenziell** unter cgroup v2 `MemoryMax=6G` (nie `ulimit -v`, da ASan ≥ 16 TB virtuellen Adressraum mappt) und `MemorySwapMax=0`. **Loom-/Shuttle-Grenzen:** Loom 0.7.3 prüft 2–3 Threads unter C11 ohne Load-Buffering (`SeqCst == AcqRel`, kein gemischtes `unpark`+`Condvar`); Shuttle (`0.9.x`, MSRV `<= 1.89.0` lokal geprüft) prüft 4–8 Threads probabilistisch unter PCT. Syscall-, `O_DIRECT`- und Stromausfall-Semantik werden zwingend über TSan, `CrashVfs`, LazyFS und `dm-log-writes`/`dm-flakey` ergänzt. **Verbindliche Benchmark- & Recall-Hygiene:** `MemorySwapMax=0` (0 Swap-Seiten), `no_turbo=1`, Start `< 75 °C`, Pause `≥ 85 °C`, `INVALID ≥ 88 °C`, `n ≥ 5` (Vergleichsläufe `n ≥ 10`), `POSIX_FADV_DONTNEED`-Kaltcache, `HdrHistogram` mit Coordinated-Omission-Korrektur, `cgroup memory.current` für Vergleiche gegen SQLite; das CI-Recall-Gate prüft **geclusterte 384d-Vektoren** (`Recall@10 ≥ 0,98`) und **echte deutsche Embeddings** (`EXP-6`: GermanQuAD, MIRACL-de, GerDaLIR, BEIR, `Recall@10 ≥ 0,95`), nicht 128d-i.i.d.-Zufallsvektoren (Distanzkonzentration).
 
-### 10.2 Release-Gates (A, B, C)
+### 10.2 Release-Gates (A, C)
 
 #### Gate A — Release 1.0 (Verified Core & Compliance Bridge)
 
@@ -528,20 +551,13 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
 | A-6 | Suche blockiert Tokio-Executor nicht (`ComputePool`) & Pre-Scope-Retrieval | Executor-Timer läuft unter Last; 100 % Recall im SQ8-Crossover | `D-198`, `D-202` / `B-50b`, `B-709` |
 | A-7 | Compliance-Krypto & Löschen | Getrenntes Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`), `Hold-DEK`, zweistufiges `verify-erased`, Key-Commitment, Doppel-Checkpoint vor `Purged`, Ed25519-`DeletionProof` extern prüfbar, PII-freies Audit-Log, `LegalHold`→`Restricted`, HPKE-Export, `KeyProvider` ohne Eingabe, `mlock`-Vault (`≤ 512 KiB`), Argon2id `p = 4` (`Edge+`) | `D-191`, `D-203`, `D-207`, `D-208` / `B-202`, `B-300`, `B-301`, `B-302`, `B-535` |
 | A-8 | Soak & 30-Tage-Stress-Replay (`A-11a`) & Doku-Gate (`R-13`) | 10/10 `doctor` ohne Befund; 30-Tage-MCAP-/Stress-Replay ohne Regression; `docs_consistency.py` grün | `D-195`, `D-207` / `B-40` |
+| A-9 | **Löschkette ohne Reste (höchste Priorität, zuerst zu bestehen)** | `L-1` bis `L-9` aus §9.2.1 grün, inkl. Rot-Probe (`R-12`) | `D-224` / `B-1003` |
 
 **Feldfreigabe (zusätzlich zu Gate A, vor dem ersten Einsatz außerhalb des Labors):** 1.000 harte Stromtrennungen auf R0 und R2 ohne verlorenen bestätigten Commit.
 
-#### Gate B — Release 1.1 (Physical-AI-Profil, C-ABI, Weltmodell & Kognition)
+#### Gate B — Release 1.1
 
-| # | Kriterium | Pflichtwert | Entscheidung / Backlog |
-| --- | --- | --- | --- |
-| B-1 | Suchfrist unter Last (L1 ≤ 20 ms / L2 ≤ 100–500 ms auf R1/R2) | p99-Überschreitung ≤ 5 ms, Task-Auslauf ≤ 10 ms, kein L1-Rückstau | `D-186` / `B-45` |
-| B-2 | `try_observe` bei blockiertem `fsync`, P0-Coalescing & `PREEMPT_RT`-Jitter | `p99,9 ≤ 50 µs` (R1/R2) / `≤ 100 µs` (R0), 0 Allokationen, Loom ohne verlorenes Ticket, `CTX_ERR_P0_OVERFLOW` bei Sättigung; `cyclictest` Max `≤ 150 µs` (R2) / `≤ 250 µs` (R0) | `D-187`, `D-204`, `D-208` / `B-46`, `B-1070` |
-| B-3 | Geordnetes Herunterfahren (`prepare_shutdown`) | Hintergrundstopp zuerst, priorisierte Leerung im Budget, 0 hängende Tickets | `D-199`, `D-201` / `B-46` |
-| B-4 | Zeitordnung (`boot_epoch`, `CLOCK_BOOTTIME`) & `erase_source` | Reihenfolge stabil über Suspend/Reboot/±10a; 0 Byte-Reste unter parallelem Ingest | `D-188`, `D-202` / `B-47` |
-| B-5 | C-ABI (`contextra-ffi`) & ROS-2-Actions | ASan/LSan/UBSan grün, `[profile.release-ffi]` (`panic = "unwind"` + Compile-Gate), 0 Panics über FFI (`CTX_ERR_PANIC`), `ctx_emergency_wipe` vernichtet alle Slots, ROS-2-Replay grün | `D-190`, `D-204` / `B-48` |
-| B-6 | Kalibrierung, DE-Retrieval, Weltmodell, Kognition & Checkpoints | Rohfeature-Kalibrierung (`ECE ≤ 0,05`, Abstention `AUROC ≥ 0,80`, Falschablehnung `≤ 5 %`), DE-Hybrid-Gate (`Δ nDCG@10 ≥ +0,03` auf GermanQuAD/MIRACL-de/GerDaLIR), Graph-Gate (`Δ nDCG@10 ≥ +0,02`), Konsolidierung Stufe 1 (`≥ 5×` Verdichtung, `≤ 3 %` Rekonstruktionsfehler, Lösch-Default-Kaskade), `RelationIndex` + `GraphErasure` `c1`–`c7` grün, Checkpoints mit `E-9`-Sperre | `D-200`, `D-202`, `D-203`, `D-208` / `B-715`, `B-1069` |
-| B-7 | Feldvalidierung (`A-11b`, G4) | ≥ 14–30 Tage Replay realer Pilotpartner-Logs ohne Regression | `D-195` |
+Zurückgestellt, keine Zusage (`D-224`). Kein Gate, keine Pflichtwerte.
 
 #### Gate C — Release 1.2 (Schatten-Adaptivität & Großskalierung)
 

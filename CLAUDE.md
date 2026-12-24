@@ -1,6 +1,10 @@
 # CLAUDE.md
 
-Contextra ist eine lokale, eingebettete Wissens-, Retrieval- und Physical-AI-Langzeitgedächtnis-Engine in Rust (Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server; ab 1.1 C-ABI `contextra-ffi`). Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.
+Contextra ist eine lokale, eingebettete DSGVO-RAG- und Retrieval-Engine in Rust (Bibliothek `contextra`, Binary `contextra` mit CLI und Stdio-MCP-Server). Physical AI: zurückgestellt, keine Zusage (`D-224`). Projektsprache in Code-Kommentaren, Doku und Commits ist Deutsch.
+
+## Oberste Priorität: saubere Löschkette
+
+Sichere, stabile, vollständige Löschung ohne Reste geht jeder anderen P0- und P1-Arbeit vor (`D-224`). Verbindliche Kriterien `L-1` bis `L-9`: `SPEC §9.2.1`; Reihenfolge der offenen Befunde: Wurzel-[`BACKLOG.md`](BACKLOG.md) „Löschkette“. Nie Erfolg ohne Nachweis, Ist und Soll trennen, Garantiegrenze (`SPEC §9.2` Nr. 7) nicht überschreiten.
 
 ## Git-Workflow
 
@@ -20,8 +24,8 @@ Wer hier arbeitet, entscheidet selbst, wenn es dem Produkt hilft. Das gilt auch 
 
 Rangfolge bei Widerspruch (niedrigere Zahl gewinnt):
 
-1. [`docs/SPEC.md`](docs/SPEC.md) (v10.2) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (Dual-Purpose: DSGVO-RAG + Physical AI auf einem Kern).
-2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 25) — Index, eine Datei je Entscheidung ab `D-180` bis `D-211` unter `docs/entscheidungen/`, ergänzt durch die verbindliche technische Implementierungsspezifikation [`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md) für **`O7 — Single-Truth-8R`**. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
+1. [`docs/SPEC.md`](docs/SPEC.md) (v10.3) — einziger stabiler Architektur-, Produkt- und Engineering-Vertrag (eingebettetes DSGVO-RAG, Löschkette zuerst).
+2. [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Rev. 25) — Index, eine Datei je Entscheidung ab `D-180` bis `D-224` unter `docs/entscheidungen/`, ergänzt durch die verbindliche technische Implementierungsspezifikation [`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md) für **`O7 — Single-Truth-8R`**. Ältere Kennungen: `docs/entscheidungen/00-historische-kennungen.md` (Herleitungstexte entfernt, es gilt die SPEC).
 3. [`capabilities.toml`](capabilities.toml) — Ringe und erlaubte Kanten (`may_depend_on`), geprüft durch `tests/arch`.
 4. `BACKLOG.md` je Crate — offene Arbeit dieses Crates; [`BACKLOG.md`](BACKLOG.md) der Wurzel — Regeln, Verträge über mehrere Crates (`D-194`). Keine `PLAN.md` oder `HANDOFF.md`.
 5. Code am HEAD mit grünen Tests sowie die automatisch generierte [`docs/WORKSPACE_MAP.md`](docs/WORKSPACE_MAP.md).
@@ -73,12 +77,12 @@ Nicht-`default-members` (`contextra-infer-http`, `contextra-bench`, `contextra-e
 
 ## Architektur (Kurzfassung)
 
-- **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys`, `contextra-simd` (und ab 1.1 `contextra-ffi`).
+- **Ringe (`SPEC §3`):** Abhängigkeiten zeigen nur nach unten; Ring 0 ist frei von `tokio` (normale Deps); `unsafe` nur in `contextra-sys`, `contextra-simd`.
 - **Speicherkern (`SPEC §5`, `D-207`, `D-208`, `D-211`):** Finaler 1.0-Architekturentscheid ist **`O7 — Single-Truth-8R`** ([`docs/SPEC-IMPL-8R.md`](docs/SPEC-IMPL-8R.md)). Fremd-Engines (`O4`) sind eliminiert; `F2` (`redb`-Zeigerindex) bleibt ausschließlich schlafender Notfall-Fallback.
   - **Ist → Ziel 1.0 (`Single-Truth-8R`, `STORE_FORMAT = 8`, `MANIFEST` v3):** Reduktion des heutigen Kerns auf `MFW5`-WAL und `SSTable V5` als alleinige Datenwahrheit; vollständige Entfernung von `CSG2`/`ACT7` und `use_mmap`; atomares `MANIFEST` v3 (`BLAKE3`-Digests + `DurableFileWitness`); Lethe/FADE-Tombstone-Compaction + `keys/subjects.kdb` (`RESERVE 20/72/264 MiB`); ersetzbare `IndexCache`-Dateien (`Kind 4`, `Z-9`: `MandatorySync` vs. `RankingAsync`); synchroner `0-tokio`-Kern (`CommitActor`/`MaintActor`, `CommitTicket`, Compile-Time-`RankedMutex`, `<= 30.000 Prod-LoC` in `contextra-store/src`). Umsetzung streng nach dem VoI-gegateten Fünf-Phasen-Pfad (Phase 0 Messhygiene & VoI → Phase 1 Spur A Indizes/SIMD → Phase 2 Compliance → Phase 3 `Single-Truth-8R` & `0 tokio` → Phase 4 Verifikation & revidierte Abnahme `B-539`).
   - **Bedingte Eskalation (`D-207 §1.5`, `D-211`):** Bei reinem `AB-5`-Verstoß (`Block-WA ≥ 6,0×` mit bestandenem `AB-6`) greift inkrementelles `Blob-V6` (`docs/SPEC-IMPL-8R.md §11.2`). **Format 9S (`O2`, [`docs/Contextra-Store_Format_9S.md`](docs/Contextra-Store_Format_9S.md))** ist ausschließlich bedingter Fallback bei `≥ 2` strukturellen Defekten am eingefrorenen 8R-Prüfling, gemeinsamem Scheitern von `AB-5` + `AB-6` oder Phase-3-Aufwand `> 10 PW`; vorher entsteht kein Format-9S-Code.
   - Lesepfad: `O_DIRECT` + S3-FIFO (`D-196`) mit Laufzeit-`KernelCapabilities::probe` (Fallbacks für JetPack 6.x Linux 5.15 & 7.x Linux 6.8; formatneutraler `BufferedNoCache`-Fallback nach `EXP-3`), kein `mmap`.
-- **Dual-Purpose & EPAG (`SPEC §2–§8`, `D-180`, `D-200`):** B2B-DSGVO-RAG und Physical AI teilen sich denselben Kern über vier kanonische Nähte (`CommitApplier`+`_ctx.`, `QueryScope`+`SearchBudget`, `ErasureLayer`+`LayerScanner`, `I-FAS-2`-Sub-Handles). Historische Algorithmen werden strikt per EPAG wiederhergestellt; adaptive Module (`contextra-adapt`, 1.2) unterliegen der Schattenpflicht (`INV-ROB-8`).
+- **Nähte & EPAG (`SPEC §2–§3`, `D-200`):** Alle Funktionen binden an den Kern über vier kanonische Nähte (`CommitApplier`+`_ctx.`, `QueryScope`+`SearchBudget`, `ErasureLayer`+`LayerScanner`, `I-FAS-2`-Sub-Handles). Historische Algorithmen werden strikt per EPAG wiederhergestellt; adaptive Module (`contextra-adapt`, 1.2) unterliegen der Schattenpflicht (`INV-ROB-8`).
 - **Löschsemantik (`D-01`, `D-34`, `D-158`, `D-203`):** `delete` ist überall (Rust-API, MCP, künftig CLI) logisches Ausblenden (`Retired`); physische Bereinigung erfolgt über `erase(…, Purged)` (CLI: `contextra erase --stage purged`; der 0.x-Befehl `contextra delete` wird vor 1.0 als eindeutiges `contextra erase` vereinheitlicht). Kombiniert mit getrenntem Schlüsselmedium `keys/subjects.kdb` (`CryptoShred`) und zweistufigem `verify-erased`; `LegalHold` → `Restricted` + `Hold-DEK`. Garantiegrenze nach `SPEC §9.2` beachten.
 
 ## Harte Code-Regeln (SPEC §4)

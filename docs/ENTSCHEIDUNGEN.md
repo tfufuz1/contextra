@@ -1,4 +1,4 @@
-# Contextra – Entscheidungsregister Rev. 25 (synchronisiert mit SPEC v10.2, `HEAD 82611d4e0`)
+# Contextra – Entscheidungsregister Rev. 25 (synchronisiert mit SPEC v10.3, `HEAD 82611d4e0`)
 
 Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/cc/lookup.sh D-200`.
 
@@ -44,11 +44,12 @@ Eine Datei je Entscheidung unter `docs/entscheidungen/`. Kennung suchen: `tools/
 | [`D-221`](entscheidungen/D-221-subjects-kdb-zweistufig.md) | `subjects.kdb` wächst zweistufig (Wurzel mit Blatt-KEKs, Blattdateien) statt über Hash-Shards; rund 519.000 Einträge |
 | [`D-222`](entscheidungen/D-222-loeschkette-vertrag.md) | Vertrag der Löschkette: `Purged` umfasst Katalog und Dateiinventar, Ausnahmen stehen im Beleg, feste Reihenfolge mit Schlüsselwiderruf |
 | [`D-223`](entscheidungen/D-223-exp1-ergebnis-und-schreibverstaerkung.md) | Ergebnis von `EXP-1`: Single-Truth-8R wird gebaut, die Schreibverstärkung sinkt vor der Abnahme (`B-584`) |
+| [`D-224`](entscheidungen/D-224-loeschkette-vor-physical-ai.md) | Löschkette hat oberste Priorität, Physical AI und Release 1.1 sind zurückgestellt; überholt die Ausrichtung aus `D-180`, `D-195`, `D-200` |
 
 Ältere Kennungen (`D-01`…`D-179`, `E-xx`, `W-xx`, `PA-xx`): [`00-historische-kennungen.md`](entscheidungen/00-historische-kennungen.md). Ihre Herleitungstexte sind entfernt, der verbindliche Wortlaut steht in der SPEC.
 
 **Regeln (`D-181`):**
-- Kennungen werden nie wiederverwendet. Die nächste freie ist D-224; D-218 ist reserviert.
+- Kennungen werden nie wiederverwendet. Die nächste freie ist D-225; D-218 ist reserviert.
 - Jede Datei beschreibt den geltenden Stand und wird bei Änderungen umgeschrieben. Eine neue Kennung gibt es nur für ein neues Thema.
 - Wer an Contextra arbeitet, entscheidet selbst, wenn es dem Produkt hilft. SPEC, Entscheidung, Code und Backlog ändern sich im selben Commit.
 - Bei Widerspruch gilt die SPEC, danach die neuere Entscheidung.

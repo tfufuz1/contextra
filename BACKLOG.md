@@ -7,11 +7,27 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 ## Regeln
 
 1. **Auswahl:** höchste Priorität zuerst, nur Einträge ohne offene Einträge unter „Wartet auf“. Eine Kennung, die in keinem Backlog mehr steht, ist erledigt.
-2. **Prioritäten:** P0 Datenverlust oder Sicherheitslücke, P1 Fehler und Nachweise am vorhandenen Kern, P2 Pflicht für 1.0, P3 Pflicht für 1.1 (Robotik-Profil, `D-195`), P4 Pflege ohne Termin.
+2. **Prioritäten:** **Zuerst die Löschkette** (Abschnitt unten, `D-224`), vor allen anderen P0- und P1-Arbeiten. Danach P0 Datenverlust oder Sicherheitslücke, P1 Fehler und Nachweise am vorhandenen Kern, P2 Pflicht für 1.0, P3 zurückgestellt ohne Zusage (früher Release 1.1), P4 Pflege ohne Termin.
 3. **Vor der Arbeit** den Befund am Code prüfen. Ist er schon behoben, Zeile entfernen und enden.
 4. **Erledigt:** Zeile im selben Commit entfernen, Commit-Nachricht nennt die Kennung. Teilweise erledigt: Zeile auf den Rest kürzen.
 5. **Neuer Befund:** in die Datei des Crates eintragen, in dem die Ursache liegt, mit Datei, rotem Test und Evidenzklasse. Kennung: nächste freie aus dem Bereich dieses Crates.
 6. **Evidenz:** **Verifiziert**, **Statisch geprüft**, **Soll** oder **Ungeprüft**. Nicht Prüfbares (Windows, macOS, R1) bleibt **Ungeprüft**.
+
+## Löschkette (oberste Priorität, `D-224`)
+
+Release-Gate ist `SPEC §10` A-9 mit den Kriterien `L-1` bis `L-9` aus `SPEC §9.2.1`: keine Reste, verschlüsselt und unverschlüsselt, auch nach Absturz, und nie Erfolg ohne Nachweis. Reihenfolge nach dem Audit am Stand `a183a5d01`; die Arbeit selbst steht im Backlog des Crates.
+
+| Befund | Inhalt | Stand | Kriterium |
+| --- | --- | --- | --- |
+| F1 | **Kritisch:** `Purged` scheitert im verschlüsselten Store. | offen, Store-Agent arbeitet daran | `L-1`, `L-2` |
+| F2 | Löschfrist (`INV-DELETE-5`). | Fassade, CLI und MCP geschrieben, **Ungeprüft**; dauerhafter Zeitstempel fehlt (`B-761`, verwandt `B-592`, `B-593`) | `L-4` |
+| F3 | Crypto-Shred und `DeletionProof` v4 am Store anschließen. | offen (`B-573`) | `L-7` |
+| F4 | Verschlüsselung in CLI und MCP. | geschrieben, **Ungeprüft** | `L-6` |
+| F5 | Reste in `segment-loss/`. | erledigt (`65995cb71`) | `L-3` |
+| F6 | Plattenprüfung ist nur eine Stichprobe. | offen (`B-760`) | `L-3`, `L-5` |
+| F7 | `LegalHold` und `drop_collection`. | offen (`D-222` Nr. 12; `drop_collection` meldet „nicht unterstützt“) | `L-8` |
+
+Zum Abschluss: E2E-Abnahme `B-1003` gegen das Release-Binary (`L-9`).
 
 ## Parallel arbeiten
 
@@ -48,7 +64,7 @@ Offene Arbeit steht genau einmal (`D-194`): in der `BACKLOG.md` des Crates, das 
 
 ## Verträge über mehrere Crates
 
-Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweiligen Crates.
+Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweiligen Crates. Die Verträge zu `B-45` bis `B-48` gehören zum zurückgestellten Profil (`D-224`): Sie bleiben gültig für vorhandenen Code, neue Arbeit daran ist nicht zugesagt.
 
 | Vorhaben | Reihenfolge | Vertrag | Grundlage |
 | --- | --- | --- | --- |
@@ -107,6 +123,7 @@ Der Commit enthält Zwischenstände mehrerer Agenten ohne Kennung. Zuordnung am 
 
 ### Reihenfolge der nächsten Arbeit (Stand 2026-12-23)
 
+0. Vor allem anderen: die Löschkette oben (F1 zuerst).
 1. store: `DR1-12` bis `DR1-14` (Go nach `D-223`), daneben `B-584` (Schreibverstärkung bei Einzel-Commits 6,03 statt `< 6,0`, vorher 8,3; `D-223` Nachtrag).
 2. Unabhängig davon engine `B-717`, dann vector `B-350`.
 
@@ -115,15 +132,15 @@ Der Commit enthält Zwischenstände mehrerer Agenten ohne Kennung. Zuordnung am 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-33` | P4 | Tier-2-CI (`D-195`): `clippy`, Tests und Löschgate laufen seit dem 2026-12-23 wieder bei jedem Push und PR auf Linux, macOS und Windows (Repository ist öffentlich, kein Minutenkontingent). Beide Plattformen waren in keinem der ausgewerteten Läufe grün (geprüft: sieben Läufe vom 21./22.12.). Offen: ersten Lauf nach dem nächsten Push auswerten und Befunde beheben (`B-200`), dann `continue-on-error` bei `clippy` und `test` entfernen, Windows zuerst; `E2E-0`…`E2E-3` auch dort. Fuzzing und Sanitizer laufen weiter wöchentlich. | — | `R-11`, `D-195` | Ungeprüft |
-| `B-48` | P3 | Neues Crate `contextra-ffi` (C-ABI), Header-Gate, C-Beispiel (`ctx_open`, `ctx_create_collection`, `ctx_try_observe`, `ctx_flush`, `ctx_search`, `ctx_recall`, `ctx_erase_source`, `ctx_prepare_shutdown`, `ctx_close`). Im selben Commit: `Cargo.toml`, `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch`, SPEC R-2, Workspace-Karte, eigene `BACKLOG.md` mit Bereich `B-1200`…`B-1249`. | `B-45f`, `B-46`, `B-47e` | `D-190` | Soll |
+| `B-48` | P3 | Zurückgestellt (`D-224`). Neues Crate `contextra-ffi` (C-ABI), Header-Gate, C-Beispiel (`ctx_open`, `ctx_create_collection`, `ctx_try_observe`, `ctx_flush`, `ctx_search`, `ctx_recall`, `ctx_erase_source`, `ctx_prepare_shutdown`, `ctx_close`). Im selben Commit: `Cargo.toml`, `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch`, SPEC R-2, Workspace-Karte, eigene `BACKLOG.md` mit Bereich `B-1200`…`B-1249`. | `B-45f`, `B-46`, `B-47e` | `D-190` | Soll |
 | `B-38` | P4 | `tools/cc/gate.sh` über `tools/cc/iso.sh` leiten, sobald der Speicherbedarf der Workspace-Läufe gemessen ist. | — | `D-194` | Soll |
 
-## Freigabe 1.0, 1.1 und 1.2
+## Freigabe 1.0 und 1.2
 
-Es gelten die Kriterien aus SPEC §10 (Gates A, B und C). Für 1.0 darf kein Backlog einen Eintrag mit P0, P1 oder P2 enthalten; für 1.1 zusätzlich keinen Eintrag mit P3.
+Es gelten die Kriterien aus SPEC §10 (Gates A und C). Für 1.0 darf kein Backlog einen Eintrag mit P0, P1 oder P2 enthalten, und Gate A-9 (Löschkette) ist zuerst zu bestehen. Release 1.1: zurückgestellt, keine Zusage (`D-224`).
 
 ## Gestufte Erweiterungen nach 1.0 (verbindlich nach SPEC §2.4 und `D-195`)
 
-- **Release 1.1 (Gate B, `D-200`, `D-202`):** Physical-AI-Profil (`B-45`–`B-48`), vertikale `_ctx.relations`/`contextra-graph`-Verschmelzung (Hyperkanten, gewichtetes Forward-Push-PPR, PathRAG, Leiden, `CONTRADICTS`, Edge-Reinforcement), Clean-Room-Habituation, korrigierter `StepFloor` & adaptiver Decay, Konsolidierung Stufe 1 + Transitivity Veto + Art.-17-Kaskade, `ClmScratchpad` + Missionsschleife/DLQ, optionaler Reranker, `DiBuD`, `AdaptiveEf`, Sicherungen erst nach Löschlisten-Sperre bei Wiederherstellung (`E-9`).
-- **Release 1.2 (Gate C, `D-204`):** `contextra-adapt` im Schattenmodus (`Velocity-PI`, Homöostat, `JSD-CUSUM` + `Catoni-CUSUM`, `Cholesky-Discounted-LinUCB`, `FC-TS`, `Online-ACI`, `IPS`, `Replicator`), `DiskANN`, `RaBitQ`, Konsolidierung Stufe 2 + `GASP`, `KV-Cache`/`KIVI`, `contextra-py`, optionales Ring-4-`contextra-egress-guard` (nie im Robotik-Build).
+- **Release 1.1 (Physical AI):** Zurückgestellt, keine Zusage (`D-224`). Die Löschlisten-Sperre bei Wiederherstellung (`E-9`) bleibt Voraussetzung jeder Sicherungsfunktion.
+- **Release 1.2 (Gate C, `D-204`):** `contextra-adapt` im Schattenmodus (`Velocity-PI`, Homöostat, `JSD-CUSUM` + `Catoni-CUSUM`, `Cholesky-Discounted-LinUCB`, `FC-TS`, `Online-ACI`, `IPS`, `Replicator`), `DiskANN`, `RaBitQ`, Konsolidierung Stufe 2 + `GASP`, `KV-Cache`/`KIVI`, `contextra-py`, optionales Ring-4-`contextra-egress-guard`.
 - **Dauerhaft ausgelagert / gestrichen (`D-200`, `D-201`, `D-208`):** `contextra-gui` (ausgelagert), Legacy-2PC / `TxBuffer` / SSI, WASM-Merge-Operator, wählbare Storage-Backends (`redb`/`sled`; `redb`-Hybrid `H1`/`H3` verworfen, `F2` bleibt ausschließlich schlafender Notfall-Fallback in `D-207 §1.5`), WAL-Segment-Recycling und `mmap`-Lesepfad (`D-207`).
