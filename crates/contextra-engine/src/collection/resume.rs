@@ -272,12 +272,20 @@ impl CollectionHandle {
         }
         let manifest = manifest_key(self.tenant, self.col, doc_key);
         let intent = intent_key(self.tenant, self.col, doc_key);
+        // Reihenfolge: erst offene, dann beendete Aufträge ohne Beleg. So fällt keiner beim
+        // Übergang zwischen beiden durch.
         let open = self
             .storage
             .erasure_kernel()
             .open_jobs()
             .iter()
-            .any(|job| job.scope.keys.contains(&manifest));
+            .any(|job| job.scope.keys.contains(&manifest))
+            || self
+                .storage
+                .completed_erasures()
+                .await
+                .iter()
+                .any(|job| job.scope.keys.contains(&manifest));
         if open
             || self
                 .storage
@@ -349,6 +357,9 @@ impl CollectionHandle {
         self.ensure_open()?;
         let erasures = self.storage.erasure_kernel();
         let open = erasures.open_jobs();
+        // Beendet, aber noch ohne Löschbeleg: weiter offen (`L-2`). Erst nach den offenen lesen,
+        // damit ein Auftrag beim Übergang höchstens doppelt, nie gar nicht zählt.
+        let unreceipted = self.storage.completed_erasures().await.len();
         let now = self.storage.clock().now_unix_nanos();
         let oldest_age_ms = open
             .iter()
@@ -356,7 +367,7 @@ impl CollectionHandle {
             .map(|status| now.saturating_sub(status.requested_at) / 1_000_000)
             .max();
         Ok(ErasureBacklog {
-            open_jobs: open.len(),
+            open_jobs: open.len().saturating_add(unreceipted),
             pending_documents: self.pending_documents().await?,
             oldest_age_ms,
             outstanding_files: self

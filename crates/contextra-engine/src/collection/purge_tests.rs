@@ -240,6 +240,81 @@ async fn jeder_journalzustand_wird_nach_neustart_beendet() {
     }
 }
 
+/// Retire von `doc0` und Löschauftrag bis `Completed`, ohne die Folgeschritte.
+async fn auftrag_beenden_ohne_beleg(col: &CollectionHandle) {
+    let keys = col.current_records(&key("doc0")).await.unwrap().keys;
+    col.erase_batch(vec![key("doc0")], AwaitLevel::Gated)
+        .await
+        .unwrap();
+    let patterns = crate::erasure::kernel::scope_patterns(
+        &keys,
+        [contextra_store::record::manifest_key(
+            col.tenant,
+            col.col,
+            &key("doc0"),
+        )],
+    );
+    let id =
+        crate::erasure::kernel::erasure_id(&col.install_key, col.tenant, 9, &patterns).unwrap();
+    let job = crate::erasure::kernel::NewJob {
+        id,
+        target: contextra_types::EraseTarget::Document {
+            tenant: col.tenant,
+            collection: "default".to_string(),
+            key: "beleg".to_string(),
+        },
+        patterns,
+        options: &options(),
+    };
+    crate::erasure::kernel::accept_job(&col.storage, job)
+        .await
+        .unwrap();
+    crate::erasure::kernel::drive_job(&col.storage, id, &col.erasure)
+        .await
+        .unwrap();
+}
+
+/// `L-2` (`AP1`): Zwischen `Completed` im Journal und dem dauerhaften Löschbeleg bleibt der
+/// Auftrag sichtbar offen. Sonst meldet der Rückstand „leer“, während es noch keinen Beleg gibt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn beendeter_auftrag_ohne_beleg_bleibt_sichtbar_offen() {
+    let (_dir, engine, col, name) = open().await;
+    fuelle(&col, &name, 1, 3).await;
+    // Vor dem Auftrag den Anfangslauf des Wiederaufnahme-Workers abwarten.
+    engine.resume_erasures().await.unwrap();
+    auftrag_beenden_ohne_beleg(&col).await;
+
+    // Hier fehlen noch die Folgeschritte (`finish_completed`).
+    assert!(col.erasure_receipt(&key("doc0")).await.unwrap().is_none());
+    assert_eq!(
+        col.erasure_evidence(&key("doc0")).await.unwrap(),
+        crate::ErasureEvidence::Pending
+    );
+    assert!(!engine.erasure_backlog().await.unwrap().is_empty());
+    let rest = engine.quiesce(std::time::Duration::ZERO).await.unwrap();
+    assert_eq!(rest.open_erasure_jobs, 1, "{rest:?}");
+
+    let danach = engine.resume_erasures().await.unwrap();
+    assert!(danach.is_empty(), "{danach:?}");
+    assert!(col.erasure_receipt(&key("doc0")).await.unwrap().is_some());
+}
+
+/// Wie oben, aber der Prozess endet vor dem Beleg: Der Neustart holt ihn ohne Aufruf nach.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn beleg_wird_nach_neustart_vor_dem_beleg_nachgeholt() {
+    let (dir, engine, col, name) = open().await;
+    fuelle(&col, &name, 1, 3).await;
+    engine.resume_erasures().await.unwrap();
+    auftrag_beenden_ohne_beleg(&col).await;
+    drop(col);
+    engine.close().await.unwrap();
+
+    let (engine, col) = reopen(&dir, &name).await;
+    let danach = engine.resume_erasures().await.unwrap();
+    assert!(danach.is_empty(), "{danach:?}");
+    assert!(col.erasure_receipt(&key("doc0")).await.unwrap().is_some());
+}
+
 /// Der Ableitungsindex hält weder als Quelle noch als Ableitung Schlüssel gelöschter Dokumente.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ableitungsindex_vergisst_geloeschte_schluessel() {

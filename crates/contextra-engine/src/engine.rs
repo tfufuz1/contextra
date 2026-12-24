@@ -802,7 +802,10 @@ impl Engine {
                     }
                 }
             }
-            report.open_erasure_jobs = self.storage.erasure_kernel().open_jobs().len();
+            // Ein beendeter Auftrag ohne Löschbeleg gilt noch als offen (`L-2`).
+            let open = self.storage.erasure_kernel().open_jobs().len();
+            report.open_erasure_jobs =
+                open.saturating_add(self.storage.completed_erasures().await.len());
             let idle = report.is_quiescent();
             let elapsed = Duration::from_nanos(clock.monotonic_nanos().saturating_sub(start));
             if idle || elapsed >= timeout {

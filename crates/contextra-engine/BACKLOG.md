@@ -4,7 +4,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - **Prüfen:** `tools/cc/iso.sh cargo test -p contextra-engine --locked`, danach `cargo clippy` nur für dieses Crate (`-p contextra-engine`).
 - **Änderungen wirken auf:** Fassade, `bench`.
-- **Neue Kennungen:** `B-700` bis `B-749` (bis `B-749` vergeben).
+- **Neue Kennungen:** `B-700` bis `B-749` (bis `B-749` vergeben; `B-734`, `B-740` noch frei).
 
 ## Offen
 
@@ -25,6 +25,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-718` | P1 | **Teilweise umgesetzt (`apply/views.rs`, 2026-12-21):** `HNSW_MIN_TAIL = 8_192` durch `contextra_vector::segmented_hnsw::FLAT_TAIL_FLUSH_THRESHOLD` (`4_096`) ersetzt; `due()` prüft `tail >= self.min_tail` ohne `.max(covered / 2)`. Segmentierter `BuildJob::run` / `View::search_into` läuft in `contextra-vector` (`B-359`). **Verifiziert:** Clippy 0 Warnungen, `apply::views::tests` 5/5 grün. **Offen:** Segmentbau/Merge auf `ComputePool` (L2) statt `spawn_blocking`, Multi-Gen-`ViewSlot` (`MAX_PINNED_GENERATIONS = 8`) + `cascade_plan`-Snapshot, `M-C2`-Messung (`settle_30k_unter_10s`). | `B-359` | `D-208`, `D-211` | Ungeprüft |
 | `B-724` | P2 | Abgelöste Generationen bleiben nach einer Verdichtung liegen (`src/collection/purge.rs`, `old_generation_index`): Die erste Löschung nach Öffnen oder Verdichtung liest sie einmal ganz, weitere nutzen den Index im Speicher. Ziel: nicht mehr gepinnte Generationen physisch abräumen. Roter Test: nach zwei Verdichtungen ohne Pin liefert `older_generations(None)` nichts. | `B-535` (FADE-Löschlauf im Store) | Befund L-13 | Verifiziert |
 | `B-725` | P2 | Nebenläufigkeit der Löschwege ist nur mit echten Threads geprüft (`tests/erase_recovery.rs`, `l12_…`), nicht als vollständige Schedules. Loom- oder Shuttle-Modell je Paar aus `delete`, `erase`, `Slots`, `upsert`, Verdichtung und Wiederaufnahme für die Sperrreihenfolge Dokumentsperren vor `ErasureDriver::run`. Roter Test: vertauschte Reihenfolge muss im Modell verklemmen. | `B-553` (Sync-Fassade im Store) | Befund L-12 | Ungeprüft |
+| `B-730` | P3 | `src/engine.rs:Engine::health` zählt in `open_erasures` nur offene Journal-Aufträge, nicht beendete ohne Löschbeleg (`B-729`): Die Methode ist synchron, `completed_erasures` nicht. `erasure_backlog`, `quiesce` und `erasure_evidence` zählen sie. | — | `L-2` | Statisch geprüft |
 | `B-735` | P3 | `src/erasure/driver.rs:OldGenerations`: Einträge gelöschter Dokumente (Hash, Generation, Slot) bleiben bis `purge_retired` oder zum Schließen im RAM. Kein Rest auf der Platte und kein falsches Ergebnis (der fehlende Datensatz wird übersprungen), aber der Index schrumpft nicht. Nach `Completed` wie `Lineage::forget` ausdünnen. Roter Test: nach `erase(Purged)` liefert `candidates` nichts. | — | `B-703` | Statisch geprüft |
 | `B-737` | P3 | Grenze von `D-219` Nr. 5 (F19): Bricht ein Lauf mit `Keep` nach `detach_sources` und vor dem Rückzug der Quelle ab und wiederholt niemand den Aufruf, lebt die Quelle ohne Verweis aus der Ableitung weiter; ein späteres `Cascade` findet diese Ableitung nicht. Entscheiden: als Grenze in `D-219` nennen oder Rückzugsabsicht vor dem Umschreiben ablegen. | — | `D-219`, `D-222` | Statisch geprüft |
 | `B-738` | P3 | Reste der Suchfrist (`B-45e`): (2) Kosten der Prüfung (`≤ 1 %` p95) und Überschreitung (`≤ 5 ms` p99) messen. (3) Hybridsuchen belegen höchstens `n - 1` Plätze, bei zwei Kernen also nur einen: Durchsatz mit `B-712` messen und den Wert bestätigen oder ändern. | `B-45e` | `D-186` | Statisch geprüft |
@@ -115,3 +116,29 @@ Zustandsautomat an einer Stelle: `src/erasure/kernel.rs::drive_job`. Wiederaufna
 - Der WAL-Schnitt entfernt die gelöschte Quelle aus dem Katalog (`B-554`). Wer nach dem Retire Slots braucht, nimmt `CollectionHandle::source_slots` (Katalog und Marke `erase-slots:` der Absicht, `B-578`), nie `source_record` allein.
 - Jeder Leseweg mit `Principal` geht über `QueryScope::build`/`build_points` (Mandant, Pin, Sicherheitsindex, `B-736`). Neue Lesewege zusätzlich in den Test `jeder_leseweg_prueft_mandant_pin_und_sicherheitsindex` eintragen.
 - **`B-758` (behoben, `6f72700ed`, fmt `65995cb71`):** Ein Cutover, der nach dem letzten Checkpoint nur im WAL stand, leerte beim Wiedereinspielen die Sicht (`restore` füllt keine Manifeste, `rekey_view` fand kein altes). `reload_one_collection_single_scan` gleicht deshalb je Collection ab: Fehlt der Sicht ein Slot eines lebenden Manifests, wird sie mit Warnung aus den Datensätzen neu aufgebaut, auch der Text; das heilt eingefrorene Lücken. Tests: `tests/reopen_cutover.rs` (4/4 grün auf Platte, `TMPDIR=target/tmp`; vor der Behebung 4 von 4 rot). Clippy (`--all-targets` und Zero-Panic `--lib --bins`) grün.
+
+### Löschkette `AP1`: Nachweis-Harness und Matrix (Stand 2026-12-24)
+
+**Harness.** `tests/support/loeschmatrix.rs` und `matrix_*` in `tests/erase_recovery.rs`: {Klartext, verschlüsselt} × {selber Prozess, Neustart, Abbruch nach jeder mutierenden I/O-Operation der Löschung (`CrashVfs`)}. Kanarien für Text, Term, Metadaten, URI, Abschnittskennung, Vektorbytes, Dokumentschlüssel und Ableitung, mit Positivkontrolle; ungeschlüsselte Hashes als verbotene Reste. Der Scanner entschlüsselt WAL (Tag-Kette ab `MANIFEST`-Anker), SSTables und CSG2-Segmente selbst und prüft zusätzlich die logische Sicht und den Katalog; eine unlesbare Datei ist ein Fehler. HNSW liegt nur im RAM, ein `IndexCache` hat die Engine noch nicht (`B-713`): beides nachzutragen, sobald es Dateien gibt. `SIGKILL` bleibt E2E (`B-1003`).
+
+- **Abdeckung.** Voller Lauf mit `CONTEXTRA_MATRIX_SCHRITT=1` (741 Punkte): Klartext mit `DropUnsynced`, `TornTail`, `PartialNamespace` und verschlüsselt mit `DropUnsynced` je 364 unberührt, 377 fortgesetzt, ohne Befund. Verschlüsselt `TornTail`/`PartialNamespace` sind nicht lückenlos gelaufen. Im Regellauf: Klartext/`DropUnsynced` jeder Punkt, sonst jeder 7., verschlüsselt jeder 11. bzw. 31. (Schlüsselableitung bei jedem Öffnen). Laufzeit von `--test erase_recovery` im Regellauf: rund 5 min auf dem geteilten Entwicklungsrechner.
+- **Verifiziert (2026-12-24).** `cargo test -p contextra-engine` 257 grün, 0 rot, 4 ignoriert; Fassade `ps_loeschen`, `erase_batch` 21 grün; `fmt`, beide Clippy-Läufe des Crates grün.
+- **`B-729` (behoben).** Zwischen `Completed` im Journal und dem Löschbeleg meldeten `erasure_backlog` und `quiesce` „leer“ und `erasure_evidence` `Unknown` (Abbruchmatrix, sporadisch). Jetzt zählen beendete Aufträge ohne Beleg als offen bzw. `Pending`. Rot vor der Behebung: `beendeter_auftrag_ohne_beleg_bleibt_sichtbar_offen`; dazu `beleg_wird_nach_neustart_vor_dem_beleg_nachgeholt`.
+- **Beobachtung (Store, kein Produktrest).** Temp-Dateien von `MANIFEST`, `erasure/journal.log` und `keys/subjects.kdb` stehen auf der Positivliste und bleiben trotz `Purged` liegen. Ihre Erzeuger schreiben keine Nutzdaten; der Test führt sie als `MetadatenTemp`.
+
+**Rot-Proben (`R-12`, vorübergehend eingebaut, dann entfernt).** `L-1`: Scanner ohne Schlüssel, `matrix_verschluesselt_selber_prozess_und_neustart` rot (ungelesene Segmente). `L-2`: `purge_intents` kehrt sofort zurück, `matrix_klartext_abbruch_an_jeder_operation` rot („Löschauftrag bleibt offen“). `L-3`: `erase_with_derived` verwirft die Ableitungen, `matrix_klartext_selber_prozess_und_neustart` rot (Rest in SSTable und Textsegment).
+
+**Matrix `AP0` (Engine, Fassade nur gelesen).** „Verifiziert“ = Test hier gelaufen, „Statisch“ = nur gelesen.
+
+| Kriterium | Tests | Status |
+| --- | --- | --- |
+| `L-1` | `matrix_{klartext,verschluesselt}_*`; Fassade `encrypted_store_is_not_checkable`, `verschluesselt_purged_bei_geteiltem_segment` | Engine Verifiziert. `erase.rs`, `erase_residue.rs`, `erase_generations.rs` laufen nur im Klartext |
+| `L-2` | `matrix_*_abbruch_*`, `matrix_*_selber_prozess_und_neustart`, `l01_*`, `l02_*`, `wp5c_*`, `purge_tests::{absicht_ueberbrueckt…,jeder_journalzustand…,beendeter_auftrag…,beleg_wird_nach_neustart…}` | Verifiziert bis auf `SIGKILL` (E2E) und Absturz während der Wiederaufnahme (Fehlt) |
+| `L-3` | `matrix_*_untergeschobene_reste_*`, Scanner der Matrix, `wp1_*`, `wp2_*`, `erase_generations.rs`, `erase_unter_64_toten_eintraegen_*` | Verifiziert für die vorhandenen Dateiarten; HNSW-/`IndexCache`-Dateien gibt es nicht |
+| `L-4` | Fassade `frist_zaehlt_ab_dem_zurueckziehen_auch_nach_neustart`, `frist_nach_verdichtung_ist_sofort_faellig`, `fristlauf_entfernt_weich_geloeschtes_bis_zur_frist` | Statisch (Fassade); Engine Fehlt |
+| `L-5` | `ohne_plattenscan_kein_purged`, `rest_im_plattenscan_widerlegt_den_beleg`, `wiederholung_nach_rest_meldet_nicht_purged`, `verlorener_scan_*`; Fassade `gefundener_rest_ergibt_purging`, `abgebrochener_scan_ergibt_nie_purged`, `short_text_is_not_reported_clean` | Engine Verifiziert (`--lib`); Fassade, CLI, MCP hier nicht geprüft |
+| `L-6` | Verschlüsselung und Löschung über die Bibliothek: `matrix_verschluesselt_*` | Bibliothek Verifiziert; CLI, MCP nicht Teil der Engine |
+| `L-7` | keine | Fehlt (`CryptoShred`, Proof v4: `AP3`, `AP5`) |
+| `L-8` | Ableitungen: `relations.rs` (`erase_cascade_*`, `purged_mit_keep_*`) | `LegalHold` und `drop_collection` Fehlt (`AP4`, `AP6`) |
+| `L-9` | keine in der Engine (`tests/e2e`, `B-1003`) | Ungeprüft |
+

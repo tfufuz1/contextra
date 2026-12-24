@@ -1,14 +1,21 @@
 //! Wiederaufnahme der Löschkette nach Fehlern, Neustart und Datei-Leases (Audit L-01, L-02,
 //! L-03, L-05). Ein Auftrag, der nach dem dauerhaften Ausblenden scheitert, endet ohne
 //! Eingriff des Aufrufers in `Completed`.
+//!
+//! `AP1` (`L-1` bis `L-3`): Die Tests `matrix_*` laufen über {Klartext, verschlüsselt} ×
+//! {selber Prozess, Neustart, Abbruch an jeder mutierenden I/O-Operation}; Kanarien und Scanner
+//! stehen in `support/loeschmatrix.rs`. `SIGKILL` prüft die E2E-Abnahme.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "support/loeschmatrix.rs"]
+mod matrix;
 mod support;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use contextra_engine::{CollectionHandle, Engine, EraseStage, EraseTarget, ExpectedVersion};
+use contextra_testkit::crash_vfs::CrashPolicy;
 use contextra_types::{AwaitLevel, ChunkSlot, GenerationId};
 use support::*;
 
@@ -351,4 +358,264 @@ async fn l12_gleichzeitige_loeschwege_enden_sauber() {
     assert!(!holds_canary(dir.path()));
     drop(col);
     engine.close().await.unwrap();
+}
+
+// ───────────────────────────── Löschmatrix (`AP1`, `L-1` bis `L-3`) ─────────────────────────
+
+/// Selber Prozess und Neustart: Positivkontrolle je Schicht, `Purged`, kein Rest.
+async fn selber_prozess_und_neustart(verschluesselt: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let env = matrix::Umgebung {
+        dir: dir.path().to_path_buf(),
+        vfs: None,
+        verschluesselt,
+    };
+    let (engine, col) = env.anlegen().await;
+    matrix::befuellen(&engine, &col).await;
+    matrix::pruefe_positivkontrolle(&matrix::scannen(&env).await, &env);
+    matrix::loeschen(&col).await.unwrap();
+    matrix::pruefe_sauber(&env, "selber Prozess").await;
+    matrix::pruefe_bestand(&engine, &col, "selber Prozess").await;
+    drop(col);
+    engine.close().await.unwrap();
+    matrix::pruefe_sauber(&env, "nach dem Schließen").await;
+
+    let (engine, col) = env.oeffnen("Neustart").await;
+    matrix::warte_auf_abschluss(&engine, "Neustart").await;
+    matrix::pruefe_bestand(&engine, &col, "Neustart").await;
+    matrix::pruefe_sauber(&env, "Neustart").await;
+    drop(col);
+    engine.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn matrix_klartext_selber_prozess_und_neustart() {
+    selber_prozess_und_neustart(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn matrix_verschluesselt_selber_prozess_und_neustart() {
+    selber_prozess_und_neustart(true).await;
+}
+
+/// Was aus einem untergeschobenen Rest werden muss.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ausgang {
+    /// Die Löschung entfernt die Datei und meldet `Purged`.
+    Entfernt,
+    /// Die Datei bleibt, dafür meldet die Löschung nie Erfolg.
+    KeinSiegel,
+    /// Temp-Datei einer Metadatendatei auf der Positivliste des Stores: bleibt trotz `Purged`
+    /// liegen. Ihr Erzeuger schreibt nie Nutzdaten hinein; die Kanarien hier sind künstlich.
+    MetadatenTemp,
+}
+
+/// Alle aktiven Verzeichnisse (`L-3`): Untergeschobene Reste in Quarantäne-, Verlust-, `orphan`-
+/// und Temp-Dateien verschwinden, oder die Löschung meldet keinen Erfolg.
+async fn untergeschobene_reste(verschluesselt: bool) {
+    use Ausgang::{Entfernt, KeinSiegel, MetadatenTemp};
+    let orte = [
+        ("quarantine/rest.sst", Entfernt),
+        ("wal.quarantine/rest.wal", Entfernt),
+        ("orphan/rest.csg", Entfernt),
+        ("erasure/journal.new", Entfernt),
+        ("segment-loss/rest.csg", KeinSiegel),
+        ("fremd-unbekannt.bin", KeinSiegel),
+        (".rest.csg.1.1.tmp", KeinSiegel),
+        (".rest.sst.1.1.tmp", KeinSiegel),
+        (".MANIFEST.1.1.tmp", MetadatenTemp),
+        ("erasure/.journal.log.1.1.tmp", MetadatenTemp),
+        ("keys/.subjects.kdb.1.1.tmp", MetadatenTemp),
+    ];
+    let mut abweichungen = Vec::new();
+    for (ort, soll) in orte {
+        let dir = tempfile::tempdir().unwrap();
+        let env = matrix::Umgebung {
+            dir: dir.path().to_path_buf(),
+            vfs: None,
+            verschluesselt,
+        };
+        let (engine, col) = env.anlegen().await;
+        matrix::befuellen(&engine, &col).await;
+        let rest: Vec<u8> = matrix::kanarien().into_iter().flat_map(|k| k.1).collect();
+        let pfad = dir.path().join(ort);
+        std::fs::create_dir_all(pfad.parent().unwrap()).unwrap();
+        std::fs::write(&pfad, &rest).unwrap();
+
+        let ergebnis = matrix::loeschen(&col).await;
+        let liegt = std::fs::read(&pfad).is_ok_and(|b| b == rest);
+        let ist = match (ergebnis.is_ok(), liegt) {
+            (true, false) => Entfernt,
+            (false, _) => {
+                let evidence = col.erasure_evidence(&key(matrix::QUELLE)).await.unwrap();
+                assert!(
+                    !matches!(evidence, contextra_engine::ErasureEvidence::Purged { .. }),
+                    "{ort}: Fehler, aber Beleg {evidence:?}"
+                );
+                KeinSiegel
+            }
+            (true, true) => MetadatenTemp,
+        };
+        if ist == Entfernt {
+            matrix::pruefe_sauber(&env, ort).await;
+        }
+        if ist != soll {
+            abweichungen.push(format!(
+                "{ort}: erwartet {soll:?}, ist {ist:?}: {ergebnis:?}"
+            ));
+        }
+        drop(col);
+        drop(engine);
+    }
+    assert!(abweichungen.is_empty(), "{abweichungen:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn matrix_klartext_untergeschobene_reste_in_allen_verzeichnissen() {
+    untergeschobene_reste(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn matrix_verschluesselt_untergeschobene_reste_in_allen_verzeichnissen() {
+    untergeschobene_reste(true).await;
+}
+
+/// Ausgang eines Abbruchpunkts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Abbruch {
+    /// Der Punkt liegt hinter der letzten Operation der Löschung.
+    NichtErreicht,
+    /// Die Löschung war nicht angenommen: Quelle unberührt, kein Erfolg gemeldet.
+    Unberuehrt,
+    /// Angenommen: nach dem Öffnen ohne weiteren Aufruf zu Ende gebracht.
+    Fortgesetzt,
+}
+
+/// Stürzt nach der `punkt`-ten mutierenden Operation der Löschung ab, startet neu und prüft:
+/// entweder unberührt (kein Erfolg gemeldet) oder ohne Eingriff bis zum Ende gelöscht.
+async fn abbruch_an(punkt: u64, policy: CrashPolicy, verschluesselt: bool) -> Abbruch {
+    let ctx = format!("Op {punkt} {policy:?} verschlüsselt={verschluesselt}");
+    let (vfs, real) = fresh_vfs(0xC0DE);
+    let env = matrix::Umgebung {
+        dir: real.path().to_path_buf(),
+        vfs: Some(vfs.clone()),
+        verschluesselt,
+    };
+    let (engine, col) = env.anlegen().await;
+    matrix::befuellen(&engine, &col).await;
+    let basis = vfs.op_count();
+    vfs.crash_after(basis + punkt);
+    let ergebnis = tokio::time::timeout(Duration::from_secs(30), matrix::loeschen(&col))
+        .await
+        .unwrap_or_else(|_| panic!("{ctx}: Löschung hängt nach dem Absturz"));
+    let erreicht = vfs.is_crashed();
+    // Ohne `close`: Das wäre kein Absturz mehr. Der alte Prozess darf nichts mehr schreiben.
+    vfs.crash_after(0);
+    drop(col);
+    drop(engine);
+
+    let env = matrix::Umgebung {
+        vfs: Some(vfs.restart(policy)),
+        ..env
+    };
+    let (engine, col) = env.oeffnen(&ctx).await;
+    let quelle = key(matrix::QUELLE);
+    let beleg = col.erasure_evidence(&quelle).await.unwrap();
+    if matches!(beleg, contextra_engine::ErasureEvidence::Purged { .. }) {
+        matrix::pruefe_sauber(&env, &format!("{ctx}: Purged direkt nach dem Öffnen")).await;
+    }
+    matrix::warte_auf_abschluss(&engine, &ctx).await;
+    let unberuehrt = matrix::sichtbar(&col, matrix::QUELLE).await;
+    if unberuehrt {
+        assert!(ergebnis.is_err(), "{ctx}: Erfolg gemeldet, Quelle lebt");
+        let beleg = col.erasure_evidence(&quelle).await.unwrap();
+        assert_eq!(beleg, contextra_engine::ErasureEvidence::Active, "{ctx}");
+        // Derselbe Aufruf bringt die Löschung zu Ende.
+        matrix::loeschen(&col)
+            .await
+            .unwrap_or_else(|e| panic!("{ctx}: Wiederholung: {e}"));
+        matrix::warte_auf_abschluss(&engine, &ctx).await;
+    } else if matrix::sichtbar(&col, matrix::ABLEITUNG).await {
+        // Nicht angenommen, was die Ableitung betrifft, ist nach Annahme der Quelle unzulässig.
+        panic!("{ctx}: Quelle gelöscht, Ableitung lebt");
+    }
+    matrix::pruefe_bestand(&engine, &col, &ctx).await;
+    matrix::pruefe_sauber(&env, &ctx).await;
+    drop(col);
+    engine
+        .close()
+        .await
+        .unwrap_or_else(|e| panic!("{ctx}: Schließen: {e}"));
+    match (erreicht, unberuehrt) {
+        (false, _) => Abbruch::NichtErreicht,
+        (true, true) => Abbruch::Unberuehrt,
+        (true, false) => Abbruch::Fortgesetzt,
+    }
+}
+
+/// Gleichzeitig geprüfte Abbruchpunkte; jeder hat sein eigenes Dateisystem.
+const PARALLEL: u64 = 4;
+
+/// Abbruch nach jeder `schritt`-ten mutierenden I/O-Operation der Löschung. Die Umgebungsvariable
+/// `CONTEXTRA_MATRIX_SCHRITT` (beim Übersetzen gelesen) überschreibt `schritt`; `1` prüft jeden Punkt (Abnahme). Im
+/// Regellauf sind nur Klartext/`DropUnsynced` lückenlos: Verschlüsselt kostet jedes Öffnen die
+/// Schlüsselableitung.
+async fn abbruchmatrix(verschluesselt: bool, policy: CrashPolicy, schritt: u64) {
+    let schritt = option_env!("CONTEXTRA_MATRIX_SCHRITT")
+        .map_or(schritt, |s| s.parse().unwrap())
+        .max(1);
+    let (mut unberuehrt, mut fortgesetzt) = (0u32, 0u32);
+    let mut punkt = 0;
+    let mut ende = false;
+    while !ende {
+        let mut lauf = tokio::task::JoinSet::new();
+        for _ in 0..PARALLEL {
+            lauf.spawn(abbruch_an(punkt, policy.clone(), verschluesselt));
+            punkt += schritt;
+        }
+        while let Some(res) = lauf.join_next().await {
+            match res.unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic())) {
+                Abbruch::NichtErreicht => ende = true,
+                Abbruch::Unberuehrt => unberuehrt += 1,
+                Abbruch::Fortgesetzt => fortgesetzt += 1,
+            }
+        }
+    }
+    eprintln!(
+        "[matrix] verschluesselt={verschluesselt} {policy:?} schritt={schritt}: \
+         {unberuehrt} unberührt, {fortgesetzt} fortgesetzt"
+    );
+    // Positivkontrolle der Matrix: Beide Ausgänge kommen vor.
+    assert!(unberuehrt > 0, "kein Abbruch vor der Annahme");
+    assert!(fortgesetzt > 0, "kein Abbruch nach der Annahme");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn matrix_klartext_abbruch_an_jeder_operation() {
+    abbruchmatrix(false, CrashPolicy::DropUnsynced, 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn matrix_verschluesselt_abbruch_an_jeder_operation() {
+    abbruchmatrix(true, CrashPolicy::DropUnsynced, 11).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn matrix_klartext_abbruch_mit_teilschreibern() {
+    abbruchmatrix(false, CrashPolicy::TornTail { sector: 512 }, 7).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn matrix_verschluesselt_abbruch_mit_teilschreibern() {
+    abbruchmatrix(true, CrashPolicy::TornTail { sector: 512 }, 31).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn matrix_klartext_abbruch_mit_teilweisen_verzeichniseintraegen() {
+    abbruchmatrix(false, CrashPolicy::PartialNamespace, 7).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn matrix_verschluesselt_abbruch_mit_teilweisen_verzeichniseintraegen() {
+    abbruchmatrix(true, CrashPolicy::PartialNamespace, 31).await;
 }
