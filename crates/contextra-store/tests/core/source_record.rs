@@ -8,12 +8,14 @@ use contextra_ports::erasure::{
     EraseRequest, EraseTarget, ErasurePolicy, ErasureReason, KeyPattern, KeyScope, ResolvedScope,
     TargetKind, Verdict,
 };
-use contextra_ports::{CommitOutcome, CommitRequest, ErasureId, StagedOp};
+use contextra_ports::{CommitOutcome, CommitRequest, ErasureKernel, StagedOp, StorageEngine};
 use contextra_store::lsm::{LsmConfig, LsmStorage, SourceState};
 use contextra_store::record::{
     manifest_key, record_key, ChunkSlotRef, ManifestSource, StagedDocumentManifest,
 };
-use contextra_types::{CatalogColId, ChunkSlot, CollectionName, DocKey, GenerationId, TenantId};
+use contextra_types::{
+    CatalogColId, ChunkSlot, CollectionName, DocKey, ErasureId, GenerationId, TenantId,
+};
 
 pub(crate) fn cfg(path: &std::path::Path) -> LsmConfig {
     LsmConfig {
@@ -35,7 +37,7 @@ async fn batch(s: &LsmStorage, ops: Vec<StagedOp>) {
     assert!(matches!(o, CommitOutcome::Committed(_)), "{o:?}");
 }
 
-pub(crate) async fn ingest_and_delete(s: &LsmStorage) -> CatalogColId {
+pub(crate) async fn create_and_ingest(s: &LsmStorage) -> CatalogColId {
     let o = s
         .submit_commit(CommitRequest::CreateCollection {
             tenant: tenant(),
@@ -80,6 +82,11 @@ pub(crate) async fn ingest_and_delete(s: &LsmStorage) -> CatalogColId {
         ],
     )
     .await;
+    col
+}
+
+/// Blendet das Dokument aus und liefert seine Slots.
+async fn delete(s: &LsmStorage, col: CatalogColId) -> Vec<ChunkSlot> {
     let rec = s
         .source_record(tenant(), col, &doc())
         .await
@@ -104,7 +111,67 @@ pub(crate) async fn ingest_and_delete(s: &LsmStorage) -> CatalogColId {
         doc_key: doc(),
     });
     batch(s, ops).await;
+    rec.slots
+}
+
+async fn ingest_and_delete(s: &LsmStorage) -> CatalogColId {
+    let col = create_and_ingest(s).await;
+    delete(s, col).await;
     col
+}
+
+/// `B-585`: Absturz zwischen `begin_purge` und dem WAL-Schnitt, während das Ausblenden nur im
+/// WAL steht. Ohne Flush vor der Bereinigung verwürfe das Öffnen die noch aktive Quellenzeile,
+/// und der Replay träfe auf eine unbekannte Quelle.
+#[tokio::test]
+async fn absturz_nach_begin_purge_mit_ausblenden_nur_im_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = ErasureId([0x85; 16]);
+    let col;
+    {
+        let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+        col = create_and_ingest(&s).await;
+        s.flush().await.unwrap();
+        let slots = delete(&s, col).await;
+        let mut keys = vec![manifest_key(tenant(), col, &doc()).to_vec()];
+        keys.extend(
+            slots
+                .iter()
+                .map(|slot| record_key(tenant(), col, GenerationId::INITIAL, *slot).to_vec()),
+        );
+        let target = EraseTarget::Tenant { tenant: tenant() };
+        let rules = keys
+            .into_iter()
+            .map(|k| (KeyPattern::Exact(k), Verdict::In))
+            .collect();
+        let plan = ResolvedScope::new(
+            id,
+            TargetKind::Tenant,
+            &target,
+            KeyScope::new(rules).unwrap(),
+            vec![],
+            0,
+        );
+        let req = EraseRequest {
+            id,
+            target,
+            reason: ErasureReason::UserRequest,
+            policy: ErasurePolicy::default(),
+        };
+        let kernel = s.erasure_kernel();
+        kernel.accept(&req, &plan).await.unwrap();
+        kernel.publish_gate(id).await.unwrap();
+        kernel.begin_purge(id).await.unwrap();
+        drop(s); // Absturz ohne close()
+    }
+    let s = LsmStorage::open(cfg(dir.path())).await.unwrap();
+    let rec = s.source_record(tenant(), col, &doc()).await.unwrap();
+    assert!(
+        rec.as_ref().is_none_or(|r| r.state != SourceState::Active),
+        "{rec:?}"
+    );
+    s.erasure_kernel().begin_purge(id).await.unwrap();
+    s.close().await.unwrap();
 }
 
 /// Rot-Test: `delete` → `erase` fand keine Slots mehr. Jetzt bleibt die Quelle `Retired`,

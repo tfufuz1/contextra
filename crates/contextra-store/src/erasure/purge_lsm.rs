@@ -449,11 +449,14 @@ pub(crate) async fn erase_compact_tick(
 
 /// Führt den WAL-Schnitt aus: Memtable-Retain, erzwungene Rotation / gefilterter Flush,
 /// Entfernen aller versiegelten WAL-Segmente über `PendingDelete` (§7.4).
+///
+/// `erased` nennt den bereinigten Bereich, dessen ausgeblendete Quellen der Katalog vergisst.
+/// Ohne ihn ist es der Schnitt vor der Bereinigung: Er schreibt nur den Stand fest.
 pub(crate) async fn erase_wal_cut(
     deps: &StoreDeps,
     gate: &Arc<StoreGate>,
     filter: &EraseFilter,
-    erased: &KeyScope,
+    erased: Option<&KeyScope>,
     pending: &Arc<PendingDelete>,
 ) -> Result<(u64, u64), ErasureError> {
     // Als Ganzes abbruchsicher: Rotation, Flush, Manifest-`Add` und Entsorgung ändern
@@ -461,7 +464,7 @@ pub(crate) async fn erase_wal_cut(
     let owned = deps.clone();
     let gate = Arc::clone(gate);
     let filter = filter.clone();
-    let erased = erased.clone();
+    let erased = erased.cloned();
     let pending = Arc::clone(pending);
     finish(deps.spawner.run_to_completion(async move {
         erase_wal_cut_inner(&owned, &gate, &filter, erased, &pending).await
@@ -473,7 +476,7 @@ async fn erase_wal_cut_inner(
     deps: &StoreDeps,
     gate: &StoreGate,
     filter: &EraseFilter,
-    erased: KeyScope,
+    erased: Option<KeyScope>,
     pending: &PendingDelete,
 ) -> Result<(u64, u64), ErasureError> {
     crate::lsm::lock_order::operation(async move {
@@ -486,11 +489,12 @@ async fn erase_wal_cut_inner(
         // Absturz vor dem nächsten Flush still (`I-STO-8`).
         let chain_base =
             crate::lsm::ops::compaction::ChainBase::from_manifest(&deps.manifest).await;
-        let barrier = deps
-            .pipeline
-            .flush_barrier_erasing(chain_base.view_freeze(), erased)
-            .await
-            .map_err(|e| ErasureError::Io(e.to_string()))?;
+        let views = chain_base.view_freeze();
+        let barrier = match erased {
+            Some(erased) => deps.pipeline.flush_barrier_erasing(views, erased).await,
+            None => deps.pipeline.flush_barrier(views).await,
+        }
+        .map_err(|e| ErasureError::Io(e.to_string()))?;
 
         if let Some(ref sealed) = barrier.sealed_wal_path {
             deps.sealed_wal_paths.lock().await.push(sealed.clone());

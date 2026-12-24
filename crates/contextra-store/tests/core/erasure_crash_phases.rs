@@ -949,6 +949,8 @@ async fn crash_between_swap_commit_and_pending_entry_leaves_no_orphan() {
     let kernel = storage.erasure_kernel();
     kernel.accept(&fx.req, &fx.plan).await.expect("accept");
     kernel.publish_gate(id).await.expect("publish_gate");
+    // Der Flush vor der Bereinigung trägt schon WAL-Segmente vor; gemeint ist der Tausch.
+    kernel.begin_purge(id).await.expect("begin_purge");
 
     let hold = Arc::clone(&fx.vfs.pending_list);
     hold.armed.store(true, Ordering::SeqCst);

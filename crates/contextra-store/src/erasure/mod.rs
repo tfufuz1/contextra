@@ -343,6 +343,21 @@ impl StoreErasureKernel {
         &self,
         id: ErasureId,
     ) -> Result<(Arc<ResolvedScope>, u32), ErasureError> {
+        // Vor `PurgeStart` steht alles bis zum Gate in den SSTables und hinter dem WAL-Schnitt
+        // (`B-585`). Ab dann darf die Bereinigung Katalogzeilen entfernen und das Öffnen sie
+        // verwerfen; stünde das Ausblenden nur im WAL, träfe der Replay auf eine unbekannte
+        // Quelle. Ohne `state`-Sperre, der Schnitt nimmt eigene.
+        let first_start = self
+            .state
+            .lock()
+            .await
+            .jobs
+            .get(&id)
+            .is_some_and(|job| job.gated_seq.is_some() && !job.purge_started);
+        if first_start {
+            let filter = build_filter(&self.gate, &self.collapse_snapshot());
+            erase_wal_cut(self.deps_ref()?, &self.gate, &filter, None, &self.pending).await?;
+        }
         let mut ks = self.state.lock().await;
         if ks.journal.is_poisoned() {
             return Err(ErasureError::JournalPoisoned);
@@ -1255,7 +1270,7 @@ impl ErasureKernel for StoreErasureKernel {
 
             // Phase 3: WAL-Schnitt nur, wenn alle SSTables durch sind (§7.4)
             let (wal_dropped, wal_freed) = if next_cursor.is_none() {
-                erase_wal_cut(deps, &self.gate, &filter, &scope.keys, &self.pending).await?
+                erase_wal_cut(deps, &self.gate, &filter, Some(&scope.keys), &self.pending).await?
             } else {
                 (0, 0)
             };
