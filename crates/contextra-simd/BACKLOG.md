@@ -11,6 +11,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-250` | P1 | **Rest aus `WS-2` (DR2-03/04 umgesetzt):** (1) AVX-512-Kerne und Norm auf AVX-512-Hardware ausführen (`--features simd-avx512`, `--ignored`); (2) NEON und `udot` auf aarch64-Hardware oder QEMU ausführen. | Hardware bzw. `qemu-aarch64` | `D-201`, `D-208`, `D-211` | Statisch geprüft |
+| `B-254` | P3 | Überflüssige `unsafe`-Blöcke entfernen (`D-225` F-3): `#![allow(unused_unsafe)]` in `src/lib.rs` und die gemeldeten Blöcke samt `// SAFETY:`, auch in `contextra-sys`. Vorgabe, Nicht-Ziele und Abnahme in `D-225`. | — | `D-225` | Statisch geprüft |
 
 ## Wissen für Änderungen
 
