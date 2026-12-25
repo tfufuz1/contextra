@@ -108,7 +108,7 @@ async fn test_encrypted_db_unreadable_as_plaintext() {
     let mut entries = std::fs::read_dir(tmp.path()).expect("read dir");
     while let Some(Ok(entry)) = entries.next() {
         if entry.path().is_file() {
-            let content = std::fs::read(entry.path()).expect("read file");
+            let content = contextra_testkit::canary::read_file(&entry.path()).expect("read file");
             // Simple sub-slice search
             if content
                 .windows(secret_val.len())
@@ -155,7 +155,10 @@ fn snapshot(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::Path
             if p.is_dir() {
                 stack.push(p);
             } else {
-                out.insert(p.clone(), std::fs::read(&p).expect("read"));
+                out.insert(
+                    p.clone(),
+                    contextra_testkit::canary::read_file(&p).expect("read"),
+                );
             }
         }
     }
@@ -355,7 +358,7 @@ async fn sst_index_keys_not_plaintext_when_encrypted() {
             let p = e.expect("entry").path();
             if p.extension().is_some_and(|x| x == "sst") {
                 ssts += 1;
-                let data = std::fs::read(&p).expect("read");
+                let data = contextra_testkit::canary::read_file(&p).expect("read");
                 found |= data.windows(marker.len()).any(|w| w == marker);
             }
         }

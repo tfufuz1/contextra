@@ -371,7 +371,7 @@ fn dateien_mit_quelle(dir: &std::path::Path, doc: &str) -> Vec<std::path::PathBu
             let path = entry.unwrap().path();
             if path.is_dir() {
                 open.push(path);
-            } else if std::fs::read(&path)
+            } else if contextra_testkit::canary::read_file(&path)
                 .unwrap()
                 .windows(needle.len())
                 .any(|w| w == needle)

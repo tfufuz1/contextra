@@ -139,7 +139,7 @@ fn files_containing(dir: &std::path::Path, needle: &[u8]) -> Vec<String> {
             let p = e.unwrap().path();
             if p.is_dir() {
                 stack.push(p);
-            } else if std::fs::read(&p)
+            } else if contextra_testkit::canary::read_file(&p)
                 .unwrap()
                 .windows(needle.len())
                 .any(|w| w == needle)

@@ -89,7 +89,7 @@ fn files_with(dir: &Path, needle: &str) -> Vec<String> {
                 continue;
             }
             // Der Hintergrundlauf darf zwischen Auflisten und Lesen aufräumen.
-            let bytes = match std::fs::read(&path) {
+            let bytes = match contextra_testkit::canary::read_file(&path) {
                 Ok(bytes) => bytes,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => panic!("{}: {error}", path.display()),

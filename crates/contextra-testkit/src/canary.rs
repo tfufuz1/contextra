@@ -182,6 +182,18 @@ fn scan_file(path: &Path, needles: &[&[u8]], hits: &mut Vec<Hit>) -> io::Result<
     }
 }
 
+/// Wie [`std::fs::read`], öffnet aber leere Dateien nicht zum Lesen: Windows sperrt die (leeren)
+/// Sperrdateien einer offenen Datenbank verbindlich.
+///
+/// # Errors
+/// Fehlende oder nicht lesbare Datei.
+pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    if fs::metadata(path)?.len() == 0 {
+        return Ok(Vec::new());
+    }
+    fs::read(path)
+}
+
 /// Durchsucht `root` rekursiv (Inhalte, Namen, Linkziele). Symlinks werden nicht verfolgt.
 ///
 /// # Errors

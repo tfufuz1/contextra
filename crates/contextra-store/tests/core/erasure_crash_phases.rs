@@ -502,7 +502,7 @@ fn canary_hits(dir: &Path) -> Vec<PathBuf> {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 stack.push(path);
-            } else if std::fs::read(&path)
+            } else if contextra_testkit::canary::read_file(&path)
                 .unwrap()
                 .windows(CANARY.len())
                 .any(|w| w == CANARY)

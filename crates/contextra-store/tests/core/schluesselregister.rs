@@ -59,7 +59,7 @@ fn tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
                     .map(|(n, b)| (format!("{name}/{n}"), b)),
             );
         } else {
-            out.push((name, std::fs::read(path).unwrap()));
+            out.push((name, contextra_testkit::canary::read_file(&path).unwrap()));
         }
     }
     out.sort();

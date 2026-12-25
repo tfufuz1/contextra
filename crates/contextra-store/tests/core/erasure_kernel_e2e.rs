@@ -505,7 +505,7 @@ async fn test_e2e_erasure_lifecycle_and_canary_t_del_1() {
     for entry in std::fs::read_dir(dir.path()).unwrap() {
         let path = entry.unwrap().path();
         if path.is_file() {
-            let bytes = std::fs::read(&path).unwrap();
+            let bytes = contextra_testkit::canary::read_file(&path).unwrap();
             assert!(
                 !bytes.windows(canary.len()).any(|w| w == canary),
                 "Canary bytes found in {:?}",

@@ -113,7 +113,7 @@ fn scan_directory(root: &Path, needles: &[(&str, &[u8])]) -> (usize, u64, Vec<Re
     for path in &files {
         let rel = path.strip_prefix(root).unwrap_or(path);
         let structure = classify_structure(rel);
-        let bytes = std::fs::read(path).unwrap();
+        let bytes = contextra_testkit::canary::read_file(path).unwrap();
         total_bytes = total_bytes.saturating_add(bytes.len() as u64);
 
         // 1. Roher Byte-Scan (inkl. Case-insensitiv für Token-Normalisierung im Textindex).
@@ -655,7 +655,7 @@ async fn erase_unter_64_toten_eintraegen_hinterlaesst_keine_csg2_reste_nach_flus
 
     let mut csg2_text_checked = 0usize;
     for path in collect_files(dir.path()) {
-        let bytes = std::fs::read(&path).unwrap();
+        let bytes = contextra_testkit::canary::read_file(&path).unwrap();
         if !bytes.starts_with(b"CSG2") {
             continue;
         }
