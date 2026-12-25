@@ -20,7 +20,7 @@ ring = "2"
 default = ["ingest-office"]
 ingest-office = ["fmt-docx", "fmt-pdf", "fmt-email"]
 fmt-docx = ["zip-container", "xml"]
-fmt-pdf = ["dep:lopdf"]
+fmt-pdf = ["dep:lopdf", "dep:flate2", "dep:weezl"]
 fmt-email = ["dep:mail-parser"]
 zip-container = ["dep:zip"]
 xml = ["dep:quick-xml"]
@@ -39,6 +39,8 @@ encoding_rs = { workspace = true }
 zip = { workspace = true, optional = true }
 quick-xml = { workspace = true, optional = true }
 lopdf = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+weezl = { workspace = true, optional = true }
 mail-parser = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -46,6 +48,8 @@ criterion = { workspace = true }
 proptest = "1.4"
 zip = { workspace = true, default-features = false, features = ["deflate", "time"] }
 lopdf = { workspace = true }
+flate2 = { workspace = true }
+weezl = { workspace = true }
 
 [[bench]]
 name = "bm_ingest"

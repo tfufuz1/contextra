@@ -16,6 +16,7 @@
 //             kein Anspruch auf Erkennung.
 // STAND: TS:2026-10-31T00:00:00Z
 
+mod stream_end;
 pub mod text_processing;
 
 use std::cell::RefCell;
@@ -364,6 +365,9 @@ fn page_content(
             let plain = stream
                 .decompressed_content_with_limit(remaining)
                 .map_err(PageError::Pdf)?;
+            if !stream_end::is_complete(stream, remaining).map_err(PageError::Pdf)? {
+                return Err(PageError::Lost("komprimierter Inhalt ist abgeschnitten"));
+            }
             content.extend_from_slice(&plain);
         } else if stream.content.len() <= remaining {
             content.extend_from_slice(&stream.content);

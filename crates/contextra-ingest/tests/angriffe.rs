@@ -304,6 +304,55 @@ fn page(lines: &[&str]) -> Vec<u8> {
     s.into_bytes()
 }
 
+/// Seite „Hallo“, deren Inhaltsstrom durch den schon kodierten `stream` ersetzt ist.
+fn pdf_mit_strom(filter: &str, stream: Vec<u8>) -> Vec<u8> {
+    let mut doc = lopdf::Document::load_mem(&pdf(&[page(&["Hallo"])], None)).unwrap();
+    let (_, page_id) = doc.get_pages().into_iter().next().unwrap();
+    let content_id = doc.get_page_contents(page_id).into_iter().next().unwrap();
+    let content = doc
+        .get_object_mut(content_id)
+        .unwrap()
+        .as_stream_mut()
+        .unwrap();
+    content
+        .dict
+        .set("Filter", lopdf::Object::Name(filter.into()));
+    content.set_content(stream);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+/// zlib-Strom, der an einer Operatorgrenze abreißt: `Z_SYNC_FLUSH` ohne Ende.
+fn flate_abgerissen(content: &[u8]) -> Vec<u8> {
+    let mut packer = flate2::Compress::new(flate2::Compression::default(), true);
+    let mut out = Vec::with_capacity(content.len() + 64);
+    packer
+        .compress_vec(content, &mut out, flate2::FlushCompress::Sync)
+        .unwrap();
+    out
+}
+
+/// `B-613`: `lopdf` liefert aus einem abgerissenen Strom Teiltext ohne Fehler.
+#[test]
+fn pdf_abgerissener_flate_strom_ist_ein_fehler() {
+    let strom = flate_abgerissen(&page(&["Erste Zeile"]));
+    let err = extract(FormatId::Pdf, &pdf_mit_strom("FlateDecode", strom)).unwrap_err();
+    assert!(matches!(err, IngestError::Corrupt { .. }), "{err}");
+}
+
+#[test]
+fn pdf_abgerissener_lzw_strom_ist_ein_fehler() {
+    let content = page(&["Erste Zeile"]);
+    let ganz = weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8)
+        .encode(&content)
+        .unwrap();
+    assert!(extract(FormatId::Pdf, &pdf_mit_strom("LZWDecode", ganz.clone())).is_ok());
+    let halb = ganz.get(..ganz.len() - 4).unwrap().to_vec();
+    let err = extract(FormatId::Pdf, &pdf_mit_strom("LZWDecode", halb)).unwrap_err();
+    assert!(matches!(err, IngestError::Corrupt { .. }), "{err}");
+}
+
 #[test]
 fn pdf_inhaltsbombe_wird_vor_dem_dekodieren_begrenzt() {
     let mut content = page(&["Hallo"]);

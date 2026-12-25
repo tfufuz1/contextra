@@ -11,8 +11,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
 | `B-606` | P3 | Harte Speichergrenze für PDF im getrennten Prozess: `lopdf` umgeht den Ladefilter, wenn `/Length` in einen Objektstrom verweist. | Bedarf für PDF aus fremder Quelle | `D-220` | Statisch geprüft |
-| `B-609` | P2 | Fassade reicht `DocumentIr::warnings` als `IngestReport::warnings` durch (`contextra/src/ingest.rs`, Test `ps_ingest::warnungen_der_extraktion_stehen_im_bericht`): Code liegt uncommittet im Arbeitsbaum, nicht übersetzt. Offen: `cargo test -p contextra --test ps_ingest`, Rot-Probe, Clippy, Commit. CLI-Ausgabe siehe `contextra-cli`. | Freigabe für Cargo in der Fassade | — | Ungeprüft |
-| `B-613` | P2 | `formats/pdf`: Ein abgeschnittener oder defekter Flate-Seiteninhalt (`lopdf` `object.rs:decompress_zlib`, ebenso LZW) liefert Teilausgabe ohne Fehler. Endet sie an einer Operatorgrenze, fehlt Text ohne Meldung. Braucht eine eigene Prüfung des Stroms (etwa `flate2` als direkte Abhängigkeit). Auch Objektströme und Font-Ströme betroffen. | — | — | Statisch geprüft |
+| `B-613` | P3 | `formats/pdf`, Rest: Der Seiteninhalt prüft Flate und LZW auf das Stromende (`stream_end.rs`). Font- und `ToUnicode`-Ströme prüft niemand: abgeschnitten liefern sie falsche oder fehlende Zeichen ohne Meldung. Objektströme fallen nur auf, wenn ein benötigtes Objekt fehlt. | — | — | Statisch geprüft |
 | `B-614` | P3 | Bereits eingelesene PDF mit stillem Verlust bleiben unverändert im Bestand (gleicher Hash, `CHUNKER_VERSION` nicht erhöht), und `IngestReport::warnings` nennt unveränderte Quellen nicht erneut. | Bedarf | `B-609` | Statisch geprüft |
 
 ## Wissen für Änderungen

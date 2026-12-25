@@ -563,6 +563,7 @@ dependencies = [
  "contextra-types",
  "criterion",
  "encoding_rs",
+ "flate2",
  "lopdf",
  "mail-parser",
  "proptest",
@@ -571,6 +572,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "unicode-segmentation",
+ "weezl",
  "zip",
 ]
 
