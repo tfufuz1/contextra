@@ -332,6 +332,12 @@ Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand 
 
 **Fallstricke.** Punkt 6 prüfen, ob ein Poisonen zusätzliche Fehlerpfade im `CommitHandle` erzeugt. Zahlen des Audits (`N-01`: 77.596 / 311.068 / 1.244.956 Schlüssel je KeyRun, 64 B je Eintrag) gelten für 9S und sind in `B-543` zu übernehmen, nicht hier.
 
+## Windows (`B-771`, Stand 2026-12-25)
+
+- Ursachen im CI-Log: `CrashVfs` ohne Windows-Wurzeln (`contextra-testkit`), Test-Scans über die gesperrten `.dirlock`/`LOCK`, `\` in `tests/fault/loeschkette_reste.rs`, `/proc` in `tests/proc_resource_leaks.rs` (Replay-RSS jetzt nur Linux). Im Store-Code selbst wurde kein Windows-Fehler gefunden.
+- Unter Linux rot und nicht Teil von `B-771`: `b599_*` (`tests/core/loeschfrist.rs`, Verdrahtung offen), `crash_prefix_enumeration::p6_ci_aead`, `erase_purges_encrypted_text_segments_with_analyzer_fingerprint`, `t_enc_1_*`; in der Engine `matrix_verschluesselt_selber_prozess_und_neustart` (Positivkontrolle). Ohne Vergleichslauf am unveränderten Stand.
+- Ungeprüft auf Windows: nur `cargo check --target x86_64-pc-windows-gnu`. Erst der nächste CI-Lauf zeigt, ob Absturztests hinter dem `CrashVfs`-Fehler weitere Befunde verdeckt hatten.
+
 ## Wissen für Änderungen
 
 **Sperren und Aufräum-Arbeiter (`B-533`, `B-556`).** Neue Sperren sind `RankedMutex`/`RankedRwLock` (`src/lsm/ranked_mutex.rs`) und stehen mit Schachtelung im `LOCK_INVENTORY`; das gemeinsame `Drop` in `Held` nie entfernen, sonst lässt sich die Rangprüfung umgehen. Die Prüfung feuert erst bei der Codeerzeugung (Doctests `--doc`, nicht `check`). `PendingDelete` nimmt erst die Kandidaten, dann den Manifest-Stand, und hält `state` nie über I/O. Ein `PendingSignal::stop` ist endgültig.

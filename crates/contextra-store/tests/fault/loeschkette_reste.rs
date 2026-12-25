@@ -209,7 +209,9 @@ fn hits(disk: &Disk, needles: &[(&'static str, Vec<u8>)]) -> Vec<(String, &'stat
             .strip_prefix(disk.dir())
             .unwrap_or(&path)
             .display()
-            .to_string();
+            .to_string()
+            // `JOURNAL_FILES` schreibt `/`; Windows zeigt `\\`.
+            .replace('\\', "/");
         for (label, needle) in needles {
             let holds = |c: &Option<Vec<u8>>| c.as_deref().is_some_and(|b| contains(b, needle));
             if holds(&file.volatile) || holds(&file.durable) || contains(name.as_bytes(), needle) {

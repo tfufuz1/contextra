@@ -11,8 +11,11 @@
 )]
 mod support;
 
+#[cfg(target_os = "linux")]
 use bytes::Bytes;
-use contextra_ports::{CommitOutcome, CommitRequest, NoopCommitApplier, StagedOp, StorageEngine};
+use contextra_ports::StorageEngine;
+#[cfg(target_os = "linux")]
+use contextra_ports::{CommitOutcome, CommitRequest, NoopCommitApplier, StagedOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_types::{Result, TxId};
 use tempfile::TempDir;
@@ -122,6 +125,8 @@ async fn test_memory_rss_footprint_under_continuous_load() -> Result<()> {
     Ok(())
 }
 
+// Misst `VmHWM` aus `/proc`, das es nur unter Linux gibt.
+#[cfg(target_os = "linux")]
 /// Spitzen-RSS des eigenen Prozesses (`VmHWM` aus `/proc/self/status`, entspricht `ru_maxrss`) in Bytes.
 fn peak_rss_bytes() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
@@ -135,7 +140,9 @@ fn peak_rss_bytes() -> u64 {
     kib * 1024
 }
 
+#[cfg(target_os = "linux")]
 const RSS_CHILD_ENV: &str = "CONTEXTRA_REPLAY_RSS_CHILD_DIR";
+#[cfg(target_os = "linux")]
 /// WAL-Umfang für T-REPLAY-RSS-1 (PLAN WPS-08); 1 GiB über `CONTEXTRA_REPLAY_RSS_MIB`.
 #[allow(clippy::disallowed_methods)] // Teststeuerung über die Umgebung, nicht Kernlogik.
 fn replay_rss_wal_mib() -> u64 {
@@ -144,8 +151,11 @@ fn replay_rss_wal_mib() -> u64 {
         Err(_) => 256,
     }
 }
+#[cfg(target_os = "linux")]
 const REPLAY_RSS_BUDGET_MB: u64 = 64;
 
+// Misst `VmHWM` aus `/proc`, das es nur unter Linux gibt.
+#[cfg(target_os = "linux")]
 /// Kindprozess: öffnet den Store mit 64 MiB Budget und meldet den RSS-Zuwachs des Open.
 #[test]
 #[ignore = "nur als Kindprozess von t_replay_rss_1 aufgerufen"]
@@ -176,6 +186,8 @@ fn t_replay_rss_1_child() {
     println!("REPLAY_RSS frames={frames} before={before} after={after}");
 }
 
+// Misst `VmHWM` aus `/proc`, das es nur unter Linux gibt.
+#[cfg(target_os = "linux")]
 /// T-REPLAY-RSS-1 (WPS-08, I-STO-12): Replay eines großen WALs bleibt unter 64 MiB RSS-Zuwachs.
 #[test]
 fn t_replay_rss_1_streaming_replay_bounded() {
