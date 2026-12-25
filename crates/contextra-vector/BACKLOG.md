@@ -39,6 +39,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Zurückgezogene Knoten (`B-370`):** `retired_in_graph` und die Neubauschwelle zählen über `ImmutableHnswSegment::retired_nodes`, nie über den Slot-Bereich (er enthält auch schon ausgelassene Slots).
 - **Kalibrierung:** `BuildJob::with_ef_calibration` rechnet `ef` im Aufbau; `publish_build` übernimmt das Zertifikat ohne Rechnen unter der Schreibsperre der Engine.
 - **Recall-Sonde:** Gleichverteilte 128d-Zufallsvektoren erreichen beim Standard-`ef = 128` auch mit hnswlib nur 0,63; `hnsw_recall_probe` prüft Parität (Toleranz 0,05) und `>= 0,90` bei `ef = 400`.
+- **Graphparameter:** Die Segmente bauen mit `m = 16`, `ef_construction = 200` wie die hnswlib-Referenz. Mit 128 lag der Recall@10 bei 30k Zufallsvektoren und `ef = 400` bei 0,890 (Gate 0,90), mit 200 bei 0,913. Die Release-Gates laufen seit dem 2026-12-25 in `ci.yml`; Aufbauzeit mit 200 ist nicht gemessen.
 
 **Engine-Verdrahtung des Index-Caches (`B-356`/`B-43e`):**
 

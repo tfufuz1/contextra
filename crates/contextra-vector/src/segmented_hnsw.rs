@@ -106,7 +106,8 @@ pub(crate) fn segment_config(dim: usize, metric: DistanceMetric) -> HnswConfig {
         dimension: dim,
         distance_metric: metric,
         m: 16,
-        ef_construction: 128,
+        // Parität mit der hnswlib-Referenz des Recall-Gates (`tests/hnsw_recall_probe.rs`).
+        ef_construction: 200,
         ef_search: 64,
         ..HnswConfig::default()
     }
@@ -465,6 +466,8 @@ mod tests {
         );
     }
 
+    // Ein Zeitbudget sagt nur im Release-Build etwas aus.
+    #[cfg(not(debug_assertions))]
     #[test]
     #[ignore = "Langlauf-Set: Phase 2 Messung M-C2 (30k x 384d)"]
     fn settle_30k_unter_10s() {

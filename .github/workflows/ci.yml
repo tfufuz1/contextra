@@ -99,6 +99,10 @@ jobs:
       - name: Run ingest tests with all formats
         if: ${{ !cancelled() }}
         run: cargo test -p contextra-ingest --all-features --locked
+      # Die Recall-Gates laufen nur im Release-Build.
+      - name: Run vector recall gates (release)
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        run: cargo test -p contextra-vector --release --locked --test hnsw_recall_probe -- recall
       # Loom ist laut SPEC §10.1 ein Nightly-Check; nur unter Linux.
       - name: Run engine Loom models (cutover, vis table)
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
