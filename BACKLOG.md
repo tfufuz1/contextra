@@ -31,12 +31,12 @@ Zum Abschluss: E2E-Abnahme `B-1003` gegen das Release-Binary (`L-9`).
 
 Befunde aus der CI zu `2b8b1bdb8` (Lauf `51743666288`, 2026-12-25), die in die Löschkette gehören und noch nicht behoben sind:
 
-| ID | Prio | Befund | Evidenz |
-| --- | --- | --- | --- |
-| `B-769` | P1 | **Windows: `erase` und `verify-erased` scheitern bei geöffneter Datenbank.** Der Byte-Scan (`crates/contextra/src/erase.rs`, `for_each_file`/`scan_needles`) öffnet und liest auch die gesperrten Dateien `.dirlock` und `LOCK`; Windows sperrt verbindlich (`os error 33`). Betroffen u. a. `ps_loeschen` (18 rot), `erase_batch`, CLI `verify_erased`, MCP `contextra_erase` und Fristlauf. | Verifiziert (CI), Ursache statisch geprüft |
-| `B-770` | P1 | **Store-Differentialtest rot (Linux, blockierend):** `differential_redb_under_memory_pressure_large_values` meldet `I/O error: No such file or directory`; Proptest-Saat `cc 68584e822884ba000a85577d93416190776a217650de3f00da8cb8ee2a6031de`. Lokal nicht nachgestellt, Zusammenhang mit `b442712a6` ungeprüft. | Verifiziert (CI) |
-| `B-771` | P2 | **Weitere rote Store- und Engine-Tests auf Windows** (`contextra-store --lib`, `--test core`, `--test fault`, `contextra-engine --test erase*`, `commit_*`, `contextra-crypto --test key_provider`), nur teilweise durch `B-769` erklärt. Miri im Sanitizer-Lauf vom 2026-12-21 scheiterte außerdem an `parking_lot_core 0.9.12`. | Verifiziert (CI), nicht analysiert |
-| `B-772` | P0 | **Bau von `main` (`e2119e242`) repariert und die abgebrochene Aktivierung (`AP3` Teilschritt 8) fertiggestellt, 2026-12-25:** `B-599` verdrahtet; `fmt` und `wal_altsegment_0x01_…` behoben (fester Commit-Zeitstempel von 2023 machte die eingespielte MemTable überfällig); die Fassade bildet `doc_key` wieder wie der Store (MAC); Tests, die auf Store-Ebene Klartext schreiben, laufen auf einem übernommenen Bestand (`tests/support/bestand.rs`), weil ein neuer verschlüsselter Store sie nach `D-229` ablehnt. Verifiziert lokal unter Linux: `contextra-store` (`fault-injection`: `lib`, `core`, `fault`, `differential`, `sync_facade`, `txn`), `contextra-engine`, `contextra`, `clippy -D warnings` workspaceweit, Zero-Panic-Gate. Offen: CI ungeprüft; nur macOS rot `proc_resource_leaks` und `hnsw_build_runs_without_tokio_runtime`; Ingest-Messung zu Teilschritt 8 nicht gemacht; `AP7` wurde in der abgebrochenen Sitzung nicht begonnen. | Verifiziert (Linux, lokal); CI ungeprüft |
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-769` | P1 | **Windows: `erase` und `verify-erased` bei geöffneter Datenbank: behoben 2026-12-25 (`4c34c5d51`).** Die Byte-Scans öffnen leere Sperrdateien (`.dirlock`, `LOCK`) nicht mehr. Offen: Windows-CI-Lauf; `contextra-cli/tests/erase_batch.rs` schreibt Text nach `.dirlock` und wird dort voraussichtlich mit Exit 1 statt 7 scheitern. | — | CI zu `2b8b1bdb8` | Verifiziert |
+| `B-770` | P1 | **Flatternder Store-Differentialtest und HNSW-Tests (`edaf5554d`, `bd609eff3`):** Testfehler behoben, Differentialtest 10/10 grün. Offen: die Ursache des einmaligen `No such file or directory` aus der CI ist nicht nachgestellt. | — | CI zu `2b8b1bdb8` | Ungeprüft |
+| `B-771` | P2 | **Weitere rote Tests auf Windows: behoben 2026-12-25 (bis `d2015065d`)**, u. a. erkannte `CrashVfs` Windows-Wurzeln nicht. Offen: Windows-CI-Lauf; Miri an `parking_lot_core 0.9.12`. | — | CI zu `2b8b1bdb8` | Statisch geprüft |
+| `B-772` | P0 | **Bau von `main` (`e2119e242`) repariert und die abgebrochene Aktivierung (`AP3` Teilschritt 8) fertiggestellt, 2026-12-25:** `B-599` verdrahtet; `fmt` und `wal_altsegment_0x01_…` behoben (fester Commit-Zeitstempel von 2023 machte die eingespielte MemTable überfällig); die Fassade bildet `doc_key` wieder wie der Store (MAC); Tests, die auf Store-Ebene Klartext schreiben, laufen auf einem übernommenen Bestand (`tests/support/bestand.rs`), weil ein neuer verschlüsselter Store sie nach `D-229` ablehnt. Verifiziert lokal unter Linux: `contextra-store` (`fault-injection`: `lib`, `core`, `fault`, `differential`, `sync_facade`, `txn`), `contextra-engine`, `contextra`, `clippy -D warnings` workspaceweit, Zero-Panic-Gate. Offen: CI ungeprüft; nur macOS rot `proc_resource_leaks` und `hnsw_build_runs_without_tokio_runtime`; Ingest-Messung zu Teilschritt 8 nicht gemacht; `AP7` wurde in der abgebrochenen Sitzung nicht begonnen. Offen: CI-Lauf; verschlüsselte Store-Tests laufen auf einem übernommenen Bestand und decken den strengen neuen Store nicht ab (Umstellung auf versiegeltes Schreiben). | — | CI zu `e2119e242` | Verifiziert |
 
 ## Aufträge des Besitzers: Stand und offene Arbeit (2026-12-25)
 
@@ -48,7 +48,7 @@ Befunde aus der CI zu `2b8b1bdb8` (Lauf `51743666288`, 2026-12-25), die in die L
 | --- | --- | --- | --- |
 | 1 | Contextra 1.0 produktionsreif: Wellen 0 bis 6 mit Sonnet-Implementierern, Haiku-Zuarbeit, Review-Gate. Priorität Löschkette → Dauerhaftigkeit → Retrieval → Altlasten | „Wellen-Protokoll“ | Welle 1 läuft |
 | 2 | Vollständige Löschkette (Gate A-9): `AP0` bis `AP8`, `L-1` bis `L-9`, je mit Rot-Probe | „Auftrag Löschkette“, `SPEC §9.2.1` | `AP3` Teilschritt 8 aktiviert (`B-772`); Abnahme der Teilschritte 4 bis 7 und Ingest-Messung offen |
-| 3 | Löschung nach dem Prüfbericht sauber dokumentieren und implementieren | „Maßnahmen aus dem Prüfbericht“, `docs/kontext/pruefbericht-2026-12-24.md` (lokal) | offen, s. u. |
+| 3 | Löschung nach dem Prüfbericht sauber dokumentieren und implementieren | „Maßnahmen aus dem Prüfbericht“, `docs/kontext/pruefbericht-2026-12-24.md` (nur lokal, im Repository nicht vorhanden) | offen, s. u. |
 | 4 | Google Colab einbinden, System vollständig test- und messbar machen | [`tools/bench/README.md`](tools/bench/README.md) „Google Colab“, `B-49` | Verbindung steht, noch kein Lauf nachgewiesen |
 | 5 | Push nach erledigten Aufgaben ohne Rückfrage | `D-228` (Nachtrag) | gilt |
 
@@ -85,7 +85,7 @@ Vorgaben, die für alles gelten: Implementierung läuft ohne Rückfragen weiter;
 
 ### Danach: nächste Schritte in dieser Reihenfolge
 
-1. **Frage an den Besitzer:** Soll der Wortlaut des Prüfberichts (`docs/kontext/pruefbericht-2026-12-24.md`) ins öffentliche Repository? Bis dahin nicht committen.
+1. **Frage an den Besitzer:** Soll der Wortlaut des Prüfberichts (`docs/kontext/pruefbericht-2026-12-24.md`, im Repository nicht vorhanden) ins öffentliche Repository? Bis dahin nicht committen.
 2. **`AP3` Abnahme** (`D-229`, „Teilschritt 8: Stand“): Teilschritte 4 bis 7 (`ab587d2fd`) gegen ihre Abnahmezeilen mit Rot-Probe prüfen, Ingest-Messung (`B-308`).
 3. **`AP4`** LegalHold vor jedem Widerruf (`Restricted`, Rust-API, CLI, MCP).
 4. **`AP5`** Widerruf und `DeletionProof` v4, `verify-proof`; darin Algorithmus-Kennung `B-313` **vor** dem Einfrieren des Formats und Negativprobe `B-314`.
