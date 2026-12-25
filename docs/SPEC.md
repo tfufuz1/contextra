@@ -499,11 +499,19 @@ Vollständig optional, Default aus, ≤ 2 % CPU-Budget, verpflichtender Schatten
    - `LegalHold` führt zu `EraseStage::Restricted` (mit `Hold-DEK`-Umschlüsselung) und protokolliert `ErasureException::LegalHold` im `DeletionProof`.
 7. **Garantiegrenze (verbindlich für alle Produkttexte, `D-101`, `D-193`, `D-211`, `B-5`):** Die Byte-Verifikation gilt ausschließlich für aktive Dateien im `data_dir`. **Nicht erfasst** sind Dateisystem-Journals (`ext4 jbd2`), Copy-on-Write-Snapshots (ZFS, btrfs, APFS, ReFS), SSD-/eMMC-Wear-Leveling/FTL-Reserveblöcke, OS-Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Backups/Checkpoints und Caches externer Inferenzdienste. Diese Ebenen werden durch das zweistufige Modell adressiert: Subject-DEK-`CryptoShred` gemäß **NIST SP 800-88 Rev. 2** (26.09.2025, *Cryptographic Erase* als anerkanntes *Purge*-Verfahren bei ≥ 128 Bit Schlüsselstärke) und **BSI IT-Grundschutz CON.6** **kombiniert mit** physischer FADE-Bereinigung aktiver Dateien. Eigene Schlussfolgerung, keine Vorgabe und keine Bestätigung für eingebettete Speicher: Die **EDPB Guidelines 02/2025 Version 2.0** (07.07.2026) behandeln die Verarbeitung über Blockchains; daraus übertragen wir, dass verschlüsselte personenbezogene Daten personenbezogen bleiben und Schlüsselvernichtung allein die physische Bereinigung aktiver Dateien nicht ersetzt und **DIN EN ISO/IEC 27555:2025-09** — **unter der expliziten Betriebsvoraussetzung**, dass `keys/subjects.kdb` (und `Kind 4`-Caches) nicht gemeinsam mit dem Daten-Backup archiviert werden. `erase --stage purged` ändert exportierte Offline-Backups nicht rückwirkend; bei Totalverlust des `data_dir` schützt das extern signierte **`ErasureLedger`** per Pre-Open-Löschreplay in `Health::RestoreSanitizing` (`INV-BACKUP-1`).
 
+**Ist zu Nr. 1 bis Nr. 7 (Statisch geprüft am Stand `31e5a2a2a`); die Punkte oben sind sonst Vertrag, keine Zusage über den Code:**
+
+- Kein Löschweg widerruft einen Schlüssel (`B-308`, `B-573`); die Stufe `CryptoErased` lehnt ab. `Purged` beruht auf physischer Entfernung, Grundlage nach Nr. 4 (`D-226`). Die Registratur für Schlüssel je Dokument ist im Bau (`D-229`).
+- `DeletionProof` v4 ist als Format in `contextra-crypto` vorhanden, aber an keinen Löschweg angeschlossen; `contextra verify-proof` gibt es nicht.
+- Kein Löschweg erzeugt `Restricted`, `LegalHold` sperrt und schlüsselt nichts um.
+- Das `ErasureLedger` und der Löschreplay beim Öffnen gibt es nicht: **Eine zurückgespielte Sicherung macht spätere Löschungen rückgängig** (Betrieb: [`BETRIEB-LOESCHUNG.md`](BETRIEB-LOESCHUNG.md)).
+- `drop_collection` ist nicht unterstützt.
+
 ### 9.2.1 Oberste Priorität: saubere Löschkette ohne Reste (`D-224`)
 
 Arbeit an diesen Kriterien geht jeder anderen P0- und P1-Arbeit vor. „Rest“ heißt Text, Metadaten, URI, Dokumentschlüssel, Terme oder Vektorbytes einer gelöschten Quelle, auch als ungeschlüsselter Hash, in einer aktiven Datei im `data_dir`. Die Grenze aus §9.2 Nr. 7 gilt; darüber hinaus wird nichts zugesagt.
 
-**Die Tabelle ist Soll.** Kein Kriterium ist vollständig nachgewiesen. **Ist (Audit am Stand `a183a5d01`, Statisch geprüft):** `Purged` scheitert im verschlüsselten Store, `CryptoShred` und `DeletionProof` v4 sind nicht an den Store angeschlossen, `drop_collection` ist nicht unterstützt, die E2E-Abnahme ist nicht grün. Offene Punkte: Wurzel-`BACKLOG.md`, Abschnitt „Löschkette“.
+**Die Tabelle ist Soll.** Kein Kriterium ist vollständig nachgewiesen. **Ist (Stand `31e5a2a2a`):** `Purged` gelingt auch im verschlüsselten Store, dort mit `basis=seal`; `CryptoShred`, `DeletionProof` v4, `LegalHold` und `drop_collection` fehlen (siehe §9.2); die E2E-Abnahme ist noch nicht vollständig grün (`B-1004`). Offene Punkte: Wurzel-`BACKLOG.md`, Abschnitt „Löschkette“.
 
 | # | Kriterium (prüfbar) |
 | --- | --- |
