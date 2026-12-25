@@ -337,6 +337,8 @@ Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand 
 
 **Journal der Löschaufträge (`B-564`, 2026-12-25).** Nur `forget_completed` verwirft beendete Pläne; `complete` verdichtet nicht mehr. Offene und unbestätigte Pläne zählen gemeinsam gegen `max_open_jobs` (64), darüber liefert `accept` `Busy`; die Engine holt dann die Folgeschritte nach. Grenze: 64 Pläne zu je höchstens 1 MiB Schlüsselmustern. Wer den Kern direkt treibt, muss `forget_completed_erasures` aufrufen. Tests `core::erasure_kernel_e2e::{journalverdichtung_behaelt_unbestaetigte_plaene, unbestaetigte_plaene_sind_begrenzt}` (vor dem Fix rot).
 
+**Flackernder Löschtest (Befund 2026-12-25, offen).** `fault::loeschkette_reste::frist_entfernt_geloeschte_manifeste_ohne_erase` (`L-4`, `B-593`) scheitert einzeln in etwa zwei von drei Läufen, auch auf `dc01707bf`: URI und Inhalts-Hash liegen nach `run_deadline_maintenance` noch in `sst-…0001.sst`. Ursache ungeklärt, ein echter Fristrest ist nicht ausgeschlossen.
+
 **Katalog-Version (`ACT8`).** `PutManifest` zählt `max(Katalog oder version_floor + 1, Version im Manifest)`: Nach Absturz zwischen WAL-Schnitt und `MANIFEST`-Satz kennt der Replay die Quelle noch, die Zulassung hatte sie schon vergessen.
 
 **Siegel und Datenverzeichnis (`B-571`).** `src/erasure/inventory.rs` hält die Positivliste; eine neue Dateiart muss dort stehen, sonst verweigert jeder Löschlauf das Siegel (`ErasureError::Io` mit Dateinamen). Auch Reste in `staging/` verweigern es, ein laufender Merge macht den Versuch also wiederholbar. Einen eigenen Katalog-Zeugen gibt es nicht: Der WAL-Schnitt vergisst die Quellen und entfernt alte Stände.

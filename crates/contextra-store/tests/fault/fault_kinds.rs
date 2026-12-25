@@ -563,6 +563,8 @@ async fn loeschjournal_bleibt_nach_vielen_auftraegen_beschraenkt() {
             .await
             .expect("accept");
         finish_erasure(&s, id, &scope).await.expect("erase");
+        // Wie die Engine nach dem Löschbeleg; unbestätigt gilt die Grenze aus `B-564`.
+        s.forget_completed_erasures().await.expect("forget");
     }
     let journal = disk.dir().join("erasure").join("journal.log");
     let len = disk
