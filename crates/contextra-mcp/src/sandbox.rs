@@ -172,7 +172,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
                 "collection":{"type":"string"}, "id":{"type":"string"},
                 "ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256},
                 "reason":{"type":"string","enum":["user_request","legal_request","retention_expiry","operator_action","tenant_offboarding"]},
-                "await":{"type":"string","enum":["accepted","gated","purged"],"default":"gated"},
+                "await":{"type":"string","enum":["accepted","gated","purged"],"default":"purged"},
                 "derived":{"type":"string","enum":["reject","cascade","keep"],"default":"reject","description":"Documents derived from the target: reject the erase, erase them too, or keep them explicitly."},
                 "confirm":{"type":"boolean"}
             }, "required":["scope","reason","confirm"]

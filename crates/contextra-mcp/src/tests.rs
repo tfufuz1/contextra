@@ -1663,3 +1663,249 @@ async fn gescheiterter_bereinigungslauf_bleibt_sichtbar() {
     );
     assert!(status["purge_error"].is_string(), "{status}");
 }
+
+/// `B-813` & `#A10`: Unbekannte Ausnahmen dürfen nie als leere Liste `[]` erscheinen,
+/// `contextra_erase_status` meldet `unchecked_own_keys` bei `unknown` mit vorhandenen Belegen,
+/// und `EraseStage::Restricted` zählt als `gated` mit `restricted = true`.
+#[tokio::test]
+async fn b813_mcp_reports_exceptions_unknown_and_unchecked_own_keys() {
+    // 1. `exceptions_unknown` in `format_erase_response` (wie CLI `output.rs`).
+    let mut unknown_only = contextra::EraseReport::default();
+    unknown_only.stage = Some(contextra::EraseStage::Purged);
+    unknown_only.exceptions_unknown = true;
+    let resp_unknown = crate::tools_erase::format_erase_response(&unknown_only, true, None);
+    assert_eq!(resp_unknown["exceptions_unknown"], true, "{resp_unknown}");
+    assert_eq!(
+        resp_unknown["exceptions"],
+        json!(["unknown"]),
+        "{resp_unknown}"
+    );
+    assert_eq!(resp_unknown["gated"], true, "{resp_unknown}");
+    assert_eq!(resp_unknown["restricted"], false, "{resp_unknown}");
+
+    let mut mixed = contextra::EraseReport::default();
+    mixed.stage = Some(contextra::EraseStage::Purged);
+    mixed.exceptions_unknown = true;
+    mixed
+        .exceptions
+        .push(contextra::ErasureException::OutOfScopeExternalCopies);
+    let resp_mixed = crate::tools_erase::format_erase_response(&mixed, true, None);
+    assert_eq!(resp_mixed["exceptions_unknown"], true, "{resp_mixed}");
+    assert_eq!(
+        resp_mixed["exceptions"],
+        json!(["OutOfScopeExternalCopies", "unknown"]),
+        "{resp_mixed}"
+    );
+
+    // `#A10`: `EraseStage::Restricted` zählt bei `gated` mit und setzt `restricted = true`.
+    let mut restricted = contextra::EraseReport::default();
+    restricted.stage = Some(contextra::EraseStage::Restricted);
+    let resp_restricted = crate::tools_erase::format_erase_response(&restricted, true, None);
+    assert_eq!(resp_restricted["state"], "restricted", "{resp_restricted}");
+    assert_eq!(resp_restricted["gated"], true, "{resp_restricted}");
+    assert_eq!(resp_restricted["restricted"], true, "{resp_restricted}");
+    assert_eq!(resp_restricted["purged"], false, "{resp_restricted}");
+    assert_eq!(
+        resp_restricted["exceptions_unknown"], false,
+        "{resp_restricted}"
+    );
+
+    // 2. `unchecked_own_keys` in `contextra_erase_status`.
+    let (base, _tmp) = create_mock_server_with_write(true).await;
+    let server =
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true);
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "b813-doc", "text": "Inhalt fuer B-813 Pruefung"}),
+            ))
+            .await,
+    );
+
+    // Vor jeglicher Löschung gibt es keine Belege: `unchecked_own_keys` ist `false`.
+    let before = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase_status",
+                json!({"id": "nie-gesehen"}),
+            ))
+            .await,
+    );
+    assert_eq!(before["state"], "unknown", "{before}");
+    assert_eq!(before["unchecked_own_keys"], false, "{before}");
+
+    // Nach einer physischen Löschung führt der Store Belege.
+    let erased = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase",
+                json!({
+                    "scope": "document",
+                    "id": "b813-doc",
+                    "reason": "user_request",
+                    "await": "purged",
+                    "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(erased["purged"], true, "{erased}");
+    assert_eq!(erased["exceptions_unknown"], false, "{erased}");
+    assert_eq!(erased["restricted"], false, "{erased}");
+
+    let known = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase_status",
+                json!({"id": "b813-doc"}),
+            ))
+            .await,
+    );
+    assert_eq!(known["state"], "purged", "{known}");
+    assert_eq!(known["unchecked_own_keys"], false, "{known}");
+
+    let after = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase_status",
+                json!({"id": "nie-gesehen"}),
+            ))
+            .await,
+    );
+    assert_eq!(after["state"], "unknown", "{after}");
+    assert_eq!(after["unchecked_own_keys"], true, "{after}");
+}
+
+/// `#A1` (Privacy by Default, Art. 25 Abs. 2 DSGVO): `contextra_erase` ohne `await` bereinigt
+/// physisch (`purged`) statt nur auszublenden (`gated`); explizites `await: "gated"` bleibt
+/// wählbar.
+#[tokio::test]
+async fn a1_mcp_erase_defaults_to_purged_not_gated() {
+    const MARKE: &str = "kanarie-a1-privacy-by-default-99104";
+    let (base, tmp) = create_mock_server_with_write(true).await;
+    let server =
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true);
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "a1-default", "text": MARKE}),
+            ))
+            .await,
+    );
+    assert!(
+        contextra::scan_bytes(tmp.path(), MARKE).expect("scan").hits > 0,
+        "Dokument muss vor dem Löschen auf der Platte stehen"
+    );
+
+    // Ohne `await`-Parameter: Standard muss `purged` sein.
+    let res_default = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase",
+                json!({
+                    "scope": "document",
+                    "id": "a1-default",
+                    "reason": "user_request",
+                    "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(res_default["ok"], true, "{res_default}");
+    assert_eq!(res_default["state"], "purged", "{res_default}");
+    assert_eq!(res_default["purged"], true, "{res_default}");
+    assert_eq!(res_default["gated"], true, "{res_default}");
+    assert_eq!(res_default["restricted"], false, "{res_default}");
+    assert_eq!(
+        contextra::scan_bytes(tmp.path(), MARKE).expect("scan").hits,
+        0,
+        "Default-Löschung muss Bytes physisch entfernen"
+    );
+
+    // Explizites `await: "gated"` bleibt unterstützt.
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "a1-gated", "text": "explizit-gated-inhalt-99105"}),
+            ))
+            .await,
+    );
+    let res_gated = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase",
+                json!({
+                    "scope": "document",
+                    "id": "a1-gated",
+                    "reason": "user_request",
+                    "await": "gated",
+                    "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(res_gated["ok"], true, "{res_gated}");
+    assert_eq!(res_gated["state"], "gated", "{res_gated}");
+    assert_eq!(res_gated["gated"], true, "{res_gated}");
+    assert_eq!(res_gated["purged"], false, "{res_gated}");
+}
+
+/// `#A10`: `scope: "tenant"` meldet ehrlich `CapabilityUnsupported` statt eines fehlenden
+/// Bestätigungstokens.
+#[tokio::test]
+async fn a10_mcp_tenant_scope_reports_capability_unsupported() {
+    let (base, _tmp) = create_mock_server_with_write(true).await;
+    let server =
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true);
+
+    let resp = server
+        .handle(make_request(
+            "contextra_erase",
+            json!({
+                "scope": "tenant",
+                "reason": "tenant_offboarding",
+                "confirm": true
+            }),
+        ))
+        .await;
+    assert!(resp.result.is_none(), "{:?}", resp.result);
+    let err = resp.error.expect("tenant scope muss abgelehnt werden");
+    assert!(
+        err.message.contains("Capability unsupported"),
+        "erwartet CapabilityUnsupported, erhalten: {}",
+        err.message
+    );
+    assert!(
+        err.message.contains("mcp.erase.tenant"),
+        "erwartet Capability-Kennung, erhalten: {}",
+        err.message
+    );
+    assert!(
+        !err.message.contains("confirmation token"),
+        "darf keinen fehlenden Bestätigungstoken vortäuschen: {}",
+        err.message
+    );
+
+    // Auch `dry_run` nutzt `target()` und meldet konsistent `CapabilityUnsupported`.
+    let dry_resp = server
+        .handle(make_request(
+            "contextra_erase_dry_run",
+            json!({ "scope": "tenant" }),
+        ))
+        .await;
+    let dry_err = dry_resp
+        .error
+        .expect("tenant dry_run muss abgelehnt werden");
+    assert!(
+        dry_err.message.contains("Capability unsupported")
+            && dry_err.message.contains("mcp.erase.tenant"),
+        "unerwarteter Fehler bei dry_run: {}",
+        dry_err.message
+    );
+}

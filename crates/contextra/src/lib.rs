@@ -306,6 +306,13 @@ impl Contextra {
 
     /// Löscht eine Quelle (Pfad wie beim Einlesen). Mit `soft` wird sie nur ausgeblendet,
     /// sonst physisch entfernt und der Datenordner nachgeprüft.
+    ///
+    /// # Betreiberpflicht (`B-766`)
+    /// Die Bibliothek kennt keine Personen- oder Betroffenenkennungen und löscht
+    /// ausschließlich nach Quelle oder Dokumentschlüssel. Die Zuordnung betroffener Personen
+    /// zu allen relevanten Quellen und Dokumentschlüsseln (einschließlich beiläufiger
+    /// Erwähnungen) führt die Host-Anwendung selbst; Originaldateien außerhalb des `data_dir`
+    /// entfernt Contextra nicht.
     pub async fn delete_source(
         &self,
         collection: &CollectionName,
@@ -333,6 +340,11 @@ impl Contextra {
     /// einer Collection oder (`None`) in allen. Ohne Löschbeleg ist das Ergebnis „unbekannt“,
     /// nie `Purged`.
     ///
+    /// # Betreiberpflicht (`B-766`)
+    /// Geprüft wird ausschließlich nach Quelle oder Dokumentschlüssel, nicht nach Personen.
+    /// Dokumente, die mit eigenem [`DocKey`] gespeichert wurden, sind nach der Löschung nur
+    /// über diesen Schlüssel als `source` prüfbar ([`VerifyReport::unchecked_own_keys`]).
+    ///
     /// # Fehler
     /// `InvalidInput` bei leerer Quelle, `NotFound` für eine unbekannte Collection.
     pub async fn verify_erased(
@@ -358,6 +370,11 @@ impl Contextra {
 
     /// Löscht mehrere Quellen: physisch in **einem** Löschauftrag (`soft = false`) oder nur
     /// logisch. Eine unbekannte Quelle bricht den Stapel nicht ab.
+    ///
+    /// # Betreiberpflicht (`B-766`)
+    /// Contextra bietet keine personenbezogene Suche: Die Zuordnung betroffener Personen zu
+    /// den zu löschenden Quellen oder Dokumentschlüsseln (`EraseSelection`) führt die
+    /// Host-Anwendung selbst. Originaldateien außerhalb des `data_dir` bleiben unberührt.
     ///
     /// # Fehler
     /// `InvalidInput` bei mehr als [`MAX_ERASE_BATCH_DOCS`] Quellen oder Schlüsseln; Commit- und Kernfehler

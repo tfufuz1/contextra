@@ -15,7 +15,7 @@
 | `erase --resume`, `Contextra::resume_erasures` | Setzt angenommene, offene Löschungen fort; ein geöffneter Prozess tut das auch selbst | `crates/contextra-engine/src/engine.rs:379` |
 | `contextra verify-erased <QUELLE>` | Prüft Löschbeleg und Bestand: Exit `0` belegt, `3` unbekannt, `7` vorhanden oder offen | `crates/contextra-cli/src/commands.rs:322-326` |
 
-Die MCP-Löschwerkzeuge sind nur in `contextra mcp --allow-write --allow-erase` einschaltbar (`crates/contextra-cli/src/mcp.rs:49`), nicht im Binary `contextra-mcp-server`.
+Die MCP-Löschwerkzeuge sind über `contextra mcp --allow-write --allow-erase` (`crates/contextra-cli/src/mcp.rs:49`) und ebenso über das Binary `contextra-mcp-server --allow-write --allow-erase` (`crates/contextra-mcp/src/bin/contextra-mcp-server.rs`, `B-811`) einschaltbar; beide öffnen den Store mit `with_erase_reserve(true)` und unterstützen `--data-dir` (mit `CONTEXTRA_DATA_DIR`-Fallback). `contextra_erase` nutzt standardmäßig `await = "purged"` (`#A1`).
 
 **Was ein Nachweis sagt:**
 
@@ -37,6 +37,10 @@ Die MCP-Löschwerkzeuge sind nur in `contextra mcp --allow-write --allow-erase` 
 
 Die Byte-Prüfung gilt **ausschließlich für aktive Dateien im `data_dir`**. Nicht erfasst sind Dateisystem-Journale, Copy-on-Write-Snapshots, SSD-/eMMC-Reserveblöcke (Wear-Leveling/FTL), Swap, Core-Dumps, Prozessspeicher bis zur Freigabe, externe Sicherungen und Checkpoints sowie Caches externer Inferenzdienste. Auch im `data_dir` ist die Prüfung eine Stichprobe (Abschnitt 1).
 
+### 3.1 Restrisiko: Metadaten- und Chiffretextlängen-Leakage
+
+Auch bei aktivierter Verschlüsselung im Ruhezustand bleiben Metadaten außerhalb der verschlüsselten Payloads im `data_dir` beobachtbar: Dateianzahl, Dateigrößen, Zeitstempel, Verzeichnisstruktur, Segment- und Datei-Wachstum sowie Chiffretextlängen können Rückschlüsse auf Dokumentgrößen, Bestandsvolumen oder Löschaktivitäten zulassen. Ebenso enthalten Löschbelege und das Löschjournal zwar keinen Klartext, aber pseudonymisierte Metadaten (Auftrags-IDs, Zeitstempel, Ausnahmen, schlüsselbezogene Einträge; vgl. `B-764`). Das `data_dir` muss daher durch enge Dateisystemrechte (`0700`), Zugriffsbeschränkung auf Host-Ebene und Festplattenverschlüsselung (FDE) vor unbefugter Einsicht geschützt werden.
+
 ## 4. Pflichten des Betreibers
 
 ### 4.1 Fristlauf einplanen
@@ -53,7 +57,7 @@ Unabhängig davon verdichtet ein geöffneter Store eigene Grabsteine und Altfass
 
 ### 4.2 Zuordnung Person → Quelle
 
-Gelöscht wird nach Quelle oder Dokumentschlüssel. Welche Quellen eine Person betreffen, auch beiläufig erwähnt, muss die Host-Anwendung selbst führen (`B-766`). Ein Dokument mit eigenem Schlüssel findet `verify-erased` nur über diesen Schlüssel, nicht über die Quelle (`B-763`). Die Originaldateien außerhalb des `data_dir` löscht Contextra nicht.
+Gelöscht wird nach Quelle oder Dokumentschlüssel. Welche Quellen eine Person betreffen, auch beiläufig erwähnt, muss die Host-Anwendung selbst führen (`B-766`; ebenso in der Rustdoc-API von `crates/contextra/src/lib.rs` und `crates/contextra/src/erase.rs` festgehalten). Ein Dokument mit eigenem Schlüssel findet `verify-erased` nur über diesen Schlüssel, nicht über die Quelle (`B-763`). Die Originaldateien außerhalb des `data_dir` löscht Contextra nicht.
 
 ### 4.3 Sicherungen, Schlüssel, Wiederherstellung
 
@@ -77,6 +81,15 @@ Ist ein Embedder konfiguriert, erhält er Textabschnitte und Suchanfragen. Conte
 ### 4.6 Abgeleitete Dokumente (`DerivedPolicy`)
 
 Vorgabe ist `Reject`: Die Löschung wird abgewiesen, solange Ableitungen bestehen. `Cascade` (`--cascade`) löscht sie mit, `Keep` (`--keep-derived`) behält sie, ohne gesonderte Bestätigung (`B-765`). `Keep` nur, wenn die Ableitung keinen Personenbezug trägt oder eine eigene Rechtsgrundlage hat; das prüft der Betreiber. Erkannt werden nur Ableitungen, die als solche (`derived_from`) eingetragen sind (`crates/contextra-engine/src/collection/relations.rs:469`). Eine ohne diesen Eintrag gespeicherte Zusammenfassung bleibt liegen.
+
+### 4.7 Rollenabgrenzung und rechtliche Rahmenbedingungen (keine Rechtsberatung)
+
+Die folgenden Hinweise dienen der technischen und organisatorischen Einordnung beim Betrieb und ersetzen keine Rechtsberatung:
+
+- **Rollenabgrenzung (reine On-Premise-Software):** Contextra ist eine lokal eingebettete Bibliothek bzw. On-Premise-Software ohne Telemetrie, ohne Fernwartung, ohne Cloud-Steuerungsebene und ohne Key-Escrow. Der Hersteller erhält keinen Zugriff auf Daten, Schlüssel oder Systeme des Betreibers und handelt nicht als Auftragsverarbeiter. Rechtsgrundlagen, Betroffenenrechte, Aufbewahrungs- und Löschkonzept liegen vollständig beim Betreiber (sowie ggf. bei von ihm angebundenen externen Inferenzdiensten, Abschnitt 4.5).
+- **§ 35 Abs. 1 BDSG unanwendbar:** Bei regulärem digitalem RAG- und Datenbankbetrieb (elektronische, automatisierte Datenverarbeitung) greift die Ausnahme des § 35 Abs. 1 BDSG („nicht automatisierte Datenverarbeitung“ bzw. unverhältnismäßig hoher Aufwand aufgrund der besonderen Art der Speicherung) grundsätzlich **nicht**. Ein Verzicht auf die physische Löschung im `data_dir` lässt sich nicht auf § 35 Abs. 1 BDSG stützen.
+- **Gesetzliche Aufbewahrungsfristen (BEG IV):** Seit dem Vierten Bürokratieentlastungsgesetz (BEG IV) beträgt die handels- und steuerrechtliche Aufbewahrungsfrist für **Buchungsbelege** grundsätzlich **8 Jahre** (statt zuvor 10 Jahre; § 257 HGB, § 147 AO; andere Unterlagen wie Jahresabschlüsse und Handelsbücher weiterhin 10 Jahre, Geschäftsbriefe 6 Jahre). Da Contextra noch keinen `Legal Hold` unterstützt (Abschnitt 2), darf der Betreiber aufbewahrungspflichtige Unterlagen nicht dem automatischen oder manuellen Löschpfad aussetzen und muss sie organisatorisch getrennt bzw. in geeigneten Archivsystemen vorhalten.
+- **EU AI Act — Log-Aufbewahrung (6 Monate):** Die Pflicht zur mindestens **6-monatigen Aufbewahrung** automatisch erzeugter Logs (Art. 12, Art. 19, Art. 26 Abs. 6 Verordnung (EU) 2024/1689) gilt **nur für Hochrisiko-KI-Systeme** (ab dem **02.12.2027**). Allgemeine RAG-Einsätze außerhalb des Hochrisiko-Bereichs fallen nicht automatisch darunter; die Einstufung des Gesamtsystems obliegt dem Betreiber.
 
 ## 5. Alarme
 

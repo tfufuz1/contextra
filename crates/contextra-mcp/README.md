@@ -30,7 +30,7 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
   - `contextra_create_collection`: Neue Kollektion anlegen
   - `contextra_drop_collection`: noch nicht unterstützt, meldet einen Fehler und löscht nichts
 - **Physisches Löschen (`--allow-erase` + `confirm: true`):**
-  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`). `state` ist `null`, sobald ein Dokument scheitert; `derived` (`reject`/`cascade`/`keep`) entscheidet über abgeleitete Dokumente, `exceptions` nennt die Ausnahmen aus dem Siegel. Keine Kryptolöschung, kein signierter Beleg; Grenzen: [`docs/BETRIEB-LOESCHUNG.md`](../../docs/BETRIEB-LOESCHUNG.md). Einschaltbar nur über `contextra mcp --allow-write --allow-erase`, nicht im Binary `contextra-mcp-server`
+  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`). `state` ist `null`, sobald ein Dokument scheitert; `derived` (`reject`/`cascade`/`keep`) entscheidet über abgeleitete Dokumente, `exceptions` nennt die Ausnahmen aus dem Siegel. Keine Kryptolöschung, kein signierter Beleg; Grenzen: [`docs/BETRIEB-LOESCHUNG.md`](../../docs/BETRIEB-LOESCHUNG.md). Einschaltbar über `--allow-write --allow-erase` (in `contextra mcp` und `contextra-mcp-server`)
 
 (`contextra_forget` wurde entfernt; vgl. `test_contextra_forget_removed_and_rejected`.)
 

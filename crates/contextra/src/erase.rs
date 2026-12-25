@@ -12,6 +12,16 @@
 //! Die Phasen davor führt die Engine aus. Diese Schicht liefert allein den Befund für die
 //! Löschbelege ([`record_check`]); bricht sie vorher ab, bleibt der Beleg „Scan offen“ und
 //! stützt sich auf das Siegel (`D-226`). Verschlüsselt gibt es nur diese Grundlage.
+//!
+//! ## Betreiberpflicht: Zuordnung Person → Quelle (`B-766`)
+//!
+//! Die Bibliothek bietet keine personenbezogene Suche: Löschen und Prüfen arbeiten
+//! ausschließlich über Quellen (Dateipfad/URI) oder Dokumentschlüssel ([`DocKey`]). Welche
+//! Quellen oder Schlüssel eine betroffene Person enthalten (einschließlich beiläufiger
+//! Erwähnungen), muss die Host-Anwendung selbst pflegen. Originaldateien außerhalb des
+//! `data_dir` entfernt Contextra nicht; gelöschte Dokumente mit eigenem [`DocKey`] sind
+//! über [`Contextra::verify_erased`](crate::Contextra::verify_erased) nur anhand ihres
+//! Schlüssels prüfbar (siehe [`VerifyReport::unchecked_own_keys`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read};
@@ -101,6 +111,9 @@ impl From<bool> for SourceEraseOptions {
 
 /// Was [`Contextra::erase_batch`](crate::Contextra::erase_batch) löschen soll: Quellen wie beim
 /// Einlesen oder, für Aufrufer mit eigenen Schlüsseln (MCP), Dokumentschlüssel.
+///
+/// Eine personenbezogene Auflösung (`Person → Quelle/DocKey`) übernimmt die Host-Anwendung
+/// (`B-766`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EraseSelection {
     /// Pfade beziehungsweise URIs der Quellen.
@@ -181,6 +194,9 @@ pub struct EraseReport {
 }
 
 /// Ergebnis von [`Contextra::verify_erased`](crate::Contextra::verify_erased).
+///
+/// Geprüft wird ausschließlich nach Quelle bzw. Dokumentschlüssel; die Zuordnung betroffener
+/// Personen zu Quellen oder eigenen [`DocKey`]-Werten ist Aufgabe der Host-Anwendung (`B-766`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct VerifyReport {
