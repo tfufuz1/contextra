@@ -83,6 +83,7 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_lib import hygiene, testparse  # noqa: E402
+from bench_lib.stats import comparability_conflict, only_one_side  # noqa: E402
 from bench_lib import (  # noqa: E402
     E2E_BIN_CMD,
     E2E_CRATE,
@@ -1227,12 +1228,21 @@ def load_budgets(ctx: Ctx) -> dict:
     b = {k: dict(v) for k, v in BUDGETS.items()}
     b["_default"] = dict(timeout_min=BUDGET_DEFAULT_MIN)
     extra = {}
-    bf = Path(ctx.args.budget_file) if ctx.args.budget_file else ctx.root / "benchmarks" / "budget.toml"
+    explicit = bool(ctx.args.budget_file)
+    bf = Path(ctx.args.budget_file) if explicit else ctx.root / "benchmarks" / "budget.toml"
+    if explicit and not bf.is_file():
+        raise ValueError(f"Budgetdatei fehlt: {bf}")
     if bf.exists():
-        try:
-            extra = tomllib.loads(read(bf)) if (bf.suffix == ".toml" and tomllib) else json.loads(read(bf))
-        except (ValueError, AttributeError):
-            extra = {}
+        if bf.suffix == ".toml" and not tomllib:
+            if explicit:
+                raise ValueError(f"{bf} braucht Python 3.11+ (tomllib); JSON-Budgetdatei angeben")
+            print(f"WARNUNG: {bf} nicht gelesen (Python < 3.11); es gelten die eingebauten Zeitgrenzen.",
+                  file=sys.stderr)
+        else:
+            try:
+                extra = tomllib.loads(read(bf)) if bf.suffix == ".toml" else json.loads(read(bf))
+            except ValueError as exc:
+                raise ValueError(f"Budgetdatei {bf} unlesbar: {exc}") from exc
     for k, v in extra.items():
         if isinstance(v, dict):
             key = "_default" if k == "default" else k
@@ -1689,8 +1699,24 @@ def post_beir(step: Step, text: str, ctx: Ctx, run: int) -> None:
     )
 
 
+def apply_post(step: Step, label: str, fn: Callable, *args) -> bool:
+    """Ein Auswertungsfehler macht den Schritt rot: ohne Auswertung gibt es keinen Messwert."""
+    try:
+        fn(*args)
+        return True
+    except Exception as e:
+        step.force_fail = True
+        step.detail += f" | {label} fehlgeschlagen: {type(e).__name__}: {e}"
+        return False
+
+
 def post_ann(step: Step, text: str, ctx: Ctx, run: int) -> None:
-    step.metrics.update(parse_kv_lines(text))
+    found = parse_kv_lines(text)
+    if not found:
+        step.force_fail = True
+        step.detail = "keine Kennzahlen in der Ausgabe"
+        return
+    step.metrics.update(found)
     keep = [f"{k}={v}" for k, v in list(step.metrics.items())[:6]]
     step.detail = " ".join(keep)
 
@@ -1710,15 +1736,22 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
     missing = []
     for key in ("cold_start_total_ms", "search_1t_p50_ms", "write_docs_per_sec", "erasure_hits"):
         m = c.get(key) or {}
-        if m.get("status") == "ok":
-            step.metrics[key] = round(float((m.get("data") or {}).get("median", 0.0)), 3)
+        median = (m.get("data") or {}).get("median") if m.get("status") == "ok" else None
+        if median is not None:
+            step.metrics[key] = round(float(median), 3)
         else:
             ev = m.get("evidence_dir")
             missing.append(f"{key}: {m.get('reason') or 'fehlt im Bericht'}" + (f" [Beweis: {ev}]" if ev else ""))
-    for key in ("search_under_load", "crash"):
+    need = {"search_under_load": (), "crash": ("lost_acked_writes", "partial_states", "open_failures",
+                                               "total_acked_writes")}
+    for key, fields in need.items():
         m = c.get(key) or {}
         if m.get("status") != "ok":
             missing.append(f"{key}: {m.get('reason') or 'fehlt im Bericht'}")
+            continue
+        absent = [f for f in fields if f not in (m.get("data") or {})]
+        if absent:
+            missing.append(f"{key}: Felder fehlen ({', '.join(absent)})")
     if missing:
         step.force_fail = True
         step.detail = "nicht gemessen: " + "; ".join(missing)
@@ -1791,6 +1824,10 @@ def post_r1_measure(step: Step, text: str, ctx: Ctx, run: int) -> None:
     for m in d.get("metrics") or []:
         if isinstance(m, dict) and "name" in m and "value" in m:
             step.metrics[str(m["name"])] = round(float(m["value"]), 3)
+    if not any(isinstance(m, dict) and "name" in m and "value" in m for m in d.get("metrics") or []):
+        step.force_fail = True
+        step.detail = "r1_measure lieferte keine Metriken"
+        return
     step.detail = (
         f"r1 docs={d.get('docs', 0)} wal_rest={d.get('wal_rest_bytes', 0)}B "
         f"cold={step.metrics.get('kaltstart_bis_erste_suche', '?')}s "
@@ -1878,6 +1915,10 @@ def post_synthetic(step: Step, text: str, ctx: Ctx, run: int) -> None:
                         pass
     probs = validate_retrieval(step, ctx, docs)
     step.detail = f"DIAGNOSE, keine Qualitaetsaussage (Abfragen aus Zieldokumenten abgeleitet); {n} Ergebnisdateien"
+    if not docs:
+        step.force_fail = True
+        step.detail = f"keine lesbare JSON-Ergebnisdatei ({n} Dateien)"
+        return
     if probs:
         hard = [p for p in probs if "kein total_queries" not in p]
         if hard:
@@ -1993,6 +2034,15 @@ def test_features(pkg: dict) -> list:
     return sorted({f for f in testparse.TEST_FEATURES if f in pkg["features"]} | required_features(pkg))
 
 
+def stress_isolation_env(ctx: Ctx, env: dict, fast_build: bool) -> dict:
+    """LTO=off nur in einem eigenen Target-Verzeichnis: die Harness-Binaries bleiben LTO-Builds."""
+    if fast_build:
+        env["CARGO_PROFILE_RELEASE_LTO"] = "off"
+        env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "4"
+        env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "stress-fast")
+    return env
+
+
 def make_stress(crate: str) -> Callable:
     def fn(ctx: Ctx, step: Step):
         pkg = ctx.pkgs[crate]
@@ -2005,10 +2055,8 @@ def make_stress(crate: str) -> Callable:
             s_env["CARGO_BUILD_JOBS"] = str(compute_safe_build_jobs(ctx.ncpu, mem_available_mb() / 1024.0))
         fast_build_arg = getattr(ctx.args, "stress_fast_build", None)
         fast_build = bool(ctx.prof.get("stress_fast_build", False)) if fast_build_arg is None else bool(fast_build_arg)
-        if fast_build:
-            # Nur fuer Stress-Testkompilierung: verhindert 3600s-Link-Timeouts bei kleinem RAM
-            s_env["CARGO_PROFILE_RELEASE_LTO"] = "off"
-            s_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "4"
+        # Nur fuer Stress-Testkompilierung: verhindert 3600s-Link-Timeouts bei kleinem RAM
+        stress_isolation_env(ctx, s_env, fast_build)
 
         runner_pref = getattr(ctx.args, "stress_runner", "auto")
         has_nextest = shutil.which("cargo-nextest", path=s_env.get("PATH")) is not None
@@ -2031,7 +2079,7 @@ def make_stress(crate: str) -> Callable:
                 rb = run_proc(E2E_BIN_CMD, ctx.root, s_env, fh, int(TEST_TIMEOUT * ctx.args.timeout_faktor))
                 if rb.timeout or rb.rc != 0:
                     return ("TIMEOUT" if rb.timeout else "FAIL"), f"Build des Binaries contextra fehlgeschlagen (rc={rb.rc}); e2e nicht ausgefuehrt"
-                s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(ctx.target_dir))
+                s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(Path(s_env.get("CARGO_TARGET_DIR", ctx.target_dir))))
             # 1) Kompilierung mit Isolierung kaputter Test-Ziele und Feature-Fallback
             for _ in range(8):
                 sel = test_targets(pkg, excluded)
@@ -2210,11 +2258,7 @@ def _stress_env(ctx: Ctx, crate: str) -> tuple[dict, bool]:
     s_env = dynamic_cargo_env(ctx)
     fast_build_arg = getattr(ctx.args, "stress_fast_build", None)
     fast_build = bool(ctx.prof.get("stress_fast_build", False)) if fast_build_arg is None else bool(fast_build_arg)
-    if fast_build:
-        s_env["CARGO_PROFILE_RELEASE_LTO"] = "off"
-        s_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "4"
-        # Isoliertes Target-Verzeichnis: LTO=off ueberschreibt nicht target/release der Benches/Harnesses
-        s_env["CARGO_TARGET_DIR"] = str(ctx.target_dir / "stress-fast")
+    stress_isolation_env(ctx, s_env, fast_build)
     tdir = Path(s_env.get("CARGO_TARGET_DIR", ctx.target_dir))
     if crate == E2E_CRATE and e2e_bin_path(tdir).exists():
         s_env["CONTEXTRA_BIN"] = str(e2e_bin_path(tdir))
@@ -2636,10 +2680,7 @@ def make_custom_bench(crate: str, bench_name: str, base_cmd: list, req_features:
             prev_t = step.metrics.get("temp_peak_c")
             step.metrics["temp_peak_c"] = r.temp_peak_c if prev_t is None else max(prev_t, r.temp_peak_c)
         chunk = read_from(Path(step.log), pos)
-        try:
-            post_recall(step, chunk, ctx, 0)
-        except Exception as e:
-            step.detail += f" | Auswertung: {type(e).__name__}: {e}"
+        evaluated = apply_post(step, "Auswertung", post_recall, step, chunk, ctx, 0)
         try:
             for p in ctx.data_dir.iterdir():
                 shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
@@ -2652,6 +2693,8 @@ def make_custom_bench(crate: str, bench_name: str, base_cmd: list, req_features:
             return "FAIL", f"Speicherlimit {mem / 1024:.1f} GiB ueberschritten (Peak {r.rss_mb / 1024:.1f} GiB)"
         if r.rc != 0:
             return "FAIL", (first_errors(chunk) or f"rc={r.rc}") + (" | " + diagnose(chunk, r.rc) if diagnose(chunk, r.rc) else "")
+        if not evaluated:
+            return "FAIL", step.detail.strip(" |")
         if step.metrics or step.recall_rows:
             return "PASS", step.detail or f"{len(step.metrics)} Metriken gemessen"
         return "INFO", "ohne Criterion; Rohausgabe im Log"
@@ -2707,6 +2750,7 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
                     step.recall_rows = json.loads(recall_file.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     pass
+        post_errors = 0
         run = 0
         t_runs_start = time.monotonic()
         rc_last = 0
@@ -2740,16 +2784,14 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
                         prev_t = step.metrics.get("temp_peak_c")
                         step.metrics["temp_peak_c"] = r.temp_peak_c if prev_t is None else max(prev_t, r.temp_peak_c)
                     chunk = read_from(Path(step.log), pos)
-                    try:
-                        post_bench(step, chunk, ctx, run)
-                    except Exception as e:
-                        step.detail += f" | Auswertung ({uid}): {type(e).__name__}: {e}"
+                    evaluated = apply_post(step, f"Auswertung ({uid})", post_bench, step, chunk, ctx, run)
+                    post_errors += not evaluated
                     try:
                         for p in ctx.data_dir.iterdir():
                             shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink()
                     except OSError:
                         pass
-                    if r.rc == 0 and not r.timeout and not r.mem_exceeded and not getattr(r, "low_mem_abort", False) and not getattr(r, "thermal_abort", False) and not getattr(r, "swap_thrash_abort", False):
+                    if evaluated and r.rc == 0 and not r.timeout and not r.mem_exceeded and not getattr(r, "low_mem_abort", False) and not getattr(r, "thermal_abort", False) and not getattr(r, "swap_thrash_abort", False):
                         completed.add((run, uid))
                         put_data(ctx.outdir, "fine_bench_progress", step.name, {
                             "completed": sorted([r_i, u_i] for r_i, u_i in completed),
@@ -2797,6 +2839,8 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
             return ("PARTIAL" if step.acc else "FAIL"), f"rc={rc_last} ({n_b} Benchmarks gesichert)"
         if not step.acc:
             return "FAIL", "Criterion lieferte keine Daten"
+        if post_errors:
+            return "PARTIAL", step.detail.strip(" |")
         return "PASS", f"{n_b} Benchmarks x {run} Lauf/Laeufe ({len(units)} Einheiten, {gran})"
     return fn
 
@@ -3205,6 +3249,11 @@ def step_clippy_per_crate(ctx: Ctx, step: Step):
     return "PASS", f"alle {len(ok_crates)} Crates ohne Clippy-Fehler (--no-deps)"
 
 
+ZERO_PANIC_LINTS = tuple(f"clippy::{n}" for n in (
+    "unwrap_used", "expect_used", "panic", "indexing_slicing", "todo", "unimplemented", "unreachable",
+    "await_holding_lock", "await_holding_refcell_ref", "string_slice"))
+
+
 def step_zero_panic_per_crate(ctx: Ctx, step: Step):
     """Prueft Zero-Panic-Gate (SPEC R-1, -F verbietet #[allow]) je Crate isoliert, mit Resume & CSV."""
     crates = selected_crates(ctx)
@@ -3232,12 +3281,8 @@ def step_zero_panic_per_crate(ctx: Ctx, step: Step):
             _check_mem_avail_before_step(ctx, step)
             if idx_c > 0 and ctx.fine_grained and not getattr(ctx.args, "no_cooldown", False):
                 thermal_cooldown(getattr(ctx.args, "cool_target_c", 82.0), 20.0)
-            cmd = [
-                "cargo", "clippy", "-p", c, "--lib", "--bins", "--locked", "-q", "--",
-                "-F", "clippy::unwrap_used", "-F", "clippy::expect_used", "-F", "clippy::panic",
-                "-F", "clippy::indexing_slicing", "-F", "clippy::todo", "-F", "clippy::unimplemented",
-                "-F", "clippy::unreachable",
-            ]
+            cmd = ["cargo", "clippy", "-p", c, "--lib", "--bins", "--locked", "-q", "--"]
+            cmd += [a for lint in ZERO_PANIC_LINTS for a in ("-F", lint)]
             fh.write(f"\n$ {' '.join(cmd)}\n")
             fh.flush()
             pos = fh.tell()
@@ -3819,9 +3864,31 @@ def _check_mem_avail_before_step(ctx: Ctx, step: Step) -> None:
         raise _LowMemoryAbort(avail, min_mb)
 
 
+MEASUREMENT_DATA = ("bench", "recall", "scale", "retrieval", "custom_bench")
+
+
+def purge_step_outputs(step: Step, ctx: Ctx) -> None:
+    """Entfernt Ausgaben eines frueheren Versuchs, damit sie nie als Ergebnis dieses Laufs zaehlen."""
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
+    data = ctx.outdir / "data"
+    progress = data / f"fine_bench_progress__{safe}.json"
+    if (getattr(ctx.args, "resume", None) or step.retrying) and progress.is_file():
+        return  # feingranulare Fortsetzung: erledigte Einheiten behalten ihre Daten
+    stale = [data / f"{kind}__{safe}.json" for kind in MEASUREMENT_DATA] + [progress]
+    stale += [Path(v) for k, v in step.env.items() if k in ("_SCALE_OUT", "_R1_OUT", "_STOREBENCH_OUT") and v]
+    for f in stale:
+        f.unlink(missing_ok=True)
+    dirs = [Path(step.crit_base)] if step.crit_base else []
+    if step.cwd and Path(ctx.outdir) in Path(step.cwd).parents:
+        dirs.append(Path(step.cwd) / "benchmarks" / "results")
+    for d in dirs:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
     step.log = str(ctx.outdir / "logs" / f"{idx:03d}_{safe}.log")
+    purge_step_outputs(step, ctx)
     skip = None
     if step.dep:
         d = by_name.get(step.dep)
@@ -3939,10 +4006,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 thermal_temp = getattr(r, "temp_at_abort_c", None) or 0.0
             last_text = read_from(Path(step.log), pos)
             if step.post:
-                try:
-                    step.post(step, last_text, ctx, run)
-                except Exception as e:
-                    step.detail += f" | Auswertung fehlgeschlagen: {type(e).__name__}: {e}"
+                apply_post(step, "Auswertung", step.post, step, last_text, ctx, run)
             run += 1
             if timed_out or mem_hit or low_mem_hit or thermal_hit or swap_hit or rc != 0:
                 break
@@ -4098,12 +4162,16 @@ def plausibility(agg: list, recall_steps: set) -> None:
                                   f"Fixanteil ~{share:.0%}: Bench misst Oeffnen/Schliessen, nicht die Last")
 
 
-def apply_step_quality(agg: list, steps: list) -> None:
+def apply_step_quality(agg: list, steps: list, smoke: bool = False) -> None:
     """Uebertraegt Schritt-Qualitaet und -Validitaet auf jede Benchmark-Zeile."""
     by = {s.name: s for s in steps}
     for x in agg:
         s = by.get(x["step"])
         x["qualitaet"] = (s.quality if s else "") or "UNBEKANNT"
+        if smoke:
+            x["flags"].append("SMOKE: Funktionstest, keine Messaussage")
+        if s and s.status not in ("PASS", "INFO", "UNGUELTIG"):
+            x["flags"].insert(0, f"SCHRITT_{s.status}: kein gueltiger Messwert")
         if s and (s.status == "UNGUELTIG" or s.validity or s.quality == "INVALID"):
             x["flags"].insert(0, "UNGUELTIG: Messbedingungen")
         elif x["qualitaet"] == "DEGRADED":
@@ -4111,12 +4179,12 @@ def apply_step_quality(agg: list, steps: list) -> None:
 
 
 def belastbar(x: dict) -> str:
-    if any(f.startswith(("NICHT", "EINZEL", "UNGUELTIG", "SYNC", "SETUP", "PAARUNG")) for f in x["flags"]):
+    if any(f.startswith(("NICHT", "EINZEL", "UNGUELTIG", "SYNC", "SETUP", "PAARUNG", "SCHRITT", "SMOKE")) for f in x["flags"]):
         return "nein"
     return "eingeschraenkt" if x.get("qualitaet") != "CLEAN" else "ja"
 
 
-def aggregate_bench(outdir: Path, steps: list = ()) -> list:
+def aggregate_bench(outdir: Path, steps: list = (), smoke: bool = False) -> list:
     raw = [r for _, rows in get_data(outdir, "bench") for r in rows]
     if not raw:
         return []
@@ -4143,7 +4211,7 @@ def aggregate_bench(outdir: Path, steps: list = ()) -> list:
                         tp_bytes_s=(last["tp_bytes"] / (med * 1e-9)) if last["tp_bytes"] and med > 0 else None))
     recall_steps = {st for st, rows in get_data(outdir, "recall") if rows}
     plausibility(agg, recall_steps)
-    apply_step_quality(agg, steps)
+    apply_step_quality(agg, steps, smoke)
     write_csv(outdir / "bench_results.csv",
               ["crate", "step", "benchmark", "laeufe", "median_ns", "min_ns", "max_ns", "mad_ns", "cv_pct", "mean_zu_median",
                "durchsatz_elem_s", "durchsatz_byte_s", "belastbar", "hinweise", "qualitaet"],
@@ -4196,6 +4264,26 @@ def load_telemetry_rows(outdir: Path, skip_steps: set[str] | None = None) -> lis
     return rows
 
 
+def worst_recalls(data: list) -> list:
+    """Je Schritt/Fall/k zaehlt der schlechteste gemessene Recall, nicht der letzte."""
+    rec: dict = {}
+    for st, rr in data:
+        for r in rr:
+            if "recall" in r:
+                key = (st, r.get("label", r.get("datei")), r.get("k"))
+                rec[key] = min(rec.get(key, r["recall"]), r["recall"])
+    return [[st, label, k, v] for (st, label, k), v in sorted(rec.items(), key=lambda kv: kv[1])]
+
+
+def red_build_banner(steps: list) -> list:
+    bad = [f"`{s.name}` ({s.status})" for s in steps
+           if (s.name.startswith("build__") or s.name in ("harness_build", "storebench_build")) and s.status in RED]
+    if not bad:
+        return []
+    return [f"> **BUILD ROT:** {', '.join(bad)}. Von diesen Zielen gibt es keine gueltigen Zahlen; "
+            "die davon abhaengigen Schritte sind Luecken.", ""]
+
+
 def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> None:
     O = ctx.outdir
     rows = [dict(nr=i, gruppe=s.group, schritt=s.name, status=s.status, rc=s.rc, sekunden=s.seconds, cpu_user_s=s.cpu_user,
@@ -4212,7 +4300,7 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             qual[s.quality].append(s.name)
     meta_out = dict(meta, final=bool(final))
     # Inkrementelle CSV-Sicherung vor results.json, damit summary-Kennzahlen konsistent sind
-    agg = aggregate_bench(O, steps)
+    agg = aggregate_bench(O, steps, smoke=bool(ctx.smoke))
     noisy_cnt = sum(1 for x in agg if x["cv_pct"] is not None and x["cv_pct"] > 10)
     unrel_cnt = sum(1 for x in agg if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"]))
     summary_obj = {
@@ -4255,6 +4343,8 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
             f"(ABGEBROCHEN: {cnt.get('ABGEBROCHEN', 0)}, PENDING: {cnt.get('PENDING', 0)})",
             "",
         ]
+    L += red_build_banner(steps)
+    red_names = {s.name for s in steps if s.status in RED}
     _rep_eff = ctx.args.repeat if ctx.args.repeat is not None else ctx.prof["repeat"]
     _rep_warn = hygiene.repetition_gate(_rep_eff)
     _therm_conflicts = hygiene.profile_thermal_conflicts(
@@ -4302,23 +4392,20 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
     # Inkrementelle CSV-Sicherung bei jedem Zwischenstand (Schutz vor Datenverlust bei Absturz/Abbruch)
     sc = []
     reo: list = []
+    status_of = {x.name: x.status for x in steps}
     for st, sd in get_data(O, "scale"):
         iv = sd.get("intervals", []) if isinstance(sd, dict) else sd
         ro = sd.get("reopen") if isinstance(sd, dict) else None
         sc += [[st, x["docs_inserted"], round(x["insert_rate_docs_per_sec"], 1), x["search_p50_ns"], x["search_p95_ns"],
                 x["search_p99_ns"], round(x["rss_bytes"] / 1048576, 1), x.get("recall_at_10", ""),
-                x.get("hybrid_p50_ns", ""), x.get("hybrid_p99_ns", ""), x.get("settled", "")] for x in iv]
+                x.get("hybrid_p50_ns", ""), x.get("hybrid_p99_ns", ""), x.get("settled", ""),
+                status_of.get(st, "")] for x in iv]
         if ro:
             reo.append([st, ro.get("open_ms"), ro.get("first_query_ms"), ro.get("hits"), ro.get("recall_at_10")])
     if sc:
         write_csv(O / "scale_curve.csv", ["schritt", "dokumente", "einfuegerate_docs_s", "p50_ns", "p95_ns", "p99_ns", "rss_mb",
-                                          "recall_at_10", "hybrid_p50_ns", "hybrid_p99_ns", "settled"], sc, root=ctx.root)
-    rec: dict = {}
-    for st, rr in get_data(O, "recall"):
-        for r in rr:
-            if "recall" in r:
-                rec[(st, r.get("label", r.get("datei")), r.get("k"))] = r["recall"]
-    rec_rows = [[st, label, k, v] for (st, label, k), v in sorted(rec.items(), key=lambda kv: kv[1])] if rec else []
+                                          "recall_at_10", "hybrid_p50_ns", "hybrid_p99_ns", "settled", "status"], sc, root=ctx.root)
+    rec_rows = worst_recalls(get_data(O, "recall"))
     if rec_rows:
         write_csv(O / "recall.csv", ["schritt", "fall", "k", "recall"], rec_rows, root=ctx.root)
     fl = [r for _, rr in get_data(O, "flake") for r in rr]
@@ -4391,6 +4478,9 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
         if hs:
             L += ["", "## Harness-Kennzahlen", ""]
             for s in hs:
+                if s.status in RED:
+                    L += [f"**`{s.name}`** ({s.status}): rot, keine gueltigen Messwerte", ""]
+                    continue
                 L += [f"**`{s.name}`** ({s.status})", ""] + table(["Kennzahl", "Wert"], [[k, v] for k, v in list(s.metrics.items())[:30]],
                                                                   ["---", "---:"]) + [""]
         rv = [(st, r) for st, rr in get_data(O, "retrieval") for r in rr]
@@ -4402,13 +4492,16 @@ def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> Non
         if sc:
             L += ["", "## Skalierung (scale-100k)", ""] + table(["Schritt", "Dokumente", "Einfuegen Docs/s", "p50", "p95", "p99", "RSS MiB", "Recall@10", "Hybrid p50", "Hybrid p99"],
                   [[r[0], r[1], r[2], fmt_ns(r[3]), fmt_ns(r[4]), fmt_ns(r[5]), r[6], r[7],
-                    fmt_ns(r[8]) if r[8] != "" else "-", fmt_ns(r[9]) if r[9] != "" else "-"] for r in sc],
+                    fmt_ns(r[8]) if r[8] != "" else "-", fmt_ns(r[9]) if r[9] != "" else "-"]
+                   for r in sc if r[0] not in red_names],
                   ["---", "---:", "---:", "---:", "---:", "---:", "---:", "---:", "---:", "---:"])
             if reo:
                 L += ["", "Reopen (Store schliessen, neu oeffnen, erste Anfrage):", ""] + table(
-                    ["Schritt", "open ms", "erste Anfrage ms", "Treffer", "Recall@10"], reo)
+                    ["Schritt", "open ms", "erste Anfrage ms", "Treffer", "Recall@10"],
+                    [r for r in reo if r[0] not in red_names])
         if rec_rows:
-            L += ["", "## Gemessener Recall (schlechteste zuerst)", ""] + table(["Schritt", "Fall", "k", "Recall"], rec_rows[:40])
+            L += ["", "## Gemessener Recall (schlechteste zuerst)", ""] + table(
+                ["Schritt", "Fall", "k", "Recall"], [r for r in rec_rows if r[0] not in red_names][:40])
         st_steps = [s for s in steps if s.group == "stress"]
         if st_steps:
             L += ["", "## Stress / Belastungstests (Release, mehrere Laeufe)", ""]
@@ -4473,6 +4566,12 @@ def compare_runs(a: Path, b: Path) -> int:
                                                        float(r.get("mad_ns") or 0.0), r.get("belastbar", "ja") != "nein")
                     for r in csv.DictReader(fh)}
     ba, bb = load(a), load(b)
+    conflict = comparability_conflict(a, b)
+    if not conflict and not set(ba) & set(bb):
+        conflict = "keine gemeinsamen Benchmarks (bench_results.csv fehlt oder ist leer)"
+    if conflict:
+        print(f"Vergleich nicht moeglich: {conflict}", file=sys.stderr)
+        return 2
     out = ["# Vergleich", "", f"A: `{a}`", f"B: `{b}`", "",
            "Regressions-Gate (Plan C7): Fehler nur, wenn Median_B > Median_A x 1,10 UND Differenz > 3 x MAD (groesserer MAD beider Laeufe) "
            "UND beide Messungen belastbar. Nicht belastbare Benches gehen in kein Gate ein. Negativ = B schneller.", "",
@@ -4494,6 +4593,7 @@ def compare_runs(a: Path, b: Path) -> int:
             verdict = "im Rauschen"
         out.append(f"| `{k}` | {fmt_ns(ma)} | {fmt_ns(mb)} | {d:+.1f} % | {fmt_ns(m3)} | {verdict} |")
     out += ["", f"**Regressionen: {regressions}**"]
+    out += only_one_side(ba, bb)
     text = "\n".join(out) + "\n"
     write_atomic(b / "vergleich.md", text)
     print(text)

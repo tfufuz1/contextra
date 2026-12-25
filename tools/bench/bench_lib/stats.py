@@ -182,6 +182,29 @@ def _load_telemetry_summary(run_dir: Path) -> dict[str, dict]:
     return out
 
 
+def comparability_conflict(dir_a: Path, dir_b: Path) -> str:
+    """Grund, warum zwei Laeufe nicht vergleichbar sind; leer, wenn kein Unterschied belegt ist."""
+    def meta(d: Path) -> dict:
+        try:
+            return json.loads((d / "results.json").read_text(encoding="utf-8")).get("meta") or {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    ma, mb = meta(dir_a), meta(dir_b)
+    diff = [f"{k}: `{ma[k]}` gegen `{mb[k]}`" for k in ("host", "cpu", "rustc", "profil")
+            if ma.get(k) and mb.get(k) and ma[k] != mb[k]]
+    return "verschiedene Messbedingungen (" + "; ".join(diff) + ")" if diff else ""
+
+
+def only_one_side(a: dict, b: dict) -> list:
+    """Benchmarks ohne Gegenstueck werden benannt statt stillschweigend ausgelassen."""
+    out = []
+    for label, keys in (("Nur in A (in B nicht gemessen)", set(a) - set(b)), ("Nur in B (neu)", set(b) - set(a))):
+        if keys:
+            out += ["", f"**{label}: {len(keys)}**"] + [f"- `{k}`" for k in sorted(keys)]
+    return out
+
+
 def compare_bench_runs(
     dir_a: Path,
     dir_b: Path,
@@ -210,6 +233,16 @@ def compare_bench_runs(
     bb = _load(dir_b)
     ta = _load_telemetry_summary(dir_a)
     tb = _load_telemetry_summary(dir_b)
+
+    conflict = comparability_conflict(dir_a, dir_b)
+    if not conflict and not set(ba) & set(bb):
+        conflict = "keine gemeinsamen Benchmarks (bench_results.csv fehlt oder ist leer)"
+    if conflict:
+        text = f"Vergleich nicht moeglich: {conflict}\n"
+        if out_md is not None:
+            out_md.parent.mkdir(parents=True, exist_ok=True)
+            out_md.write_text(text, encoding="utf-8")
+        return 2, text, {"compared": 0, "regressions": 0, "improvements": 0, "warnings": [conflict]}
 
     warnings: list[str] = []
     for label, tel in (("A", ta), ("B", tb)):
@@ -260,6 +293,7 @@ def compare_bench_runs(
         out.append(f"| `{k}` | {fmt_ns(ma)} | {fmt_ns(mb)} | {d:+.1f} % | {fmt_ns(m3)} | {verdict} |")
 
     out += ["", f"**Verglichene Benchmarks:** {compared} | **Schneller:** {improvements} | **Regressionen:** {regressions}"]
+    out += only_one_side(ba, bb)
     text = "\n".join(out) + "\n"
     if out_md is not None:
         out_md.parent.mkdir(parents=True, exist_ok=True)

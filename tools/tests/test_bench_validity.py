@@ -214,7 +214,8 @@ class EmptyEvidenceTest(unittest.TestCase):
         self.assertTrue(self._storebench(crash={"status": "nicht_gemessen", "reason": "x"}).force_fail)
 
     def test_too_few_acknowledged_writes_is_no_proof(self):
-        s = self._storebench(crash={"status": "ok", "data": {"total_acked_writes": 5}})
+        s = self._storebench(crash={"status": "ok", "data": {
+            "total_acked_writes": 5, "lost_acked_writes": 0, "partial_states": 0, "open_failures": 0}})
         self.assertIn("5", s.validity)
 
     def test_erasure_hits_fail(self):
