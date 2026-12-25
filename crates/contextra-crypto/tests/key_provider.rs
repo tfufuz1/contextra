@@ -1,29 +1,52 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! Integrationstests für `KeyProvider` (`D-191`, `B-49a`).
 
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::path::Path;
 
+#[cfg(unix)]
+use contextra_crypto::PassphraseProvider;
 use contextra_crypto::{
     CallbackKeyProvider, CredentialFileProvider, KdfParams, KeyManager, KeyProvider,
-    KeyResolveContext, KeysHeader, PassphraseProvider, SameDevicePolicy, SecretString,
+    KeyResolveContext, KeysHeader, SameDevicePolicy, SecretString,
 };
 use contextra_types::ContextraError;
 
 const VALID_SECRET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+#[cfg(unix)]
 fn create_secret_file(dir: &Path, name: &str, content: &[u8], mode: u32) -> std::path::PathBuf {
     let path = dir.join(name);
     fs::write(&path, content).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
-    }
-    let _ = mode;
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
     path
 }
 
+/// Ohne Unix-Rechte- und Geräteprüfung lehnt der Provider typisiert ab, statt das Secret zu lesen.
+#[cfg(not(unix))]
+#[test]
+fn credential_file_ist_ohne_unix_nicht_unterstuetzt() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = KeyResolveContext {
+        data_dir: dir.path(),
+        same_device: SameDevicePolicy::Allow,
+    };
+    let err = CredentialFileProvider::new(dir.path().join("cred.txt"))
+        .secret(&ctx)
+        .err();
+    assert!(
+        matches!(
+            err,
+            Some(contextra_types::ContextraError::CapabilityUnsupported(_))
+        ),
+        "{err:?}"
+    );
+}
+
+#[cfg(unix)]
 #[test]
 fn passphrase_und_credential_file_liefern_gleichen_schluessel() {
     let data_dir = tempfile::tempdir().unwrap();

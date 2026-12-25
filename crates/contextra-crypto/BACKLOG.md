@@ -22,6 +22,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Dokument-DEK:** Der Eintrag trägt nur eine `id_hash`, die des Dokuments, und keinen Bezug zu den Subjekten. `revoke(Subject, …)` lässt ihn stehen. Der Store muss die betroffenen Dokumente kennen und `revoke(Document, …)` selbst aufrufen, sonst bleiben Mehr-Subjekt-Dokumente nach der Löschung lesbar.
 - **Ohne Test:** Beim Öffnen mit offener Rotation wird `keys.hdr` neu geschrieben, weil ein `rename` vor gescheitertem `sync_dir` nur im Seitencache stehen kann. `CrashVfs` behandelt `write_atomic_private` als unteilbar und kann das nicht nachstellen.
 
+- Windows (`B-771`): `CredentialFileProvider` lehnt ohne Unix absichtlich mit `CapabilityUnsupported` ab; der Test erwartet das jetzt je Plattform (auf Windows ungeprüft).
+
 ## Befunde für `store`, `engine` und Doku (`B-304`)
 
 Alle statisch am Code geprüft, ohne Angriffstest.
