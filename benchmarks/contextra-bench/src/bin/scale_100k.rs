@@ -3,7 +3,7 @@
 // ZWECK: Skalierungs-Benchmark fuer 100.000 Dokumente zur Messung von Einfügerat, Suchlatenz und RSS-Speicher
 
 use contextra_bench::engine_harness::BenchStore;
-use contextra_bench::r1::{proc_smaps_rollup, HostInfo};
+use contextra_bench::r1::{percentile, proc_smaps_rollup, HostInfo};
 use contextra_bench::write_counters::WriteCounters;
 use contextra_engine::MAX_BATCH_DOCS;
 use contextra_types::AwaitLevel;
@@ -285,7 +285,10 @@ struct CliArgs {
 }
 
 fn parse_cli_args() -> Result<Option<CliArgs>, String> {
-    let args: Vec<String> = std::env::args().collect();
+    parse_args_from(&std::env::args().collect::<Vec<_>>())
+}
+
+fn parse_args_from(args: &[String]) -> Result<Option<CliArgs>, String> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
             "scale-100k — Contextra Skalierungs-Benchmark\n\n\
@@ -319,27 +322,27 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
         };
         match flag {
             "--docs" => {
-                docs = num_value(&args, i, flag)?;
+                docs = num_value(args, i, flag)?;
                 i += 1;
             }
             "--step" => {
-                step = num_value(&args, i, flag)?;
+                step = num_value(args, i, flag)?;
                 i += 1;
             }
             "--dim" => {
-                dim = num_value(&args, i, flag)?;
+                dim = num_value(args, i, flag)?;
                 i += 1;
             }
             "--queries" => {
-                queries = num_value::<usize>(&args, i, flag)?.max(1);
+                queries = num_value::<usize>(args, i, flag)?.max(1);
                 i += 1;
             }
             "--seed" => {
-                seed = num_value(&args, i, flag)?;
+                seed = num_value(args, i, flag)?;
                 i += 1;
             }
             "--batch" => {
-                batch = num_value(&args, i, flag)?;
+                batch = num_value(args, i, flag)?;
                 if batch > MAX_BATCH_DOCS as u64 {
                     return Err(format!(
                         "--batch {batch} überschreitet MAX_BATCH_DOCS ({MAX_BATCH_DOCS})"
@@ -355,12 +358,11 @@ fn parse_cli_args() -> Result<Option<CliArgs>, String> {
                 i += 1;
             }
             "--out" => {
-                if let Some(p) = args.get(i + 1) {
-                    out_path = PathBuf::from(p);
-                    i += 1;
-                }
+                let p = args.get(i + 1).ok_or("--out: Wert fehlt")?;
+                out_path = PathBuf::from(p);
+                i += 1;
             }
-            _ => {}
+            other => return Err(format!("unbekanntes Argument '{other}'")),
         }
         i += 1;
     }
@@ -407,28 +409,40 @@ fn write_output(output: &ScaleBenchmarkOutput, out_path: &PathBuf) -> std::io::R
     fs::rename(&tmp_path, out_path)
 }
 
-/// Recall@10 gegen exakten Kosinus-Scan über `all_vecs` (20 Anfragen).
+/// Exakte Top-10 per Kosinus-Scan; `all_vecs[i]` gehört zu `doc_{i+1}`.
+fn exact_top10(
+    q: &[f32],
+    all_vecs: &[Vec<f32>],
+    erased: u64,
+) -> std::collections::BTreeSet<String> {
+    let mut exact: Vec<(f64, usize)> = all_vecs
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (cosine_dist(q, v), i + 1))
+        .filter(|(_, id)| u64::try_from(*id).is_ok_and(|id| id > erased))
+        .collect();
+    exact.sort_by(|a, b| a.0.total_cmp(&b.0));
+    exact
+        .iter()
+        .take(10)
+        .map(|(_, i)| format!("doc_{i}"))
+        .collect()
+}
+
+/// Recall@10 gegen exakten Kosinus-Scan über `all_vecs` (20 Anfragen); die gelöschten
+/// `doc_1..=doc_{erased}` gehören nicht zur Wahrheit.
 async fn measure_recall(
     col: &BenchStore,
     all_vecs: &[Vec<f32>],
     seed: u64,
     source: &VectorSource,
+    erased: u64,
 ) -> Result<f64, Box<dyn std::error::Error>> {
     let mut rec_prng = SimplePrng::new(seed ^ 0x7ec0);
     let (mut hit, mut tot) = (0usize, 0usize);
     for _ in 0..20 {
         let q = source.sample(&mut rec_prng);
-        let mut exact: Vec<(f64, usize)> = all_vecs
-            .iter()
-            .enumerate()
-            .map(|(i, v)| (cosine_dist(&q, v), i + 1))
-            .collect();
-        exact.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let truth: std::collections::BTreeSet<String> = exact
-            .iter()
-            .take(10)
-            .map(|(_, i)| format!("doc_{i}"))
-            .collect();
+        let truth = exact_top10(&q, all_vecs, erased);
         let got = col.search(None, Some(&q), 10).await?;
         hit += got.iter().filter(|k| truth.contains(*k)).count();
         tot += truth.len();
@@ -607,18 +621,9 @@ async fn run_distribution(
         }
 
         query_latencies_ns.sort_unstable();
-        let p50_ns = query_latencies_ns
-            .get(num_queries * 50 / 100)
-            .copied()
-            .unwrap_or(0);
-        let p95_ns = query_latencies_ns
-            .get(num_queries * 95 / 100)
-            .copied()
-            .unwrap_or(0);
-        let p99_ns = query_latencies_ns
-            .get(num_queries * 99 / 100)
-            .copied()
-            .unwrap_or(0);
+        let p50_ns = percentile(&query_latencies_ns, 500);
+        let p95_ns = percentile(&query_latencies_ns, 950);
+        let p99_ns = percentile(&query_latencies_ns, 990);
         let rss = read_rss_bytes();
         let pss_anon_bytes = match proc_smaps_rollup() {
             Ok(sm) => sm.pss_anon_bytes,
@@ -640,10 +645,10 @@ async fn run_distribution(
             hybrid_ns.push(u64::try_from(q_start.elapsed().as_nanos().max(1)).unwrap_or(u64::MAX));
         }
         hybrid_ns.sort_unstable();
-        let hybrid_p50_ns = hybrid_ns.get(num_queries * 50 / 100).copied().unwrap_or(0);
-        let hybrid_p99_ns = hybrid_ns.get(num_queries * 99 / 100).copied().unwrap_or(0);
+        let hybrid_p50_ns = percentile(&hybrid_ns, 500);
+        let hybrid_p99_ns = percentile(&hybrid_ns, 990);
 
-        let recall_at_10 = measure_recall(&col, &all_vecs, seed, &source).await?;
+        let recall_at_10 = measure_recall(&col, &all_vecs, seed, &source, 0).await?;
 
         output.intervals.push(IntervalResult {
             docs_inserted: current_docs,
@@ -697,9 +702,10 @@ async fn run_distribution(
     }
     let total_ms = erase_start.elapsed().as_secs_f64() * 1000.0;
     erase_ms.sort_by(|a, b| a.total_cmp(b));
+    // Nearest-Rank: bei wenigen Aufrufen ist p99 das Maximum, nicht der zweitgrößte Wert.
     let pct = |per_mille: usize| -> f64 {
-        let idx = erase_ms.len().saturating_sub(1) * per_mille / 1000;
-        erase_ms.get(idx).copied().unwrap_or(0.0)
+        let rank = (erase_ms.len() * per_mille).div_ceil(1000).max(1);
+        erase_ms.get(rank - 1).copied().unwrap_or(0.0)
     };
     let rss_after_bytes = read_rss_bytes();
     println!(
@@ -732,7 +738,7 @@ async fn run_distribution(
     let fq_start = Instant::now();
     let hits = col.search(None, Some(&q), 10).await?.len();
     let first_query_ms = fq_start.elapsed().as_secs_f64() * 1000.0;
-    let recall_at_10 = measure_recall(&col, &all_vecs, seed, &source).await?;
+    let recall_at_10 = measure_recall(&col, &all_vecs, seed, &source, erase_n).await?;
     println!(
         "Reopen: open {open_ms:.1} ms (Engine::open {:.1}, collection {:.1}; {} Frames, {} Segmente) | erste Anfrage {first_query_ms:.1} ms | {hits} Treffer | recall@10 {recall_at_10:.3}",
         open_t.engine_open_ms, open_t.collection_ms, open_t.frames_replayed, open_t.segments_loaded
@@ -793,6 +799,26 @@ mod tests {
             })
             .sum();
         sum / 20.0
+    }
+
+    #[test]
+    fn geloeschte_dokumente_zaehlen_nicht_zur_wahrheit() {
+        let vecs = vec![vec![1.0_f32, 0.0]; 12];
+        let truth = exact_top10(&[1.0, 0.0], &vecs, 2);
+        assert!(
+            !truth.contains("doc_1") && !truth.contains("doc_2"),
+            "{truth:?}"
+        );
+        assert_eq!(truth.len(), 10);
+    }
+
+    #[test]
+    fn unbekannte_oder_wertlose_argumente_sind_fehler() {
+        let parse =
+            |a: &[&str]| parse_args_from(&a.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert!(parse(&["x", "--quieries", "5"]).is_err());
+        assert!(parse(&["x", "--out"]).is_err());
+        assert!(parse(&["x", "--queries", "5"]).is_ok());
     }
 
     #[test]

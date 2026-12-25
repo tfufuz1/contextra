@@ -119,7 +119,7 @@ pub fn evaluate_rule(
     hygiene_valid: bool,
 ) -> RuleEvaluation {
     let mut details = Vec::new();
-    let decisive = repeats >= MIN_DECISIVE_REPEATS && hygiene_valid;
+    let measurable = repeats >= MIN_DECISIVE_REPEATS && hygiene_valid;
     if !hygiene_valid {
         details.push(
             "INVALID: Messhygiene verletzt (Swap, tmpfs, Temperatur oder Governor-Wechsel)."
@@ -242,10 +242,26 @@ pub fn evaluate_rule(
     .filter(|&x| x)
     .count();
 
+    // Fehlende Messwerte sind weder Gewinn noch Verlust: Könnten sie das Ergebnis kippen,
+    // gibt es keine Empfehlung.
+    let missing = |a: Option<f64>, b: Option<f64>| usize::from(a.is_none() || b.is_none());
+    let unmeasured = missing(median_of(&ctx.rss_100k_mib), median_of(&sql.rss_100k_mib))
+        + missing(
+            median_of(&ctx.cold_start_total_ms),
+            median_of(&sql.cold_start_total_ms),
+        )
+        + missing(median_of(&ctx.erasure_hits), median_of(&sql.erasure_hits))
+        + missing(median_of(&ctx.recall_at_10), median_of(&sql.recall_at_10));
+    let crash_missing = matches!(ctx.crash, Measured::NichtGemessen { .. });
+    let open = crash_missing || (criteria_won < 2 && criteria_won + unmeasured >= 2);
+    let decisive = measurable && !open;
+
     let recommendation = if !hygiene_valid {
         "INVALID (Messhygiene verletzt)".to_string()
     } else if repeats < MIN_DECISIVE_REPEATS {
         format!("UNGEPRÜFT ({repeats} < {MIN_DECISIVE_REPEATS} Wiederholungen)")
+    } else if open {
+        "UNGEPRÜFT (entscheidende Messwerte fehlen)".to_string()
     } else if no_crash_loss && criteria_won >= 2 {
         "Eigenbau behalten".to_string()
     } else {
@@ -663,5 +679,31 @@ mod tests {
         assert!(!HygieneReport::evaluate(&base, &hot_after).valid);
 
         assert!(HygieneReport::evaluate(&base, &base).valid);
+    }
+
+    #[test]
+    fn nicht_gemessen_ergibt_keine_empfehlung() {
+        let leer = Measured::<SummaryStats>::from_reason("Abbruch");
+        let sql = dummy_results(400.0, 50.0, 5.0, 0.80, 5.0);
+        let mut ctx = dummy_results(200.0, 10.0, 0.0, 0.90, 5.0);
+        ctx.rss_100k_mib = leer.clone();
+        ctx.cold_start_total_ms = leer.clone();
+        ctx.erasure_hits = leer;
+        let eval = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS, true);
+        assert!(
+            eval.recommendation.starts_with("UNGEPRÜFT"),
+            "{}",
+            eval.recommendation
+        );
+        assert!(!eval.decisive);
+
+        let mut ctx = dummy_results(200.0, 10.0, 0.0, 0.90, 5.0);
+        ctx.crash = Measured::from_reason("Abbruch");
+        let eval = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS, true);
+        assert!(
+            eval.recommendation.starts_with("UNGEPRÜFT"),
+            "{}",
+            eval.recommendation
+        );
     }
 }

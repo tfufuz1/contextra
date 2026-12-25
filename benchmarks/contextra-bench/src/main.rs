@@ -737,7 +737,7 @@ fn generate_markdown_summary(report: &BenchmarkReport) -> String {
         sc_a.baseline_metrics.error_rate_at_1 * 100.0,
     ));
     out.push_str(&format!(
-        "| | Mit Kontext-Präfix | {} | {} | {} | {:.3} | {:.1}% | **+{:.1}%** | **-{:.1}%** |\n",
+        "| | Mit Kontext-Präfix | {} | {} | {} | {:.3} | {:.1}% | {} |\n",
         recall_with_wilson(
             sc_a.feature_metrics.recall_at_1,
             sc_a.feature_metrics.total_queries
@@ -752,8 +752,7 @@ fn generate_markdown_summary(report: &BenchmarkReport) -> String {
         ),
         sc_a.feature_metrics.mrr,
         sc_a.feature_metrics.error_rate_at_1 * 100.0,
-        sc_a.recall_at_1_delta_pct,
-        sc_a.error_rate_reduction_pct,
+        delta_cells(sc_a.recall_at_1_delta_pct, sc_a.error_rate_reduction_pct),
     ));
 
     let sc_b = &report.scenario_b_reranking;
@@ -771,7 +770,7 @@ fn generate_markdown_summary(report: &BenchmarkReport) -> String {
             sc_b.baseline_metrics.error_rate_at_1 * 100.0,
         ));
         out.push_str(&format!(
-            "| | Mit Cross-Encoder | {} | {} | {} | {:.3} | {:.1}% | **+{:.1}%** | **-{:.1}%** |\n",
+            "| | Mit Cross-Encoder | {} | {} | {} | {:.3} | {:.1}% | {} |\n",
             recall_with_wilson(
                 sc_b.feature_metrics.recall_at_1,
                 sc_b.feature_metrics.total_queries
@@ -786,12 +785,26 @@ fn generate_markdown_summary(report: &BenchmarkReport) -> String {
             ),
             sc_b.feature_metrics.mrr,
             sc_b.feature_metrics.error_rate_at_1 * 100.0,
-            sc_b.recall_at_1_delta_pct,
-            sc_b.error_rate_reduction_pct,
+            delta_cells(sc_b.recall_at_1_delta_pct, sc_b.error_rate_reduction_pct),
         ));
     }
 
     out
+}
+
+/// Zwei Delta-Spalten mit echtem Vorzeichen: Änderung von Recall@1 und der Fehlerrate.
+fn delta_cells(recall_delta_pct: f64, error_reduction_pct: f64) -> String {
+    let error_change_pct = 0.0 - error_reduction_pct;
+    format!("**{recall_delta_pct:+.1}%** | **{error_change_pct:+.1}%**")
+}
+
+#[cfg(test)]
+mod delta_tests {
+    #[test]
+    fn verschlechterung_behaelt_ihr_vorzeichen() {
+        assert_eq!(super::delta_cells(-5.0, -3.0), "**-5.0%** | **+3.0%**");
+        assert_eq!(super::delta_cells(5.0, 3.0), "**+5.0%** | **-3.0%**");
+    }
 }
 
 fn recall_with_wilson(rate: f64, samples: usize) -> String {
@@ -868,6 +881,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 println!("  Recall at 10 ef {} : {:.4}", p.ef_search, p.recall_at_10);
                 println!("  QPS ef {} : {:.1}", p.ef_search, p.qps);
             }
+            println!("  Latenz gilt fuer : ef_search={}", res.latency_ef_search);
             println!("  P50 Latency      : {:.3} ms", res.p50_latency_ms);
             println!("  P99 Latency      : {:.3} ms", res.p99_latency_ms);
 

@@ -54,6 +54,8 @@ Befunde aus der CI zu `2b8b1bdb8` (Lauf `51743666288`, 2026-12-25), die in die L
 
 Vorgaben, die für alles gelten: Implementierung läuft ohne Rückfragen weiter; Testläufe sind dem Besitzer zu langsam (granular prüfen, Workspace-Läufe nur als Wellenabschluss); Erfolg nie ohne Nachweis; Berichte trennen Verifiziert, Statisch geprüft, Soll, Ungeprüft.
 
+**Messwerkzeug (2026-12-25, Zweig `wt/fix-messwerkzeug`):** Messfehler der Kette behoben. Als Messwert zählt nur eine Zeile mit `belastbar` ungleich `nein`; rote, alte oder leere Ergebnisse und `smoke` sind nie belastbar, ein roter Build steht als **BUILD ROT** oben; Vergleiche verschiedener Maschinen, Compiler oder Profile enden mit Exit 2; Nachtlauf, `micro`, `scale` und `verify` enden bei Befunden, Lücken oder Abbruch nicht mehr mit 0; das Colab-Notebook fährt `--profil max --teile kompat,bench`. Verifiziert: `python3 -m unittest discover -s tools/tests`, betroffene Rust-Tests. Ungeprüft: kein Messlauf, kein Colab-Lauf. Offene Reste: `B-1075`.
+
 ### Nächste Sitzung: zuerst das (Stand Sitzungsende 2026-12-25)
 
 **Ziel des Besitzers:** `tools/bench/bench_all.py` läuft in Colab, um das System maximal zu messen und zu testen (`B-49`). Dafür wird alles Nötige fertiggestellt.

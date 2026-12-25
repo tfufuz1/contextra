@@ -39,6 +39,9 @@ pub struct AnnBenchResult {
     pub max_recall_at_10: f64,
     pub p50_latency_ms: f64,
     pub p99_latency_ms: f64,
+    /// `ef_search`, zu dem p50/p99 gehören.
+    #[serde(default)]
+    pub latency_ef_search: usize,
     /// Recall und QPS je ef_search
     pub per_ef: Vec<EfPoint>,
 }
@@ -168,7 +171,8 @@ pub async fn run_ann_benchmark(
     let mut qps_recalls: Vec<(f64, f64)> = Vec::new();
     let mut per_ef: Vec<EfPoint> = Vec::new();
     let mut max_recall = 0.0f64;
-    let mut overall_hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
+    // p50/p99 gelten für genau ein `ef` (das letzte), nicht für die Mischung aller Werte.
+    let mut last_hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
 
     // Ein Aufbau für alle `ef`-Werte: Flat-Tail füllen, HNSW-Präfix über alle Slots bauen und
     // veröffentlichen (Weg der Engine, `VectorWriter` + `BuildJob`). `m` und `ef_construction`
@@ -179,6 +183,7 @@ pub async fn run_ann_benchmark(
         flat_threshold: 1_000,
         tail_limit: n_vectors.saturating_add(1),
         build_seed: 42,
+        store_raw: true,
     });
     for (idx, vec) in base_vectors.iter().enumerate() {
         let slot = ChunkSlot(u32::try_from(idx)?);
@@ -204,15 +209,17 @@ pub async fn run_ann_benchmark(
         let mut ef_hist = Histogram::<u64>::new_with_bounds(1, 60_000_000, 3)?;
         let mut total_recall = 0.0f64;
 
-        let start_all = Instant::now();
+        // Nur die Suche zählt für QPS, nicht die Recall-Berechnung.
+        let mut search_time = std::time::Duration::ZERO;
 
         for (q_idx, q) in query_vectors.iter().enumerate() {
             let q_start = Instant::now();
             let results = reader.search(&SearchRequest::new(q, k, &allowed).with_ef(ef))?;
-            let elapsed_us = q_start.elapsed().as_micros() as u64;
+            let elapsed = q_start.elapsed();
+            search_time += elapsed;
+            let elapsed_us = elapsed.as_micros() as u64;
 
             let _ = ef_hist.record(elapsed_us.max(1));
-            let _ = overall_hist.record(elapsed_us.max(1));
 
             #[allow(clippy::cast_possible_truncation)]
             let retrieved_ids: Vec<u64> = results
@@ -223,7 +230,7 @@ pub async fn run_ann_benchmark(
             total_recall += rec;
         }
 
-        let total_time_sec = start_all.elapsed().as_secs_f64();
+        let total_time_sec = search_time.as_secs_f64();
         let qps = if total_time_sec > 0.0 {
             (query_vectors.len() as f64) / total_time_sec
         } else {
@@ -240,6 +247,7 @@ pub async fn run_ann_benchmark(
             max_recall = mean_recall;
         }
 
+        last_hist = ef_hist;
         qps_recalls.push((qps, mean_recall));
         per_ef.push(EfPoint {
             ef_search: ef,
@@ -271,8 +279,9 @@ pub async fn run_ann_benchmark(
         qps_at_recall_95: qps_95,
         qps_at_recall_99: qps_99,
         max_recall_at_10: max_recall,
-        p50_latency_ms: (overall_hist.value_at_quantile(0.50) as f64) / 1000.0,
-        p99_latency_ms: (overall_hist.value_at_quantile(0.99) as f64) / 1000.0,
+        p50_latency_ms: (last_hist.value_at_quantile(0.50) as f64) / 1000.0,
+        p99_latency_ms: (last_hist.value_at_quantile(0.99) as f64) / 1000.0,
+        latency_ef_search: ef_search_values.last().copied().unwrap_or(0),
         per_ef,
     };
 
@@ -339,5 +348,22 @@ mod tests {
         let retrieved = vec![gt[0][0] as u64, gt[0][1] as u64];
         let recall = recall_at_k(&retrieved, &gt[0], 5);
         assert_eq!(recall, 2.0 / 5.0);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)] // Test
+mod latenz_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn latenzen_gehoeren_zu_genau_einem_ef() {
+        let base = generate_synthetic_vectors(1_500, 8, 1);
+        let queries = generate_synthetic_vectors(10, 8, 2);
+        let gt = compute_ground_truth(&base, &queries, 10, DistanceMetric::Euclidean);
+        let res = run_ann_benchmark(base, queries, gt, "t", 16, 100, &[10, 64])
+            .await
+            .expect("ann");
+        assert_eq!(res.latency_ef_search, 64);
     }
 }
