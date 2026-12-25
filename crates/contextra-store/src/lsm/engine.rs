@@ -343,6 +343,13 @@ impl LsmStorage {
     }
 
     /// Gracefully closes the storage engine.
+    ///
+    /// Sperre und Hintergrundaufgaben werden auch bei `Err` freigegeben.
+    ///
+    /// # Errors
+    /// Flush- und Shutdown-Fehler. [`ContextraError::Conflict`], wenn alles Geschriebene
+    /// dauerhaft ist, aber gelöschte Daten noch auf der Platte liegen (wie
+    /// [`LsmStorage::run_deadline_maintenance`]); das nächste Öffnen holt das Entfernen nach.
     pub async fn close(&self) -> Result<()> {
         let mut first_error = None;
         let succeeded = *self
@@ -399,16 +406,19 @@ impl LsmStorage {
                     .compaction_engine
                     .has_expired(&self.sstables.read().await);
             let deadline_res = if overdue {
-                self.run_deadline_maintenance().await
+                self.compact_overdue().await
             } else {
                 Ok(())
             };
             let shut_res = self.pipeline.shutdown().await;
             self.wait_shutdown().await;
+            // Erst jetzt ändert niemand mehr Liste oder Tabellen.
+            let remnant_res = self.ensure_no_remnants().await;
             self.lifetime.release_lock();
             flush_res?;
             deadline_res?;
-            shut_res
+            shut_res?;
+            remnant_res
         })
         .await
     }

@@ -988,3 +988,252 @@ async fn frist_ueberlebt_kurzlebigen_prozess() {
     release.await.expect("release");
     assert_eq!(live_metadata(&disk), Vec::new());
 }
+
+// ─── `L-4`/`L-5`: kein Erfolg, solange Überfälliges auf der Platte liegt ───
+
+/// Die Tabelle mit den gelöschten Manifest-Fassungen in [`overdue_store`].
+const OLD_SST: &str = "sst-0000000000000001.sst";
+
+async fn open_delta(cfg: LsmConfig) -> LsmStorage {
+    LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
+        .await
+        .expect("open")
+}
+
+/// Derselbe späte Start noch einmal (Neustart).
+fn overdue_again(disk: &Disk, previous: &LsmConfig) -> LsmConfig {
+    let mut cfg = config(disk, false);
+    cfg.env.clock = Arc::clone(&previous.env.clock);
+    cfg
+}
+
+fn assert_conflict(result: Result<(), contextra_types::ContextraError>, what: &str) {
+    assert!(
+        matches!(result, Err(contextra_types::ContextraError::Conflict(_))),
+        "{what}: {result:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_unlink_fehler_ist_kein_erfolg() {
+    let disk = Disk::new();
+    let cfg = overdue_store(&disk).await;
+    let again = overdue_again(&disk, &cfg);
+    let healed = overdue_again(&disk, &cfg);
+    *disk.vfs.hooks.fail_remove_of.lock() = Some(OLD_SST);
+
+    let store = open_delta(cfg).await;
+    assert_conflict(store.run_deadline_maintenance().await, "Fristlauf");
+    assert!(!live_metadata(&disk).is_empty(), "Positivkontrolle: Rest");
+    assert_conflict(store.close().await, "close");
+    drop(store);
+
+    // Das gescheiterte `close` hat die Sperre freigegeben; die Liste überdauert den Neustart.
+    let store = open_delta(again).await;
+    assert!(store.erasure_outstanding_files().await.expect("Liste") > 0);
+    assert_conflict(store.close().await, "close nach Neustart");
+    drop(store);
+
+    *disk.vfs.hooks.fail_remove_of.lock() = None;
+    let store = open_delta(healed).await;
+    assert_eq!(
+        live_metadata(&disk),
+        Vec::new(),
+        "schon das Öffnen entfernt"
+    );
+    store.close().await.expect("close");
+}
+
+/// Ohne eigenen Fristlauf: `close` allein darf den Rest nicht verschweigen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn close_meldet_nicht_entfernbare_datei() {
+    let disk = Disk::new();
+    let cfg = overdue_store(&disk).await;
+    *disk.vfs.hooks.fail_remove_of.lock() = Some(OLD_SST);
+    let store = open_delta(cfg).await;
+    assert_conflict(store.close().await, "close");
+    assert!(!live_metadata(&disk).is_empty(), "Positivkontrolle: Rest");
+}
+
+/// Eine Sicherung hält die abgelöste Datei: kein Erfolg, der Neustart entfernt sie.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_unter_lease_ist_kein_erfolg() {
+    let disk = Disk::new();
+    let cfg = overdue_store(&disk).await;
+    let again = overdue_again(&disk, &cfg);
+    // Die Verdichtung beim Öffnen wartet vor ihrer Ausgabe, bis die Lease steht.
+    disk.vfs.hooks.hold_create.arm("sst-");
+    let store = open_delta(cfg).await;
+    disk.vfs.hooks.hold_create.reached().await;
+    let lease = store.file_leases().acquire(vec![disk.dir().join(OLD_SST)]);
+    disk.vfs.hooks.hold_create.release();
+
+    assert_conflict(store.run_deadline_maintenance().await, "Fristlauf");
+    assert!(!live_metadata(&disk).is_empty(), "Positivkontrolle: Rest");
+    assert_conflict(store.close().await, "close");
+    drop(lease);
+    drop(store);
+
+    let store = open_delta(again).await;
+    assert_eq!(live_metadata(&disk), Vec::new());
+    store.close().await.expect("close");
+}
+
+/// Ein Store, dessen Grabsteine nach `pin` entstehen; die Uhr steht noch vor der Frist.
+async fn deleted_after_pin(
+    disk: &Disk,
+    pin_before_delete: bool,
+) -> (
+    LsmStorage,
+    contextra_store::txn::SnapshotGuard,
+    Arc<contextra_testkit::ManualClock>,
+) {
+    let now = contextra_ports::Clock::now_unix_nanos(&SystemClock::new());
+    let clock = Arc::new(contextra_testkit::ManualClock::new(now));
+    let mut cfg = config(disk, false);
+    cfg.env.clock = Arc::clone(&clock) as Arc<dyn contextra_ports::Clock>;
+    let store = open_delta(cfg).await;
+    setup(&store).await;
+    put_chunks(&store, 0, OLD_SLOT).await;
+    batch(&store, victim_version(None, 1)).await;
+    store.force_flush().await.expect("flush");
+
+    let before = store.pin_current();
+    let rec = source(&store).await.expect("Quelle");
+    batch(
+        &store,
+        vec![
+            retire(OLD_SLOT),
+            StagedOp::DeleteManifest {
+                tenant: TenantId::SYSTEM,
+                col: CatalogColId(1),
+                expected_version: rec.version,
+                doc_key: doc_key(),
+            },
+        ],
+    )
+    .await;
+    store.force_flush().await.expect("flush");
+    let pin = if pin_before_delete {
+        before
+    } else {
+        drop(before);
+        store.pin_current()
+    };
+    assert!(!live_metadata(disk).is_empty(), "Positivkontrolle");
+    clock.advance(std::time::Duration::from_secs(8 * 24 * 3_600));
+    (store, pin, clock)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_unter_snapshot_ist_kein_erfolg() {
+    let disk = Disk::new();
+    let (store, pin, _clock) = deleted_after_pin(&disk, true).await;
+    assert_conflict(store.run_deadline_maintenance().await, "Fristlauf");
+    assert!(!live_metadata(&disk).is_empty(), "Positivkontrolle: Rest");
+    drop(pin);
+    store
+        .run_deadline_maintenance()
+        .await
+        .expect("ohne Snapshot");
+    assert_eq!(live_metadata(&disk), Vec::new());
+    store.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn close_unter_snapshot_meldet_rest_und_gibt_frei() {
+    let disk = Disk::new();
+    let (store, pin, clock) = deleted_after_pin(&disk, true).await;
+    assert_conflict(store.close().await, "close");
+    assert!(!live_metadata(&disk).is_empty(), "Positivkontrolle: Rest");
+    drop(pin);
+    drop(store);
+
+    let mut cfg = config(&disk, false);
+    cfg.env.clock = clock;
+    let store = open_delta(cfg).await;
+    store.run_deadline_maintenance().await.expect("maintain");
+    assert_eq!(live_metadata(&disk), Vec::new());
+    store.close().await.expect("close");
+}
+
+/// Ein Lese-Snapshot, der die Löschung schon sieht, schiebt nichts auf.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn snapshot_nach_dem_loeschen_stoert_close_nicht() {
+    let disk = Disk::new();
+    let (store, pin, _clock) = deleted_after_pin(&disk, false).await;
+    store.close().await.expect("close");
+    assert_eq!(live_metadata(&disk), Vec::new());
+    drop(pin);
+}
+
+struct FailingMerge;
+
+impl contextra_store::MergeOperator for FailingMerge {
+    fn merge(&self, _: &[u8], _: &[u8]) -> contextra_types::Result<Vec<u8>> {
+        Err(contextra_types::ContextraError::Sandbox("injected".into()))
+    }
+}
+
+/// Ein `MergeOperator`-Fehler hält die Altfassung nur eine Runde: Der nächste Fristdurchlauf
+/// verwirft sie, `Ok` entspricht also der Platte.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_mit_merge_fehler_meldet_erfolg_ohne_rest() {
+    let disk = Disk::new();
+    let now = contextra_ports::Clock::now_unix_nanos(&SystemClock::new());
+    let clock = Arc::new(contextra_testkit::ManualClock::new(now));
+    let mut cfg = config(&disk, false);
+    cfg.env.clock = Arc::clone(&clock) as Arc<dyn contextra_ports::Clock>;
+    let store = LsmStorage::new_with_merge_operator(cfg, Some(Arc::new(FailingMerge)))
+        .await
+        .expect("open");
+    for (tx, value) in [(1, b"zzalt".as_slice()), (2, b"zzneu".as_slice())] {
+        store.put(TxId::new(tx), b"k", value).await.expect("put");
+        store.commit(TxId::new(tx)).await.expect("commit");
+        store.force_flush().await.expect("flush");
+    }
+    assert!(
+        !disk.vfs.inner.snapshot_tree().find(b"zzalt").is_empty(),
+        "Positivkontrolle"
+    );
+    clock.advance(std::time::Duration::from_secs(8 * 24 * 3_600));
+    store.run_deadline_maintenance().await.expect("maintain");
+    assert!(disk.vfs.inner.snapshot_tree().find(b"zzalt").is_empty());
+    store.close().await.expect("close");
+}
+
+/// Der Neustart darf eine vorgemerkte, noch nicht entfernbare Datei nicht nach `orphan/`
+/// verschieben: Der nächste Abbau sähe „fehlt“ und hielte sie für gelöscht.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vorgemerktes_segment_bleibt_beim_neustart_am_platz() {
+    let disk = Disk::new();
+    let store = filled(&disk, false).await;
+    let segments = |disk: &Disk| -> Vec<PathBuf> {
+        files_in(disk)
+            .into_iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "csg"))
+            .filter(|p| p.parent() == Some(disk.dir()))
+            .collect()
+    };
+    *disk.vfs.hooks.fail_remove_of.lock() = Some(".csg");
+    erase(&store, &AtomicBool::new(false))
+        .await
+        .expect_err("Segmente bleiben stehen");
+    let held = segments(&disk);
+    assert!(!held.is_empty(), "Positivkontrolle");
+    assert_conflict(store.close().await, "close");
+    drop(store);
+
+    let store = open(&disk, false).await.expect("open");
+    let after = segments(&disk);
+    assert!(held.iter().all(|p| after.contains(p)), "{held:?} {after:?}");
+    assert_conflict(store.close().await, "close nach Neustart");
+    drop(store);
+
+    *disk.vfs.hooks.fail_remove_of.lock() = None;
+    let store = open(&disk, false).await.expect("open");
+    let after = segments(&disk);
+    assert!(held.iter().any(|p| !after.contains(p)), "{after:?}");
+    assert_eq!(store.erasure_outstanding_files().await.expect("Liste"), 0);
+    store.close().await.expect("close");
+}

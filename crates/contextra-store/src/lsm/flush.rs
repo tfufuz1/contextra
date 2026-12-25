@@ -67,15 +67,25 @@ impl LsmStorage {
     /// Ein Durchlauf der Löschfrist (`INV-DELETE-5`): flusht eine MemTable, die die halbe Frist
     /// alt ist, und verdichtet, was überfällig ist.
     ///
-    /// Wartet eine laufende Verdichtung ab; bei `Ok` sind auch deren Eingaben entfernt oder zum
-    /// Entfernen vorgemerkt. [`LsmStorage::close`] holt Überfälliges selbst nach.
-    /// Ein Lese-Snapshot unter dem Grabstein schiebt die Verdichtung auf.
+    /// `Ok` heißt: Keine Tabelle trägt eine überfällige Löschung, und keine abgelöste Datei
+    /// wartet mehr auf ihr Entfernen (`L-4`). [`LsmStorage::close`] prüft dasselbe.
     ///
     /// # Errors
-    /// Flush- und Verdichtungsfehler.
+    /// Flush- und Verdichtungsfehler. [`ContextraError::Conflict`], wenn ein Rest bleibt:
+    /// gescheitertes Entfernen, Sicherungs-Lease oder Lese-Snapshot unter dem Grabstein.
     pub async fn run_deadline_maintenance(&self) -> Result<()> {
         self.pipeline.ensure_unpoisoned()?;
         flush_overdue(&self.flush_ctx, self.config.compaction.tombstone_deadline).await?;
+        // Ein gerade laufender Flush merkt sein versiegeltes WAL erst am Ende zum Entfernen vor.
+        crate::lsm::lock_order::operation(async {
+            drop(self.flush_ctx.deps.flush_mutex.lock().await);
+        })
+        .await;
+        self.compact_overdue().await?;
+        self.ensure_no_remnants().await
+    }
+
+    pub(super) async fn compact_overdue(&self) -> Result<()> {
         // Beschränkt, falls ein Merge eine Altfassung behalten muss (`MergeOperator`-Fehler).
         for _ in 0..DEADLINE_PASSES {
             self.pipeline.ensure_unpoisoned()?;
@@ -86,6 +96,33 @@ impl LsmStorage {
             if !self.degrade_on_enospc(res).await? {
                 break;
             }
+        }
+        Ok(())
+    }
+
+    /// Kein Erfolg, solange gelöschte Daten über die Frist hinaus auf der Platte liegen (`L-4`,
+    /// `L-5`). Welche abgelöste Datei solche enthält, ist nicht bekannt; jede zählt.
+    pub(super) async fn ensure_no_remnants(&self) -> Result<()> {
+        let outstanding_files = self
+            .erasure
+            .pending_ref()
+            .drain_and_count_left()
+            .await
+            .map_err(ContextraError::from)?;
+        if outstanding_files > 0 {
+            return Err(contextra_types::ErasureError::PendingUnlink { outstanding_files }.into());
+        }
+        let overdue = self
+            .compaction_engine
+            .overdue_tables(&self.sstables.read().await);
+        if overdue > 0 {
+            return Err(ContextraError::Conflict(
+                format!(
+                    "deletion deadline not met: {overdue} table(s) still hold overdue \
+                     deletions (held by a read snapshot)"
+                )
+                .into(),
+            ));
         }
         Ok(())
     }

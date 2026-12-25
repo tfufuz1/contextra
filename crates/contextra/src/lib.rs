@@ -428,6 +428,10 @@ impl Contextra {
     }
 
     /// Schließt die Instanz; erst nach `Ok` sind alle Daten dauerhaft und die Sperre frei.
+    ///
+    /// # Errors
+    /// [`ContextraError::Conflict`], wenn alles Geschriebene dauerhaft ist, aber gelöschte Daten
+    /// noch auf der Platte liegen (`L-4`); die Sperre ist dann trotzdem frei.
     pub async fn close(self) -> Result<(), ContextraError> {
         self.engine.close().await
     }

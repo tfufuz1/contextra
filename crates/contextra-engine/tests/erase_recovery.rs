@@ -99,7 +99,12 @@ async fn l01_neustart_setzt_ohne_aufruf_fort() {
             .acquire(all_files(dir.path()));
         erase(&col, "a").await.unwrap_err();
         drop(col);
-        engine.close().await.unwrap();
+        // `L-4`: Unter der Lease liegt die Datei noch da, das Schließen ist kein Erfolg.
+        let closed = engine.close().await;
+        assert!(
+            matches!(closed, Err(contextra_types::ContextraError::Conflict(_))),
+            "{closed:?}"
+        );
     }
     let (engine, col) = reopen(disk_cfg(dir.path())).await;
     wait_no_open_jobs(&engine).await;

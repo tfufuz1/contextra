@@ -632,7 +632,11 @@ async fn b511_commit_window_reads_pending_names_under_flush_mutex() {
         "Name {reserved} steht in pending-delete.list und wurde trotzdem vergeben"
     );
     assert_all_manifest_segments_exist(&store, dir.path()).await;
-    store.close().await.unwrap();
+    // `L-4`: Der nicht löschbare Eintrag steht noch aus, das ist kein Erfolg.
+    assert!(matches!(
+        store.close().await,
+        Err(contextra_types::ContextraError::Conflict(_))
+    ));
 }
 
 /// B-511: Wenn `manifest.append_batch` während `commit_window` das Manifest vergiftet

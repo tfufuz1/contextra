@@ -500,7 +500,16 @@ impl LsmStorage {
         // B-41a (D-182): Fehlgeschlagenes Aufräumen zählt, bricht das Öffnen aber nicht ab.
         let mut cleanup_failed_total = 0u64;
         if open_kind == StoreOpenKind::Existing {
-            let keep = latest_artifacts.file_names();
+            let mut keep = latest_artifacts.file_names();
+            // Vorgemerkte Dateien bleiben am Platz: Nach `orphan/` verschoben, hielte der nächste
+            // Abbau sie für entfernt, obwohl ihr Inhalt noch da ist.
+            keep.extend(
+                erasure
+                    .pending_ref()
+                    .snapshot_entries()
+                    .await
+                    .map_err(ContextraError::from)?,
+            );
             let (quarantined, deleted) =
                 handle_orphan_derived_inventory(&store_io, &config.path, &keep).await?;
             orphan_derived_quarantined = quarantined;

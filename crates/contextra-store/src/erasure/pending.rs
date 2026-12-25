@@ -397,6 +397,19 @@ impl PendingDelete {
         blocking(move || this.drain_candidates(&candidates, referenced.as_ref())).await
     }
 
+    /// Baut die aktuelle Liste einmal ab und zählt, was davon stehen bleibt (`L-4`).
+    ///
+    /// Später hinzukommende Einträge zählen nicht: Sie gehören zu einer noch laufenden
+    /// Verdichtung, die sie selbst abbaut.
+    pub(crate) async fn drain_and_count_left(&self) -> Result<usize, ErasureError> {
+        let candidates = self.snapshot_entries().await?;
+        if candidates.is_empty() {
+            return Ok(0);
+        }
+        self.drain_pending().await?;
+        self.with_state(|st| candidates.intersection(&st.entries).count())
+    }
+
     fn drain_blocking(&self) -> Result<u32, ErasureError> {
         let candidates = self.with_state(|st| st.entries.clone())?;
         if candidates.is_empty() {

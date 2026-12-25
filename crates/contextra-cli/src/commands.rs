@@ -65,9 +65,32 @@ async fn finish_db<T>(db: Contextra, result: Result<T, ContextraError>) -> Resul
     let close_res = db.close().await;
     match (result, close_res) {
         (Ok(val), Ok(())) => Ok(val),
-        (Err(e), _) => Err(CliError::from_contextra(&e)),
-        (Ok(_), Err(e)) => Err(CliError::from_contextra(&e)),
+        (Err(e), close_res) => {
+            if let Err(close) = close_res {
+                tracing::error!(error = %close, "Abschluss nach Fehler ebenfalls gescheitert");
+            }
+            Err(CliError::from_contextra(&e))
+        }
+        (Ok(_), Err(e)) => Err(close_failure(&e)),
     }
+}
+
+/// Fehler beim Schließen nach gelungenem Auftrag. `Conflict` heißt hier: Das Geschriebene ist
+/// dauerhaft, aber gelöschte Daten liegen noch auf der Platte (`L-4`). Das ist eine nicht
+/// belegte Löschung (Exit 7, `SPEC §9.3`), kein fremder Prozess.
+fn close_failure(error: &ContextraError) -> CliError {
+    if !matches!(error, ContextraError::Conflict(_)) {
+        return CliError::from_contextra(error);
+    }
+    CliError::finding(
+        EXIT_FINDING,
+        format!(
+            "Geschriebenes ist dauerhaft, aber gelöschte Daten liegen noch auf der Platte: {error}"
+        ),
+        "Dateirechte und laufende Sicherungen prüfen, der nächste Befehl holt das Entfernen nach; \
+         Stand mit doctor oder verify-erased prüfen"
+            .into(),
+    )
 }
 
 fn collection_name(name: &str) -> Result<CollectionName, CliError> {
@@ -505,5 +528,29 @@ mod tests {
         report.oldest_retired_at_ms = None;
         report.retired_age_unknown = 1;
         assert_eq!(doctor_exit(&report, now), EXIT_FINDING, "Alter unbekannt");
+    }
+}
+
+#[cfg(test)]
+mod close_failure_tests {
+    use super::*;
+
+    #[test]
+    fn rest_auf_der_platte_wird_nicht_als_fremder_prozess_gemeldet() {
+        let error = ContextraError::Conflict("erasure pending unlink: 1 file(s) still held".into());
+        let cli = close_failure(&error);
+        assert_eq!(cli.exit_code(), EXIT_FINDING);
+        assert!(
+            cli.message().starts_with("Geschriebenes ist dauerhaft"),
+            "{cli:?}"
+        );
+        assert!(cli.message().contains("pending unlink"), "{cli:?}");
+        assert!(!cli.hint().contains("Anderer Prozess"), "{cli:?}");
+    }
+
+    #[test]
+    fn andere_fehler_behaupten_keine_dauerhaftigkeit() {
+        let error = ContextraError::Storage("flush".into());
+        assert_eq!(close_failure(&error), CliError::from_contextra(&error));
     }
 }

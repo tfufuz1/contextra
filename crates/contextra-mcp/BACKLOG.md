@@ -10,6 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-806` | P2 | `contextra mcp` (`contextra-cli/src/mcp.rs:serve`) ruft am Ende von stdin nie `close()`: Die Restprüfung und das Nachholen überfälliger Verdichtungen beim Schließen (`B-593`) laufen dort nicht, Reste bleiben bis zum nächsten Öffnen ungemeldet. | — | `L-4` | Statisch geprüft |
 | `B-45g` | P3 | Zeitlimit der Werkzeuge an die Frist der Fassade (`search_within`/`recall_within`) binden (`DEADLINE_CHECK_STRIDE = 64`). Heute gibt das Zeitlimit nur den Aufrufer frei, die Suche läuft weiter. | `B-45f` | `D-186`, `D-204` | Statisch geprüft |
 | `B-801` | P3 | `contextra_consolidate` (1.1) ergänzen und sicherstellen, dass keine redundante `contextra_forget`-Doppelung zu `contextra_erase` entsteht (`SPEC §9.3`, `INV-MCP-1/2`). | `B-711` | `D-200`, `D-203` | Soll |
 | `B-810` | P2 | Kein MCP-Werkzeug für `Contextra::purge()`: Das Inventar in `SPEC §9.3` ist abschließend (`INV-MCP`, Test `TOOL_REGISTRY weicht von SPEC §9.3 ab`). `purge` wirkt zudem auf alle Collections. Entscheidung nötig (Werkzeug `contextra_purge` unter `--allow-erase` + `confirm: true` mit SPEC-Änderung, oder nur CLI). | Koordinator | Audit F2, `SPEC §9.3` | Statisch geprüft |

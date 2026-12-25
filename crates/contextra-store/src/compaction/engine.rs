@@ -738,6 +738,15 @@ impl CompactionEngine {
         .is_some()
     }
 
+    /// Zahl der Tabellen mit überfälligen Löschungen, auch der von einem Snapshot festgehaltenen.
+    pub(crate) fn overdue_tables(&self, ssts: &[Arc<SstableReader>]) -> usize {
+        let due_before = self.due_before_ms();
+        tombstone_ages(ssts)
+            .iter()
+            .filter(|t| t.oldest_ms != 0 && t.oldest_ms <= due_before)
+            .count()
+    }
+
     /// Schätzt den Spitzenbedarf eines Merges. Er liest blockweise und schreibt blockweise;
     /// mit der Datenmenge wachsen nur Index und Bloom-Paare der Ausgabe (`B-586`).
     pub(super) fn estimate_compaction_peak_bytes(&self, candidates: &[Arc<SstableReader>]) -> u64 {
