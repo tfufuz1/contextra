@@ -116,6 +116,16 @@ impl ManifestState {
         self.manifest.confirmed_wal()
     }
 
+    /// Eindeutige 16-Byte-Kennung dieses Stores (`store_id`).
+    pub(crate) fn store_id(&self) -> [u8; 16] {
+        self.manifest.store_id()
+    }
+
+    /// Verankerte Schlüssel-Epoche im `MANIFEST` (`0`, solange kein Schlüsselregister verankert ist).
+    pub(crate) fn epoch_kek_id(&self) -> u64 {
+        self.manifest.epoch_kek_id()
+    }
+
     /// `true`, wenn das `MANIFEST` `INCOMPAT_DOC_DEK` trägt.
     pub(crate) fn doc_dek(&self) -> bool {
         self.manifest.doc_dek()

@@ -226,7 +226,7 @@ pub mod observer;
 
 pub use erasure::{
     compute_plan_hash, AcceptReceipt, Cancel, DocScope, EraseRequest, ErasureKernel, ErasureLayer,
-    GateReceipt, IoBudget, IoClass, JobView, KeyPattern, KeyScope, LayerError,
+    GateReceipt, IoBudget, IoClass, JobView, KeyPattern, KeyRevocationTarget, KeyScope, LayerError,
     PhysicalEraseOutcome, PressureHint, PrivilegedRead, ProgressSink, PurgeCx, PurgeOutcome,
     ResolvedScope, SealReceipt, Verdict,
 };

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use contextra_engine::{
     DurabilityMode, Engine, EngineConfig, ErasureConfig, KeyProvider, SameDevicePolicy,
 };
+pub use contextra_types::DeploymentProfile;
 use contextra_types::{ContextraError, TenantId};
 use zeroize::Zeroizing;
 
@@ -31,6 +32,7 @@ pub struct ContextraBuilder {
     key_provider: Option<Arc<dyn KeyProvider>>,
     same_device: SameDevicePolicy,
     durability: Option<DurabilityMode>,
+    profile: Option<DeploymentProfile>,
     erasure: ErasureConfig,
     erase_reserve: bool,
     tenant: TenantId,
@@ -48,6 +50,7 @@ impl std::fmt::Debug for ContextraBuilder {
                 &(self.passphrase.is_some() || self.key_provider.is_some()),
             )
             .field("durability", &self.durability)
+            .field("profile", &self.profile)
             .field("tenant", &self.tenant)
             .finish_non_exhaustive()
     }
@@ -62,6 +65,7 @@ impl ContextraBuilder {
             key_provider: None,
             same_device: SameDevicePolicy::Allow,
             durability: None,
+            profile: None,
             erasure: ErasureConfig::default(),
             erase_reserve: false,
             tenant: TenantId::SYSTEM,
@@ -91,6 +95,16 @@ impl ContextraBuilder {
     /// Durability-Modus des WAL; ohne Aufruf gilt der Store-Default.
     pub fn with_durability(mut self, mode: DurabilityMode) -> Self {
         self.durability = Some(mode);
+        self
+    }
+
+    /// Betriebsprofil der Instanz (`B-598`, `B-812`, `SPEC §9.2`).
+    ///
+    /// In [`DeploymentProfile::Regulated`] erzwingt [`Self::build`] fail-closed
+    /// `reject_cow_fs = true`, `DurabilityMode::Synced` sowie (bei aktivierter
+    /// Platz-Reserve) mindestens `ERASE_RESERVE_MIN_BASE`.
+    pub fn with_profile(mut self, profile: DeploymentProfile) -> Self {
+        self.profile = Some(profile);
         self
     }
 
@@ -176,6 +190,7 @@ impl ContextraBuilder {
         if let Some(mode) = self.durability {
             config = config.with_durability(mode);
         }
+        apply_profile_config(&mut config, self.profile, self.erase_reserve);
         if let Some(passphrase) = self.passphrase {
             config = config.with_passphrase(passphrase.to_string());
         }
@@ -191,6 +206,28 @@ impl ContextraBuilder {
             encrypted,
             same_device: self.same_device,
         })
+    }
+}
+
+/// Wendet profilabhängige Fail-Closed-Vorgaben auf die Engine-Konfiguration an (`B-598`, `SPEC §9.2`).
+fn apply_profile_config(
+    config: &mut EngineConfig,
+    profile: Option<DeploymentProfile>,
+    erase_reserve: bool,
+) {
+    let Some(profile) = profile else {
+        return;
+    };
+    config.lsm.profile = Some(profile);
+    if profile == DeploymentProfile::Regulated {
+        config.lsm.reject_cow_fs = true;
+        config.lsm.durability_mode = DurabilityMode::Synced;
+        if erase_reserve {
+            config.lsm.erase_reserve_bytes = config
+                .lsm
+                .erase_reserve_bytes
+                .max(contextra_types::ERASE_RESERVE_MIN_BASE);
+        }
     }
 }
 
@@ -280,6 +317,32 @@ mod tests {
     async fn empty_path_rejected() {
         let err = ContextraBuilder::new("").build().await.err().unwrap();
         assert!(matches!(err, ContextraError::InvalidInput(_)), "{err:?}");
+    }
+
+    #[test]
+    fn regulated_profile_enforces_fail_closed_lsm_settings() {
+        let mut cfg = EngineConfig::at_path("/tmp/reg-test");
+        cfg.lsm.durability_mode = DurabilityMode::Buffered;
+        cfg.lsm.reject_cow_fs = false;
+        cfg.lsm.erase_reserve_bytes = 1024;
+        apply_profile_config(&mut cfg, Some(DeploymentProfile::Regulated), true);
+        assert_eq!(cfg.lsm.profile, Some(DeploymentProfile::Regulated));
+        assert!(cfg.lsm.reject_cow_fs);
+        assert_eq!(cfg.lsm.durability_mode, DurabilityMode::Synced);
+        assert!(cfg.lsm.erase_reserve_bytes >= contextra_types::ERASE_RESERVE_MIN_BASE);
+
+        // Ohne `erase_reserve` wird keine Reserve aufgezwungen.
+        let mut cfg_no_res = EngineConfig::at_path("/tmp/reg-no-res");
+        apply_profile_config(&mut cfg_no_res, Some(DeploymentProfile::Regulated), false);
+        assert_eq!(cfg_no_res.lsm.erase_reserve_bytes, 0);
+        assert!(cfg_no_res.lsm.reject_cow_fs);
+        assert_eq!(cfg_no_res.lsm.durability_mode, DurabilityMode::Synced);
+
+        // Ohne `with_profile` bleibt alles beim Default.
+        let mut cfg_none = EngineConfig::at_path("/tmp/none-test");
+        apply_profile_config(&mut cfg_none, None, false);
+        assert_eq!(cfg_none.lsm.profile, None);
+        assert!(!cfg_none.lsm.reject_cow_fs);
     }
 
     #[cfg(feature = "http-embeddings")]

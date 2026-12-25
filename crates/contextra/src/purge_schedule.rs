@@ -16,7 +16,7 @@ use std::time::Duration;
 use contextra_engine::EraseStage;
 use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::constants::{PURGE_DEADLINE_HOURS_BASE, PURGE_DEADLINE_HOURS_REGULATED};
-use contextra_types::ContextraError;
+use contextra_types::{ContextraError, DeploymentProfile};
 
 use crate::{Contextra, EraseReport};
 
@@ -30,6 +30,16 @@ pub enum PurgeDeadline {
 }
 
 impl PurgeDeadline {
+    /// Löschfrist für das angegebene Betriebsprofil (`B-598`, `B-812`, `SPEC §5.6`).
+    pub fn for_profile(profile: DeploymentProfile) -> Self {
+        match profile {
+            DeploymentProfile::Regulated => Self::Regulated,
+            DeploymentProfile::Standard | DeploymentProfile::Edge | DeploymentProfile::Micro => {
+                Self::Base
+            }
+        }
+    }
+
     /// Die Frist als Dauer.
     pub fn duration(self) -> Duration {
         let hours = match self {
@@ -115,5 +125,33 @@ impl PurgeSchedule {
             self.pending_since = None;
         }
         Ok(Some(report))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn for_profile_waehlt_24h_fuer_regulated_und_7d_sonst() {
+        assert_eq!(
+            PurgeDeadline::for_profile(DeploymentProfile::Regulated),
+            PurgeDeadline::Regulated
+        );
+        assert_eq!(
+            PurgeDeadline::for_profile(DeploymentProfile::Regulated).duration(),
+            Duration::from_secs(24 * 3600)
+        );
+        for profile in [
+            DeploymentProfile::Standard,
+            DeploymentProfile::Edge,
+            DeploymentProfile::Micro,
+        ] {
+            assert_eq!(PurgeDeadline::for_profile(profile), PurgeDeadline::Base);
+            assert_eq!(
+                PurgeDeadline::for_profile(profile).duration(),
+                Duration::from_secs(7 * 24 * 3600)
+            );
+        }
     }
 }

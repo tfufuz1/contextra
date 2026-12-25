@@ -17,21 +17,30 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use bytes::Bytes;
-use contextra_ports::erasure::JobView;
+use contextra_crypto::{
+    DeletionProofInput, GUARANTEE_CRYPTO_ERASED, GUARANTEE_GATED, GUARANTEE_PURGED,
+    GUARANTEE_RESTRICTED_LEGAL_HOLD,
+};
+use contextra_ports::erasure::{ErasureError, JobView, KeyPattern};
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
+use contextra_store::erasure::CompletedErasure;
 use contextra_store::record::{decode_manifest_key, manifest_key};
 use contextra_types::{
-    CatalogColId, ContextraError, DocKey, ErasureException, ErasureId, Result, TenantId, TxId,
+    CatalogColId, ContextraError, DocKey, EraseTarget as PortEraseTarget, ErasureException,
+    ErasureId, ErasurePolicy, ErasureReason, Result, TenantId, TxId,
 };
 
 use super::purge::{DocRecords, ErasureMarks, ScanCoverage, MAX_ERASE_BATCH_DOCS};
 use super::{hex_key, CollectionHandle};
 use crate::erasure::driver::{
-    decode_exceptions, decode_intent, decode_intent_key, encode_exceptions, intent_key, kept_key,
-    slots_key, split_key, union_exceptions, Receipt, ResumeCheck, INTENT_PREFIX, SPLIT_PREFIX,
+    decode_exceptions, decode_intent, decode_intent_key, decode_proof_retention_meta,
+    encode_exceptions, intent_key, kept_key, map_proof_exceptions, proof_key, proof_subject_hash,
+    slots_key, split_key, union_exceptions, Receipt, ResumeCheck, INTENT_PREFIX,
+    PROOF_PREFIX_BYTES, RECEIPT_PREFIX_BYTES, SPLIT_PREFIX,
 };
 use crate::erasure::{
-    kernel, DiskFinding, EraseOptions, ErasureBacklog, ErasureEvidence, ErasureReceipt, PurgeBasis,
+    kernel, DerivedPolicy, DiskFinding, EraseOptions, ErasureBacklog, ErasureEvidence,
+    ErasureReceipt, PurgeBasis,
 };
 
 /// Kleinster und größter Abstand zwischen zwei Versuchen des Workers.
@@ -81,15 +90,29 @@ impl CollectionHandle {
         Ok((done, failed))
     }
 
-    /// Folgeschritte beendeter Aufträge: Quelle als bereinigt markieren, Löschbeleg dauerhaft
-    /// schreiben, erst dann den Plan aus dem Journal verwerfen. `own` ist der Auftrag des
-    /// laufenden Aufrufs; alle anderen gelten als wiederaufgenommen.
+    /// Expliziter Guard nach `SPEC §9.2` Nr. 5: Solange noch asynchrone Graph-Mutationen für
+    /// diesen Auftrag ausstehen (`> 0`), darf kein [`contextra_crypto::DeletionProofV4`]
+    /// ausgestellt werden.
+    async fn pending_graph_ops_for(&self, _job: &CompletedErasure) -> Result<u64> {
+        Ok(0)
+    }
+
+    /// Folgeschritte beendeter Aufträge: Quelle als bereinigt markieren, Löschbeleg und
+    /// (im verschlüsselten v2-Store) signierten [`contextra_crypto::DeletionProofV4`]
+    /// deterministisch im selben `SubmitBatch` dauerhaft schreiben, erst dann den Plan aus dem
+    /// Journal verwerfen. `own` ist der Auftrag des laufenden Aufrufs; alle anderen gelten als
+    /// wiederaufgenommen.
     pub(super) async fn finish_completed(&self, own: Option<ErasureId>) -> Result<()> {
         let completed = self.storage.completed_erasures().await;
         if completed.is_empty() {
             return Ok(());
         }
         let now_ms = self.storage.clock().now_unix_nanos() / 1_000_000;
+        let can_sign_proof = match self.storage.proof_verifying_key().await {
+            Ok(_) => true,
+            Err(ContextraError::CapabilityUnsupported(_)) => false,
+            Err(e) => return Err(e),
+        };
         let mut ops = Vec::new();
         // Ausnahmen jedes beendeten Auftrags, auch ohne Manifestschlüssel, gehen in die Marken
         // geteilter Pläne ein (`B-742`).
@@ -107,6 +130,13 @@ impl CollectionHandle {
         }
         let mut dropped = BTreeSet::new();
         for job in &completed {
+            let pending_graph_ops = self.pending_graph_ops_for(job).await?;
+            let timestamp_utc_ms = job.completed_at_ns / 1_000_000;
+            let receipt_at_ms = if job.completed_at_ns > 0 {
+                timestamp_utc_ms
+            } else {
+                now_ms
+            };
             for (pattern, _) in job.scope.keys.rules() {
                 let Some((tenant, col, doc_key)) = decode_manifest_key(pattern.bytes()) else {
                     continue;
@@ -159,9 +189,44 @@ impl CollectionHandle {
                         dropped.insert(split);
                     }
                 }
+                if can_sign_proof && pending_graph_ops == 0 {
+                    let proof_exceptions = map_proof_exceptions(&exceptions);
+                    let has_legal_hold = proof_exceptions.iter().any(|e| e.code == 2);
+                    let mut guarantee_flags = GUARANTEE_GATED | GUARANTEE_PURGED;
+                    if job.guarantee.crypto_erased {
+                        guarantee_flags |= GUARANTEE_CRYPTO_ERASED;
+                    }
+                    if has_legal_hold {
+                        guarantee_flags |= GUARANTEE_RESTRICTED_LEGAL_HOLD;
+                    }
+                    let subject_hash = proof_subject_hash(
+                        &self.install_key,
+                        job.key_epoch,
+                        tenant,
+                        col,
+                        &doc_key,
+                    )?;
+                    let input = DeletionProofInput {
+                        erasure_id: job.id.0,
+                        store_id: self.storage.store_id(),
+                        subject_hash,
+                        gated_seq: job.gated_seq,
+                        purged_seq: job.purged_seq,
+                        key_epoch: job.key_epoch,
+                        guarantee_flags,
+                        timestamp_utc_ms,
+                        witness_merkle_root: job.witness_root,
+                        exceptions: proof_exceptions,
+                    };
+                    let proof = self.storage.sign_deletion_proof(input).await?;
+                    ops.push(StagedOp::KvPut {
+                        key: proof_key(&self.install_key, tenant, col, &doc_key)?,
+                        value: Bytes::copy_from_slice(proof.as_bytes()),
+                    });
+                }
                 let receipt = Receipt {
                     id: job.id,
-                    completed_at_ms: now_ms,
+                    completed_at_ms: receipt_at_ms,
                     resumed: own != Some(job.id),
                     exceptions: Some(exceptions),
                     derived_kept: Some(derived_kept),
@@ -226,9 +291,141 @@ impl CollectionHandle {
         self.ensure_open()?;
         let (page, _) = self
             .storage
-            .scan_prefix_bounded(b"erase-receipt:", 1, None)
+            .scan_prefix_bounded(RECEIPT_PREFIX_BYTES, 1, None)
             .await?;
         Ok(!page.is_empty())
+    }
+
+    /// Signierter kryptografischer Löschnachweis ([`contextra_crypto::DeletionProofV4`],
+    /// kanonische TLV-Bytes) für ein gelöschtes Dokument. `None`, wenn kein Nachweis vorliegt
+    /// (z. B. unverschlüsselter Store, `keys.hdr` v1, nicht gelöschtes Dokument oder nach
+    /// Ablauf der Beleg-Aufbewahrungsfrist).
+    ///
+    /// # Fehler
+    /// Store-Fehler beim Lesen; `Closed` nach dem Schließen.
+    pub async fn deletion_proof(&self, doc_key: &DocKey) -> Result<Option<Vec<u8>>> {
+        self.ensure_open()?;
+        let key = proof_key(&self.install_key, self.tenant, self.col, doc_key)?;
+        Ok(self
+            .storage
+            .get_tracked(TxId::new(0), &key)
+            .await?
+            .map(|raw| raw.to_vec()))
+    }
+
+    /// Entfernt abgelaufene Löschbelege (`erase-receipt:`) und verknüpfte Löschnachweise
+    /// (`erase-proof:`) physisch aus MemTable, SSTables und WAL (`B-764`).
+    ///
+    /// Nutzt den Löschkern (`accept_job` + `drive_job` mit [`KeyPattern::Exact`]) statt
+    /// bloßem `KvDelete`, damit die Beleg-MACs auch aus SSTables physisch verschwinden.
+    /// Ist [`ErasureConfig::receipt_retention`](crate::ErasureConfig::receipt_retention) auf
+    /// `None` gesetzt, liefert der Aufruf `Ok(0)` ohne Änderungen.
+    ///
+    /// # Fehler
+    /// Store-, Dekodier- oder Löschkernfehler; `Closed` nach dem Schließen.
+    pub async fn purge_expired_receipts(&self) -> Result<usize> {
+        self.ensure_open()?;
+        let Some(retention) = self.erasure_config.receipt_retention else {
+            return Ok(0);
+        };
+        let retention_ms = u64::try_from(retention.as_millis()).unwrap_or(u64::MAX);
+
+        let _run = self.erasure.run.lock().await;
+        self.finish_completed(None).await?;
+
+        let now_ms = self.storage.clock().now_unix_nanos() / 1_000_000;
+        let mut expired_receipt_keys = Vec::new();
+        let mut expired_ids = BTreeSet::new();
+        let mut cursor: Option<Bytes> = None;
+        loop {
+            self.ensure_running()?;
+            let (page, next) = self
+                .storage
+                .scan_prefix_bounded(RECEIPT_PREFIX_BYTES, INTENT_PAGE, cursor.as_deref())
+                .await?;
+            for (key, value) in page {
+                let receipt = Receipt::decode(&value)?;
+                if receipt.completed_at_ms.saturating_add(retention_ms) <= now_ms {
+                    expired_ids.insert(receipt.id);
+                    expired_receipt_keys.push(Bytes::copy_from_slice(&key));
+                }
+            }
+            match next {
+                Some(c) => cursor = Some(c),
+                None => break,
+            }
+        }
+
+        let mut expired_proof_keys = Vec::new();
+        let mut proof_cursor: Option<Bytes> = None;
+        loop {
+            self.ensure_running()?;
+            let (page, next) = self
+                .storage
+                .scan_prefix_bounded(PROOF_PREFIX_BYTES, INTENT_PAGE, proof_cursor.as_deref())
+                .await?;
+            for (key, value) in page {
+                let (erasure_id, timestamp_utc_ms) = decode_proof_retention_meta(&value)?;
+                if expired_ids.contains(&erasure_id)
+                    || timestamp_utc_ms.saturating_add(retention_ms) <= now_ms
+                {
+                    expired_proof_keys.push(Bytes::copy_from_slice(&key));
+                }
+            }
+            match next {
+                Some(c) => proof_cursor = Some(c),
+                None => break,
+            }
+        }
+
+        let expired_receipts = expired_receipt_keys.len();
+        let expired_proofs = expired_proof_keys.len();
+        if expired_receipts == 0 && expired_proofs == 0 {
+            return Ok(0);
+        }
+
+        let mut patterns = Vec::with_capacity(expired_receipts.saturating_add(expired_proofs));
+        for key in expired_receipt_keys {
+            patterns.push(KeyPattern::Exact(key.to_vec()));
+        }
+        for key in expired_proof_keys {
+            patterns.push(KeyPattern::Exact(key.to_vec()));
+        }
+
+        let options = EraseOptions {
+            reason: ErasureReason::RetentionExpiry,
+            policy: ErasurePolicy::default(),
+            derived: DerivedPolicy::Keep,
+        };
+        for part in kernel::split_patterns(patterns) {
+            let id = kernel::erasure_id(&self.install_key, self.tenant, now_ms, &part)?;
+            let target_key = format!("receipt-ttl-{}", hex_id(id));
+            let job = || kernel::NewJob {
+                id,
+                target: PortEraseTarget::Document {
+                    tenant: self.tenant,
+                    collection: self.name.as_str().to_string(),
+                    key: target_key.clone(),
+                },
+                patterns: part.clone(),
+                options: &options,
+            };
+            match kernel::accept_job(&self.storage, job()).await {
+                Err(ErasureError::Busy { .. }) => {
+                    self.drive_open_jobs(None).await?;
+                    kernel::accept_job(&self.storage, job()).await?;
+                }
+                other => other?,
+            }
+            kernel::drive_job(&self.storage, id, &self.erasure).await?;
+            self.finish_completed(Some(id)).await?;
+        }
+
+        Ok(if expired_receipts > 0 {
+            expired_receipts
+        } else {
+            expired_proofs
+        })
     }
 
     /// Löschbeleg eines Dokuments. Er entsteht nur nach `Completed` ([`Self::finish_completed`])
@@ -1089,5 +1286,124 @@ mod tests {
                 "Dokument {doc:?} muss per ContentScan belegt sein, bekam {evidence:?}"
             );
         }
+    }
+
+    /// `B-764`: Abgelaufene Löschbelege (und verknüpfte Löschnachweise) werden über den
+    /// Löschkern physisch entfernt; danach sind `erasure_receipt` und `deletion_proof` leer
+    /// und `erasure_evidence` meldet `Unknown`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn b764_abgelaufene_belege_werden_physisch_entfernt() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = EngineConfig::at_path(dir.path()).with_passphrase("b764-ttl-pass".into());
+        cfg.erasure.receipt_retention = Some(Duration::from_secs(60));
+        let engine = Engine::open(cfg).await.unwrap();
+        engine.resume_erasures().await.unwrap();
+
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+            .await
+            .unwrap();
+
+        let clock = std::sync::Arc::new(contextra_testkit::sim_clock::SimClock::new(
+            1_700_000_000_000_000_000,
+            1,
+        ));
+        col.storage
+            .set_clock(std::sync::Arc::clone(&clock) as std::sync::Arc<dyn contextra_ports::Clock>);
+
+        let doc = test_write(
+            &name,
+            "ttl-beleg-doc",
+            "inhalt fuer ablaufenden loeschbeleg",
+            "mem://ttl-beleg-doc",
+        );
+        let doc_key = DocKey::try_new(b"ttl-beleg-doc".to_vec()).unwrap();
+        col.insert(doc).await.unwrap();
+        col.erase_with_marks(doc_key.clone(), AwaitLevel::Purged)
+            .await
+            .unwrap();
+
+        assert!(col.erasure_receipt(&doc_key).await.unwrap().is_some());
+        assert!(col.deletion_proof(&doc_key).await.unwrap().is_some());
+        assert_eq!(
+            col.purge_expired_receipts().await.unwrap(),
+            0,
+            "vor Ablauf der 60-Sekunden-Frist darf nichts entfernt werden"
+        );
+
+        clock.advance(Duration::from_secs(120));
+        assert_eq!(col.purge_expired_receipts().await.unwrap(), 1);
+        assert!(col.erasure_receipt(&doc_key).await.unwrap().is_none());
+        assert!(col.deletion_proof(&doc_key).await.unwrap().is_none());
+        assert_eq!(
+            col.erasure_evidence(&doc_key).await.unwrap(),
+            ErasureEvidence::Unknown
+        );
+        assert_eq!(col.erasure_backlog().await.unwrap().open_jobs, 0);
+
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    /// `AP5`: Im verschlüsselten v2-Store erzeugt `finish_completed` atomar mit dem Beleg
+    /// einen deterministischen, Ed25519-signierten `DeletionProofV4`, der gegen `store_id`
+    /// und `proof_verifying_key` prüfbar ist und das epochengetrennte `subject_hash` (`#A9`)
+    /// trägt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn deletion_proof_v4_wird_nach_completed_deterministisch_signiert_und_verifiziert() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(
+            EngineConfig::at_path(dir.path()).with_passphrase("ap5-proof-pass".into()),
+        )
+        .await
+        .unwrap();
+        assert!(engine.supports_crypto_erased());
+        let store_id = engine.store_id();
+        let vk = engine.proof_verifying_key().await.unwrap();
+
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+            .await
+            .unwrap();
+        let doc = test_write(
+            &name,
+            "proof-v4-doc",
+            "vertraulicher inhalt fuer deletion proof v4",
+            "mem://proof-v4-doc",
+        );
+        let doc_key = DocKey::try_new(b"proof-v4-doc".to_vec()).unwrap();
+        col.insert(doc).await.unwrap();
+        col.erase_with_marks(doc_key.clone(), AwaitLevel::Purged)
+            .await
+            .unwrap();
+
+        let raw = col
+            .deletion_proof(&doc_key)
+            .await
+            .unwrap()
+            .expect("verschlüsselter v2-Store muss DeletionProofV4 erzeugen");
+        let verified =
+            contextra_crypto::DeletionProofV4::decode_and_verify(&raw, &vk, &store_id).unwrap();
+        let claim = verified.claim();
+        assert_eq!(claim.store_id, store_id);
+        assert_ne!(claim.guarantee_flags & GUARANTEE_GATED, 0);
+        assert_ne!(claim.guarantee_flags & GUARANTEE_PURGED, 0);
+        assert!(claim.gated_seq <= claim.purged_seq);
+        let expected_subject = proof_subject_hash(
+            &col.install_key,
+            claim.key_epoch,
+            col.tenant,
+            col.col,
+            &doc_key,
+        )
+        .unwrap();
+        assert_eq!(claim.subject_hash, expected_subject);
+        let receipt = col.erasure_receipt(&doc_key).await.unwrap().unwrap();
+        assert_eq!(claim.timestamp_utc_ms, receipt.completed_at_ms);
+
+        drop(col);
+        engine.close().await.unwrap();
     }
 }

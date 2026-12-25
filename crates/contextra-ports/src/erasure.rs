@@ -629,6 +629,26 @@ pub trait ErasureLayer: Send + Sync {
     fn scanner(&self) -> &dyn LayerScanner;
 }
 
+/// Ziel eines kryptografischen Schlüsselwiderrufs ohne Klartext (`B-573`, `L-7`).
+///
+/// `kind` entspricht den `subjects.kdb`-Konstanten (`2` = Subject, `3` = Document, `4` = Hold).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub struct KeyRevocationTarget {
+    /// Schlüsselart (`2` = Subject, `3` = Document, `4` = Hold).
+    pub kind: u8,
+    /// 16-Byte-Kennungs-Hash ohne Klartext.
+    pub id_hash: [u8; 16],
+}
+
+impl KeyRevocationTarget {
+    /// Schlüsselart Subject (`kdb::KIND_SUBJECT`).
+    pub const KIND_SUBJECT: u8 = 2;
+    /// Schlüsselart Dokument (`kdb::KIND_DOCUMENT`).
+    pub const KIND_DOCUMENT: u8 = 3;
+    /// Schlüsselart Legal-Hold (`kdb::KIND_HOLD`).
+    pub const KIND_HOLD: u8 = 4;
+}
+
 /// Request to initiate an erasure job on the kernel.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct EraseRequest {
@@ -818,4 +838,41 @@ pub trait ErasureKernel: Send + Sync {
     /// # Fehler
     /// `InvalidTransition`, `JournalPoisoned` oder `NotFound`.
     fn begin_purge<'a>(&'a self, id: ErasureId) -> BoxFuture<'a, Result<(), ErasureError>>;
+
+    /// Wie [`Self::accept`], protokolliert aber zusätzlich einen kryptografischen Widerrufsplan
+    /// (`KeyPlan`, 0 Klartext) atomar im selben Journal-Batch (`B-573`, `L-7`).
+    ///
+    /// # Fehler
+    /// Wie [`Self::accept`]; die Standardumsetzung delegiert bei leeren `targets` an
+    /// [`Self::accept`] und liefert sonst [`ErasureError::InvalidTransition`].
+    /// # Crash
+    /// Persistiert `Requested`, `Planned` und optional `KeyPlan` gemeinsam vor Rückkehr.
+    fn accept_with_keys<'a>(
+        &'a self,
+        req: &'a EraseRequest,
+        plan: &'a ResolvedScope,
+        targets: &'a [KeyRevocationTarget],
+    ) -> BoxFuture<'a, Result<AcceptReceipt, ErasureError>> {
+        if targets.is_empty() {
+            self.accept(req, plan)
+        } else {
+            Box::pin(async { Err(ErasureError::InvalidTransition) })
+        }
+    }
+
+    /// Widerruft die geplanten DEKs dieses Auftrags in einer Epochen-Rotation, verankert die
+    /// neue Epoche im `MANIFEST` und überschreibt alte Schlüsselplätze (`B-573`, `L-7`).
+    ///
+    /// Idempotent nach abgeschlossenem Widerruf und nach einem Absturz zwischen `keys.hdr`,
+    /// `MANIFEST` und `KeysDestroyed`.
+    ///
+    /// # Fehler
+    /// Liefert [`ErasureError::NotFound`], [`ErasureError::InvalidTransition`],
+    /// [`ErasureError::JournalPoisoned`] oder I/O-Fehler.
+    /// # Crash
+    /// Protokolliert `KeysDestroying` vor der Rotation und `KeysDestroyed` erst nach
+    /// `MANIFEST`-Verankerung und `overwrite_previous`.
+    fn destroy_keys<'a>(&'a self, _id: ErasureId) -> BoxFuture<'a, Result<u64, ErasureError>> {
+        Box::pin(async { Err(ErasureError::InvalidTransition) })
+    }
 }

@@ -1432,6 +1432,7 @@ impl LsmStorage {
             data_dir: config.path.clone(),
             io: store_io.clone(),
             key_manager: key_manager.clone(),
+            key_registry: key_registry.clone(),
             state: Arc::clone(&state),
             sstables: Arc::clone(&sstables),
             pipeline: pipeline.clone(),

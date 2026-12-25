@@ -559,6 +559,29 @@ impl Engine {
         self.storage.is_sealed_since_genesis()
     }
 
+    /// Eindeutige 16-Byte-Kennung dieses Stores aus dem `MANIFEST`.
+    #[must_use]
+    pub fn store_id(&self) -> [u8; 16] {
+        self.storage.store_id()
+    }
+
+    /// `true`, wenn der Store `G2` (`crypto_erased`) belegen kann: aktive Schlüsselregistratur
+    /// (`keys.hdr` v2) und ab Generation 1 versiegelt (`INCOMPAT_SEALED_SINCE_GENESIS`).
+    #[must_use]
+    pub fn supports_crypto_erased(&self) -> bool {
+        self.storage.supports_crypto_erased()
+    }
+
+    /// Öffentlicher Ed25519-Prüfschlüssel dieses Stores für
+    /// [`contextra_crypto::DeletionProofV4`].
+    ///
+    /// # Errors
+    /// `CapabilityUnsupported` ohne Schlüsselregistratur (`keys.hdr` v2); `Closed`, `Storage`
+    /// oder `Crypto` bei geschlossenem Store oder beschädigtem Schlüsselbestand.
+    pub async fn proof_verifying_key(&self) -> Result<[u8; 32]> {
+        self.storage.proof_verifying_key().await
+    }
+
     /// Legt eine Collection an oder öffnet sie, falls sie schon existiert, und bindet
     /// den Embedding-Fingerprint (`D-48`, `D-97` Nr. 1).
     ///

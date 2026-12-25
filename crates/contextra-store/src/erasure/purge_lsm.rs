@@ -39,6 +39,7 @@ pub(crate) struct StoreDeps {
     pub data_dir: PathBuf,
     pub io: StoreIo,
     pub key_manager: Option<Arc<KeyManager>>,
+    pub key_registry: Option<crate::lsm::engine::KeyRegistry>,
     pub state: Arc<crate::lsm::lock_order::OrderedRwLock<LsmState>>,
     pub sstables: Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
     pub pipeline: crate::lsm::actor::Mfw5PipelineHandle,

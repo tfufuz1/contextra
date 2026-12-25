@@ -1067,7 +1067,7 @@ impl CollectionHandle {
                                 .and_then(|n| usize::try_from(n).into_iter().next())
                                 .unwrap_or(0),
                         }),
-                        None => Err(ContextraError::NotFound(format!("{doc_key:?}").into())),
+                        None => Err(ContextraError::NotFound("document not found".into())),
                     },
                     doc_key,
                 });
@@ -1926,5 +1926,54 @@ pub(super) mod current_records_hook {
         if let Some(f) = hook {
             f();
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod a11_tests {
+    use super::*;
+    use crate::{Engine, EngineConfig};
+    use contextra_store::LsmConfig;
+    use contextra_types::{CollectionName, TenantId};
+
+    /// `#A11`: `NotFound`-Fehler beim Löschen enthalten weder Klartext-`DocKey` noch dessen
+    /// `Debug`-Ausgabe (einschließlich Längenangabe).
+    #[tokio::test]
+    async fn a11_erase_not_found_error_leaks_no_plaintext_doc_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await
+        .unwrap();
+        let col_name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, col_name, 0, &[])
+            .await
+            .unwrap();
+
+        let canary = "a11-geheim-kanarie-pii-9941";
+        let doc_key = DocKey::try_new(canary.as_bytes().to_vec()).unwrap();
+        let err = col
+            .erase_with_marks(doc_key.clone(), AwaitLevel::Purged)
+            .await
+            .expect_err("unbekanntes Dokument muss NotFound liefern");
+
+        assert!(
+            matches!(&err, ContextraError::NotFound(msg) if msg.as_ref() == "document not found"),
+            "unerwarteter Fehler: {err:?}"
+        );
+        let rendered = err.to_string();
+        assert!(
+            !rendered.contains(canary),
+            "Fehlertext darf Klartext-DocKey nicht enthalten: {rendered}"
+        );
+        assert!(
+            !rendered.contains(&format!("{doc_key:?}")),
+            "Fehlertext darf DocKey-Debug nicht enthalten: {rendered}"
+        );
+        engine.close().await.unwrap();
     }
 }

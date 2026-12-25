@@ -363,6 +363,16 @@ pub(crate) struct ManifestV3 {
 }
 
 impl ManifestV3 {
+    /// Eindeutige 16-Byte-Kennung dieses Stores (`store_id`).
+    pub(crate) fn store_id(&self) -> [u8; 16] {
+        self.store_id
+    }
+
+    /// Im `MANIFEST` verankerte Schlüssel-Epoche (`0`, solange kein Schlüsselregister verankert ist).
+    pub(crate) fn epoch_kek_id(&self) -> u64 {
+        self.epoch_kek_id.map_or(0, NonZeroU64::get)
+    }
+
     /// `true`, wenn der Store Dokument-DEKs führt (`INCOMPAT_DOC_DEK`).
     pub(crate) fn doc_dek(&self) -> bool {
         self.doc_dek

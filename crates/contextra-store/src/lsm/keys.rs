@@ -30,7 +30,7 @@ use tokio::sync::Mutex;
 /// [`super::batch_read::BatchReader::open_vectors_sync`] auf dem `ComputePool` und im
 /// 1-Kern-Bypass sicher entschlüsseln können.
 #[derive(Clone)]
-pub(super) struct KeyRegistry {
+pub(crate) struct KeyRegistry {
     rotation_lock: Arc<Mutex<()>>,
     store: Arc<parking_lot::Mutex<SubjectKeyStore>>,
 }
@@ -43,11 +43,11 @@ impl KeyRegistry {
         }
     }
 
-    pub(super) fn store(&self) -> Arc<parking_lot::Mutex<SubjectKeyStore>> {
+    pub(crate) fn store(&self) -> Arc<parking_lot::Mutex<SubjectKeyStore>> {
         Arc::clone(&self.store)
     }
 
-    pub(super) async fn lock_rotation(&self) -> tokio::sync::OwnedMutexGuard<()> {
+    pub(crate) async fn lock_rotation(&self) -> tokio::sync::OwnedMutexGuard<()> {
         Arc::clone(&self.rotation_lock).lock_owned().await
     }
 }
@@ -195,7 +195,92 @@ async fn anchor_pending_locked(
     .await
 }
 
+/// Widerruft `targets` in einer Epochen-Rotation, verankert die neue Epoche im `MANIFEST`
+/// und überschreibt die vorherigen Schlüsselplätze (`B-573`, `L-7`).
+///
+/// Beendet zuerst jede offene Rotation eines vorherigen Absturzes. War die Rotation für
+/// `targets` bereits über `base_epoch` hinaus abgeschlossen, wird die aktuelle Epoche
+/// idempotent ohne zweite Rotation geliefert.
+pub(crate) async fn revoke_targets(
+    registry: &KeyRegistry,
+    manifest: &Manifest,
+    base_epoch: u64,
+    targets: &[(contextra_crypto::KeyKind, [u8; 16])],
+) -> Result<u64> {
+    let _rotation = registry.lock_rotation().await;
+    let store = registry.store();
+    anchor_pending_locked(&store, manifest).await?;
+
+    let current_epoch = manifest.state().epoch_kek_id();
+    let store_for_revoke = Arc::clone(&store);
+    let targets_owned = targets.to_vec();
+    let (new_epoch, needs_anchor) = blocking(move || {
+        let mut guard = store_for_revoke.lock();
+        if current_epoch > base_epoch
+            && !guard.contains_any(&targets_owned)
+            && guard.pending_rotation().is_none()
+        {
+            return Ok((current_epoch, false));
+        }
+        let rot = guard.revoke_many(&targets_owned)?;
+        let epoch = rot.epoch_kek_id();
+        Ok((epoch, true))
+    })
+    .await?;
+
+    if needs_anchor {
+        anchor_pending_locked(&store, manifest).await?;
+    }
+    Ok(new_epoch)
+}
+
 impl LsmStorage {
+    /// Öffentlicher Ed25519-Prüfschlüssel dieses Stores für [`contextra_crypto::DeletionProofV4`].
+    ///
+    /// # Errors
+    /// `CapabilityUnsupported` ohne Schlüsselregistratur (`keys.hdr` v2); `Storage`/`Crypto` bei
+    /// geschlossenem Store oder beschädigtem Schlüsselbestand.
+    pub async fn proof_verifying_key(&self) -> Result<[u8; 32]> {
+        self.ensure_open()?;
+        let registry = self.key_registry.as_ref().ok_or_else(|| {
+            ContextraError::capability_unsupported(
+                "deletion_proof_v4",
+                "Store ohne Schlüsselregistratur (unverschlüsselt oder keys.hdr v1)",
+            )
+        })?;
+        let store = registry.store();
+        blocking(move || {
+            let guard = store.lock();
+            Ok(guard.proof_verifying_key()?)
+        })
+        .await
+    }
+
+    /// Unterschreibt einen Löschnachweis [`contextra_crypto::DeletionProofV4`] mit dem
+    /// Store-Nachweisschlüssel auf dem Blocking-Pool (`B-573`, `L-7`).
+    ///
+    /// # Errors
+    /// `CapabilityUnsupported` ohne Schlüsselregistratur (`keys.hdr` v2); `InvalidInput` bei
+    /// fremder `store_id` oder unzulässigen Flags; `Storage`/`Crypto` bei Schlüssel- oder
+    /// Zustandsfehlern.
+    pub async fn sign_deletion_proof(
+        &self,
+        input: contextra_crypto::DeletionProofInput,
+    ) -> Result<contextra_crypto::DeletionProofV4> {
+        self.ensure_open()?;
+        let registry = self.key_registry.as_ref().ok_or_else(|| {
+            ContextraError::capability_unsupported(
+                "deletion_proof_v4",
+                "Store ohne Schlüsselregistratur (unverschlüsselt oder keys.hdr v1)",
+            )
+        })?;
+        let store = registry.store();
+        blocking(move || {
+            let guard = store.lock();
+            Ok(guard.sign_deletion_proof(input)?)
+        })
+        .await
+    }
     /// Wechselt die Passphrase eines verschlüsselten Stores. Nutzdaten bleiben unberührt.
     ///
     /// Mit Registratur wechseln Salt und Epoch-KEK; die Epoche steht danach im `MANIFEST` und

@@ -77,6 +77,7 @@ pub(crate) mod driver;
 pub(crate) mod kernel;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use contextra_types::{
     CatalogColId, ChunkSlot, DocKey, ErasureException, ErasurePolicy, ErasureReason, GenerationId,
@@ -86,17 +87,29 @@ use parking_lot::RwLock;
 use roaring::RoaringBitmap;
 use serde::{Deserialize, Serialize};
 
+/// Standard-Aufbewahrungsfrist für Löschbelege: 3 Jahre (`B-764`).
+const DEFAULT_RECEIPT_RETENTION_SECS: u64 = 3 * 365 * 24 * 3_600;
+
+fn default_receipt_retention() -> Option<Duration> {
+    Some(Duration::from_secs(DEFAULT_RECEIPT_RETENTION_SECS))
+}
+
 /// Konfiguration der Löschkette auf Engine-Seite.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErasureConfig {
     /// Schwellwert für den Anteil retired Slots, ab dem `compact()` ausgelöst wird (`D-95`).
     pub compact_retired_ratio: f64,
+    /// Aufbewahrungsfrist für Löschbelege (`B-764`). `None` deaktiviert die automatische
+    /// Beleg-Ablauffrist; Standard ist 3 Jahre (`3 * 365 * 24 * 3600` Sekunden).
+    #[serde(default = "default_receipt_retention")]
+    pub receipt_retention: Option<Duration>,
 }
 
 impl Default for ErasureConfig {
     fn default() -> Self {
         Self {
             compact_retired_ratio: 0.25,
+            receipt_retention: default_receipt_retention(),
         }
     }
 }
@@ -450,5 +463,28 @@ mod tests {
         assert!(gate.is_blocked(t, c, g, ChunkSlot(4)));
         gate.unblock_slots(t, c, g, &slots);
         assert!(!gate.is_blocked(t, c, g, ChunkSlot(4)));
+    }
+
+    /// `B-764`: Standard-Aufbewahrungsfrist ist 3 Jahre; bestehende JSON-Konfiguration ohne
+    /// das Feld fällt rückwärtskompatibel auf diesen Standard zurück, `null` bedeutet `None`.
+    #[test]
+    fn erasure_config_default_setzt_drei_jahre_beleg_ttl() {
+        let cfg = ErasureConfig::default();
+        assert_eq!(
+            cfg.receipt_retention,
+            Some(Duration::from_secs(3 * 365 * 24 * 3_600))
+        );
+
+        let legacy: ErasureConfig =
+            serde_json::from_str(r#"{"compact_retired_ratio": 0.5}"#).unwrap();
+        assert_eq!(
+            legacy.receipt_retention,
+            Some(Duration::from_secs(3 * 365 * 24 * 3_600))
+        );
+
+        let disabled: ErasureConfig =
+            serde_json::from_str(r#"{"compact_retired_ratio": 0.25, "receipt_retention": null}"#)
+                .unwrap();
+        assert_eq!(disabled.receipt_retention, None);
     }
 }

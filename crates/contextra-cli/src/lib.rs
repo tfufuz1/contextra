@@ -23,7 +23,7 @@ pub const USAGE: &str = "\
 Nutzung:
   contextra ingest <ORDNER|DATEI> [--data-dir <PFAD>] [--collection <NAME>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra search <FRAGE> [--data-dir <PFAD>] [--collection <NAME>] [-k <N>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
-  contextra erase <QUELLE>... [--stage purged|retired] [--reason <GRUND>] [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
+  contextra erase <QUELLE>... [--stage purged|retired|crypto-erased] [--reason <GRUND>] [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra erase <QUELLE>... --dry-run [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--json]
   contextra erase --resume [--data-dir <PFAD>] [--json]
   contextra purge [--data-dir <PFAD>] [--json]
@@ -36,6 +36,11 @@ Nutzung:
   contextra reembed [--data-dir <PFAD>] [--collection <NAME>] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra mcp [--data-dir <PFAD>] [--allow-write] [--allow-erase] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
 
+Betriebsprofil: Alle Befehle, die den Store öffnen, akzeptieren global --profile
+micro|edge|standard|regulated (Fallback: Umgebungsvariable CONTEXTRA_PROFILE, Standard:
+standard). Im Profil regulated gelten fail-closed: 24-Stunden-Löschfrist, Synced-WAL und
+Ablehnung von Copy-on-Write-Dateisystemen.
+
 Verschlüsselung: Alle Befehle, die den Store öffnen, nehmen --key-file <PFAD> (Datei nur für
 den Eigentümer lesbar, außerhalb des Datenverzeichnisses, mindestens 32 Bytes) oder die
 Umgebungsvariable CONTEXTRA_KEY_FILE bzw. CONTEXTRA_PASSPHRASE. Ein Store bleibt, wie er
@@ -47,15 +52,16 @@ verfügbar (B-39, B-26) und enden mit Exit 1, ohne Daten zu verändern.
 
 Hinweis zum Löschen:
   erase entfernt physisch (--stage purged, Standard) oder blendet nur aus (--stage retired:
-  die Bytes bleiben auf der Platte). delete ist die 0.x-Schreibweise für
-  `erase --stage purged` mit einer Quelle und wird vor 1.0 umgestellt.
+  die Bytes bleiben auf der Platte). delete blendet eine Quelle ausschließlich logisch aus
+  (Retired, wie `erase --stage retired`); für physische Entfernung `erase --stage purged`
+  oder `purge` verwenden.
   Aus einer Quelle abgeleitete Dokumente halten deren Löschung auf, bis --cascade sie
   mitlöscht oder --keep-derived sie ausdrücklich behält. GRUND: user_request (Standard),
   legal_request, retention_expiry, operator_action, tenant_offboarding.
   erase --resume setzt angenommene, noch offene Löschungen fort.
-  purge entfernt alle mit --stage retired ausgeblendeten Quellen und überschriebenen
-  Fassungen aller Collections physisch. Ein laufender mcp-Server tut das von selbst im Abstand
-  der halben Löschfrist (7 Tage).
+  purge entfernt alle mit delete oder --stage retired ausgeblendeten Quellen und
+  überschriebenen Fassungen aller Collections physisch. Ein laufender mcp-Server tut das
+  von selbst im Abstand der halben Löschfrist (7 Tage, im Profil regulated 24 Stunden).
   disk_check=sample_clean heißt: Der Plattenscan fand keine Stichprobe der gelöschten Texte.
   verify-erased belegt die Löschung einer Quelle aus Löschjournal und Bestand: 0 belegt
   gelöscht, 3 unbekannt, 7 nicht (vollständig) gelöscht. --bytes sucht nur eine Bytefolge und
@@ -78,6 +84,8 @@ pub struct EmbedderArgs {
 pub struct McpArgs {
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Schreibende Werkzeuge zulassen.
     pub allow_write: bool,
     /// Löschwerkzeuge zulassen (nur wirksam zusammen mit `--allow-write`).
@@ -93,6 +101,8 @@ pub struct IngestArgs {
     pub path: PathBuf,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ziel-Collection.
     pub collection: String,
     /// Ausgabe als JSON.
@@ -108,6 +118,8 @@ pub struct SearchArgs {
     pub query: String,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ziel-Collection.
     pub collection: String,
     /// Maximale Trefferzahl (>= 1).
@@ -125,6 +137,8 @@ pub struct DeleteArgs {
     pub source: String,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ziel-Collection.
     pub collection: String,
     /// Umgang mit abgeleiteten Dokumenten.
@@ -163,6 +177,8 @@ pub struct EraseArgs {
     pub derived: DerivedPolicy,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ziel-Collection.
     pub collection: String,
     /// Optionaler Pfad für den JSON-Löschbericht (ohne Klartext).
@@ -189,6 +205,8 @@ pub struct VerifyErasedArgs {
     pub collection: Option<String>,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ausgabe als JSON.
     pub json: bool,
 }
@@ -198,6 +216,8 @@ pub struct VerifyErasedArgs {
 pub struct PurgeArgs {
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ausgabe als JSON.
     pub json: bool,
 }
@@ -207,6 +227,8 @@ pub struct PurgeArgs {
 pub struct DoctorArgs {
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ausgabe als JSON.
     pub json: bool,
     /// Embedding-Optionen (Erreichbarkeitsprüfung).
@@ -301,31 +323,62 @@ pub fn take_key_file(
     Ok((rest, key_file))
 }
 
+/// Trennt das globale `--profile <PROFIL>` von den übrigen Argumenten. Der Wert hinter
+/// `--bytes` bleibt unangetastet.
+fn take_profile(
+    args: impl Iterator<Item = OsString>,
+) -> Result<(Vec<OsString>, Option<String>), &'static str> {
+    let mut args = args;
+    let mut rest = Vec::new();
+    let mut profile = None;
+    while let Some(arg) = args.next() {
+        if arg.as_os_str() == "--profile" {
+            let value = next_text(&mut args)?;
+            if profile.replace(value).is_some() {
+                return Err(USAGE);
+            }
+            continue;
+        }
+        let takes_raw_value = arg.as_os_str() == "--bytes";
+        rest.push(arg);
+        if takes_raw_value {
+            rest.extend(args.next());
+        }
+    }
+    Ok((rest, profile))
+}
+
 /// Liest die Argumente ohne Programmnamen.
 ///
 /// # Errors
 /// [`USAGE`] bei unbekannten oder unvollständigen Argumenten.
-pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
+pub fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
+    let (rest, profile) = take_profile(args)?;
+    let mut args = rest.into_iter();
     match args.next().as_deref().and_then(|a| a.to_str()) {
         None | Some("--help" | "-h") => Ok(Command::Help),
         Some("--version" | "-V") => Ok(Command::Version),
-        Some("mcp") => parse_mcp(args).map(Command::Mcp),
-        Some("ingest") => parse_ingest(args).map(Command::Ingest),
-        Some("search") => parse_search(args).map(Command::Search),
-        Some("delete") => parse_delete(args).map(Command::Delete),
-        Some("erase") => parse_erase(args).map(Command::Erase),
-        Some("purge") => parse_purge(args).map(Command::Purge),
-        Some("verify-erased") => parse_verify_erased(args).map(Command::VerifyErased),
-        Some("doctor") => parse_doctor(args).map(Command::Doctor),
+        Some("mcp") => parse_mcp(args, profile).map(Command::Mcp),
+        Some("ingest") => parse_ingest(args, profile).map(Command::Ingest),
+        Some("search") => parse_search(args, profile).map(Command::Search),
+        Some("delete") => parse_delete(args, profile).map(Command::Delete),
+        Some("erase") => parse_erase(args, profile).map(Command::Erase),
+        Some("purge") => parse_purge(args, profile).map(Command::Purge),
+        Some("verify-erased") => parse_verify_erased(args, profile).map(Command::VerifyErased),
+        Some("doctor") => parse_doctor(args, profile).map(Command::Doctor),
         Some("wal") => parse_wal(args),
         Some("reembed") => parse_reembed(args).map(Command::Reembed),
         _ => Err(USAGE),
     }
 }
 
-fn parse_purge(mut args: impl Iterator<Item = OsString>) -> Result<PurgeArgs, &'static str> {
+fn parse_purge(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<PurgeArgs, &'static str> {
     let mut parsed = PurgeArgs {
         data_dir: None,
+        profile,
         json: false,
     };
     while let Some(arg) = args.next() {
@@ -338,9 +391,13 @@ fn parse_purge(mut args: impl Iterator<Item = OsString>) -> Result<PurgeArgs, &'
     Ok(parsed)
 }
 
-fn parse_doctor(mut args: impl Iterator<Item = OsString>) -> Result<DoctorArgs, &'static str> {
+fn parse_doctor(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<DoctorArgs, &'static str> {
     let mut parsed = DoctorArgs {
         data_dir: None,
+        profile,
         json: false,
         embed: EmbedderArgs::default(),
     };
@@ -438,9 +495,13 @@ fn is_flag(arg: &OsString) -> bool {
     arg.to_str().is_some_and(|s| s.starts_with('-'))
 }
 
-fn parse_mcp(mut args: impl Iterator<Item = OsString>) -> Result<McpArgs, &'static str> {
+fn parse_mcp(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<McpArgs, &'static str> {
     let mut parsed = McpArgs {
         data_dir: None,
+        profile,
         allow_write: false,
         allow_erase: false,
         embed: EmbedderArgs::default(),
@@ -460,7 +521,10 @@ fn parse_mcp(mut args: impl Iterator<Item = OsString>) -> Result<McpArgs, &'stat
     Ok(parsed)
 }
 
-fn parse_ingest(mut args: impl Iterator<Item = OsString>) -> Result<IngestArgs, &'static str> {
+fn parse_ingest(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<IngestArgs, &'static str> {
     let mut path: Option<PathBuf> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut collection = DEFAULT_COLLECTION.to_string();
@@ -490,13 +554,17 @@ fn parse_ingest(mut args: impl Iterator<Item = OsString>) -> Result<IngestArgs, 
     Ok(IngestArgs {
         path,
         data_dir,
+        profile,
         collection,
         json,
         embed,
     })
 }
 
-fn parse_search(mut args: impl Iterator<Item = OsString>) -> Result<SearchArgs, &'static str> {
+fn parse_search(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<SearchArgs, &'static str> {
     let mut query: Option<String> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut collection = DEFAULT_COLLECTION.to_string();
@@ -535,6 +603,7 @@ fn parse_search(mut args: impl Iterator<Item = OsString>) -> Result<SearchArgs, 
     Ok(SearchArgs {
         query,
         data_dir,
+        profile,
         collection,
         k,
         json,
@@ -542,7 +611,10 @@ fn parse_search(mut args: impl Iterator<Item = OsString>) -> Result<SearchArgs, 
     })
 }
 
-fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, &'static str> {
+fn parse_delete(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<DeleteArgs, &'static str> {
     let mut source: Option<String> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut collection = DEFAULT_COLLECTION.to_string();
@@ -572,6 +644,7 @@ fn parse_delete(mut args: impl Iterator<Item = OsString>) -> Result<DeleteArgs, 
     Ok(DeleteArgs {
         source,
         data_dir,
+        profile,
         collection,
         derived: derived.unwrap_or_default(),
         report,
@@ -587,7 +660,10 @@ fn set_derived(slot: &mut Option<DerivedPolicy>, value: DerivedPolicy) -> Result
     }
 }
 
-fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'static str> {
+fn parse_erase(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<EraseArgs, &'static str> {
     let mut derived = None;
     let mut parsed = EraseArgs {
         sources: Vec::new(),
@@ -597,6 +673,7 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
         derived: DerivedPolicy::Reject,
         stage: EraseStageArg::Purged,
         data_dir: None,
+        profile,
         collection: DEFAULT_COLLECTION.to_string(),
         report: None,
         json: false,
@@ -625,7 +702,7 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
                 parsed.stage = match next_text(&mut args)?.as_str() {
                     "purged" => EraseStageArg::Purged,
                     "retired" => EraseStageArg::Retired,
-                    "crypto_erased" => EraseStageArg::CryptoErased,
+                    "crypto-erased" | "crypto_erased" => EraseStageArg::CryptoErased,
                     _ => return Err(USAGE),
                 }
             }
@@ -647,6 +724,7 @@ fn parse_erase(mut args: impl Iterator<Item = OsString>) -> Result<EraseArgs, &'
 
 fn parse_verify_erased(
     mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
 ) -> Result<VerifyErasedArgs, &'static str> {
     let mut target: Option<VerifyTarget> = None;
     let mut collection: Option<String> = None;
@@ -682,6 +760,7 @@ fn parse_verify_erased(
         target,
         collection,
         data_dir,
+        profile,
         json,
     })
 }
@@ -734,6 +813,7 @@ mod tests {
             Ok(Command::Ingest(IngestArgs {
                 path: PathBuf::from("./fixtures"),
                 data_dir: Some(PathBuf::from("/d")),
+                profile: None,
                 collection: "docs".to_string(),
                 json: true,
                 embed: EmbedderArgs {
@@ -749,6 +829,7 @@ mod tests {
             Ok(Command::Ingest(IngestArgs {
                 path: PathBuf::from("a.txt"),
                 data_dir: Some(PathBuf::from("/d")),
+                profile: None,
                 collection: DEFAULT_COLLECTION.to_string(),
                 json: false,
                 embed: EmbedderArgs::default(),
@@ -780,6 +861,7 @@ mod tests {
             Ok(Command::Search(SearchArgs {
                 query: "was steht im vertrag".to_string(),
                 data_dir: Some(PathBuf::from("/d")),
+                profile: None,
                 collection: "docs".to_string(),
                 k: 5,
                 json: true,
@@ -791,6 +873,7 @@ mod tests {
             Ok(Command::Search(SearchArgs {
                 query: "frage".to_string(),
                 data_dir: None,
+                profile: None,
                 collection: DEFAULT_COLLECTION.to_string(),
                 k: DEFAULT_SEARCH_K,
                 json: false,
@@ -823,6 +906,7 @@ mod tests {
             Ok(Command::Delete(DeleteArgs {
                 source: "docs/a.md".to_string(),
                 data_dir: Some(PathBuf::from("/d")),
+                profile: None,
                 collection: "notes".to_string(),
                 derived: DerivedPolicy::Reject,
                 report: Some(PathBuf::from("/tmp/r.json")),
@@ -834,6 +918,7 @@ mod tests {
             Ok(Command::Delete(DeleteArgs {
                 source: "a.md".to_string(),
                 data_dir: None,
+                profile: None,
                 collection: DEFAULT_COLLECTION.to_string(),
                 derived: DerivedPolicy::Reject,
                 report: None,
@@ -917,6 +1002,20 @@ mod tests {
         );
         assert_eq!(run(&["erase", "a", "--reason", "weil"]), Err(USAGE));
         assert_eq!(run(&["erase", "a", "--stage", "gated"]), Err(USAGE));
+        assert!(matches!(
+            run(&["erase", "a", "--stage", "crypto-erased"]),
+            Ok(Command::Erase(EraseArgs {
+                stage: EraseStageArg::CryptoErased,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            run(&["erase", "a", "--stage", "crypto_erased"]),
+            Ok(Command::Erase(EraseArgs {
+                stage: EraseStageArg::CryptoErased,
+                ..
+            }))
+        ));
     }
 
     #[test]
@@ -927,6 +1026,7 @@ mod tests {
                 target: VerifyTarget::Source("canary-uuid".to_string()),
                 collection: None,
                 data_dir: Some(PathBuf::from("/d")),
+                profile: None,
                 json: true,
             }))
         );
@@ -950,6 +1050,7 @@ mod tests {
             run(&["purge", "--data-dir", "/d", "--json"]),
             Ok(Command::Purge(PurgeArgs {
                 data_dir: Some(PathBuf::from("/d")),
+                profile: None,
                 json: true,
             }))
         );
@@ -988,5 +1089,34 @@ mod tests {
         assert_eq!(run(&[]), Ok(Command::Help));
         assert_eq!(run(&["--version"]), Ok(Command::Version));
         assert_eq!(run(&["-V"]), Ok(Command::Version));
+    }
+
+    #[test]
+    fn parses_global_profile_flag_before_and_after_subcommand() {
+        assert!(matches!(
+            run(&["--profile", "regulated", "doctor", "--json"]),
+            Ok(Command::Doctor(DoctorArgs { profile: Some(p), json: true, .. })) if p == "regulated"
+        ));
+        assert!(matches!(
+            run(&["doctor", "--profile", "edge", "--json"]),
+            Ok(Command::Doctor(DoctorArgs { profile: Some(p), json: true, .. })) if p == "edge"
+        ));
+        assert!(matches!(
+            run(&["mcp", "--profile", "regulated", "--allow-write"]),
+            Ok(Command::Mcp(McpArgs { profile: Some(p), allow_write: true, .. })) if p == "regulated"
+        ));
+        assert!(matches!(
+            run(&["verify-erased", "--bytes", "--profile"]),
+            Ok(Command::VerifyErased(VerifyErasedArgs {
+                target: VerifyTarget::Bytes(b),
+                profile: None,
+                ..
+            })) if b == "--profile"
+        ));
+        assert_eq!(run(&["doctor", "--profile"]), Err(USAGE));
+        assert_eq!(
+            run(&["--profile", "standard", "doctor", "--profile", "regulated"]),
+            Err(USAGE)
+        );
     }
 }

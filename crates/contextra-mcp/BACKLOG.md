@@ -13,7 +13,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-45g` | P3 | Zeitlimit der Werkzeuge an die Frist der Fassade (`search_within`/`recall_within`) binden (`DEADLINE_CHECK_STRIDE = 64`). Heute gibt das Zeitlimit nur den Aufrufer frei, die Suche läuft weiter. | `B-45f` | `D-186`, `D-204` | Statisch geprüft |
 | `B-801` | P3 | `contextra_consolidate` (1.1) ergänzen und sicherstellen, dass keine redundante `contextra_forget`-Doppelung zu `contextra_erase` entsteht (`SPEC §9.3`, `INV-MCP-1/2`). | `B-711` | `D-200`, `D-203` | Soll |
 | `B-810` | P2 | Kein MCP-Werkzeug für `Contextra::purge()`: Das Inventar in `SPEC §9.3` ist abschließend (`INV-MCP`, Test `TOOL_REGISTRY weicht von SPEC §9.3 ab`). `purge` wirkt zudem auf alle Collections. Entscheidung nötig (Werkzeug `contextra_purge` unter `--allow-erase` + `confirm: true` mit SPEC-Änderung, oder nur CLI). | Koordinator | Audit F2, `SPEC §9.3` | Statisch geprüft |
-| `B-812` | P2 | Der Bereinigungslauf (`server.rs:run_purge_schedule`) nutzt fest `PurgeDeadline::Base` (7 Tage); `Regulated` (24 h, `INV-DELETE-5`) ist an keinem Binary wählbar, solange es keine Profilwahl gibt. | `INV-CFG-2` (Profile) | `SPEC §5.6` | Statisch geprüft |
 
 ## Spezifikationen
 
@@ -24,6 +23,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- **Profilabhängige Löschfrist (`B-812`, erledigt).** `McpServer` führt `purge_deadline: PurgeDeadline` (Default `PurgeDeadline::Base`, konfigurierbar über `with_purge_deadline`), genutzt in `run_purge_schedule` und `run_purge_schedule_until`. Die CLI reicht `PurgeDeadline::for_profile(profile)` (`Regulated` = 24 h) durch.
 - **Injection-Schutz beim Start (`B-805`, erledigt).** Eine benannte, aber nicht lesbare oder ungültige `CONTEXTRA_MCP_INJECTION_CONFIG` (auch unbekannte Felder) oder `CONTEXTRA_MCP_PATTERNS_FILE` bricht `McpServer::with_write_permission` mit `InvalidInput` ab; die Musterdatei gilt auch neben einer Konfigurationsdatei. Nur dieser Konstruktor liest die Umgebung, `with_sandbox` nimmt die Standardmuster. `PromptInjectionGuard::from_env` liefert `Result`. Tests: `src/prompt_injection/env_tests.rs` (rot geprüft mit verschluckten Fehlern). Suite und beide Clippy (`--no-deps`) grün am 2026-12-23.
 - **Rest-Probe (`B-804`).** `contextra_erase_meldet_bei_rest_nie_purged` legt den Rest in `time_index.bin`: `segment-loss/` duldet seit `B-583` nur leere Vermerke, dort verweigert der Store schon das Siegel (`DurabilityOutcomeUnknown`).
 - `sandbox.rs` `TOOL_REGISTRY` (Kategorie `DatabaseRead|Write|Erase|CodeExecution`, `INV-MCP-1`) ist Single Source of Truth für `tools/list`.

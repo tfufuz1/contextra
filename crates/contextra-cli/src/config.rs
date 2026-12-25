@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::error::CliError;
 use crate::EmbedderArgs;
 
+use contextra::builder::DeploymentProfile;
 use contextra::provider::{ProviderConfig, ProviderKind};
 
 /// Name des Datenverzeichnisses im Standardpfad.
@@ -126,6 +127,38 @@ pub fn resolve_provider(
         config.model = Some(model.clone());
     }
     Ok(config)
+}
+
+/// Löst das Betriebsprofil auf: `--profile` vor `CONTEXTRA_PROFILE` vor `Standard`
+/// (`B-598`, `B-812`, `SPEC §9.2`).
+///
+/// # Errors
+/// Exit 2 (`Input`) bei unbekanntem Profilnamen.
+pub fn resolve_profile(
+    arg: Option<&str>,
+    env: &BTreeMap<String, String>,
+) -> Result<DeploymentProfile, CliError> {
+    let raw = match arg {
+        Some(value) => Some(value),
+        None => env
+            .get("CONTEXTRA_PROFILE")
+            .map(String::as_str)
+            .filter(|v| !v.is_empty()),
+    };
+    let Some(name) = raw else {
+        return Ok(DeploymentProfile::Standard);
+    };
+    match name.trim().to_ascii_lowercase().as_str() {
+        "micro" => Ok(DeploymentProfile::Micro),
+        "edge" => Ok(DeploymentProfile::Edge),
+        "standard" => Ok(DeploymentProfile::Standard),
+        "regulated" => Ok(DeploymentProfile::Regulated),
+        _ => Err(CliError::input(
+            format!("unbekanntes Betriebsprofil `{name}`"),
+            "gültige Profile: micro, edge, standard, regulated (--profile oder CONTEXTRA_PROFILE)"
+                .to_string(),
+        )),
+    }
 }
 
 /// Legt das Datenverzeichnis samt fehlenden Eltern an (Unix: Modus 0700).
@@ -256,6 +289,41 @@ mod tests {
         e.embed_url = Some("http://127.0.0.1:2".to_string());
         let config = resolve_provider(&e, &env).unwrap();
         assert_eq!(config.base_url.as_deref(), Some("http://127.0.0.1:2"));
+    }
+
+    #[test]
+    fn resolve_profile_uses_arg_then_env_then_standard_and_rejects_unknown() {
+        let empty = BTreeMap::new();
+        assert_eq!(
+            resolve_profile(None, &empty).unwrap(),
+            DeploymentProfile::Standard
+        );
+        for (raw, expected) in [
+            ("micro", DeploymentProfile::Micro),
+            ("edge", DeploymentProfile::Edge),
+            ("standard", DeploymentProfile::Standard),
+            ("regulated", DeploymentProfile::Regulated),
+            ("REGULATED", DeploymentProfile::Regulated),
+        ] {
+            assert_eq!(resolve_profile(Some(raw), &empty).unwrap(), expected);
+        }
+
+        let env_reg = env(&[("CONTEXTRA_PROFILE", "regulated")]);
+        assert_eq!(
+            resolve_profile(None, &env_reg).unwrap(),
+            DeploymentProfile::Regulated
+        );
+        // CLI-Argument schlägt Umgebungsvariable.
+        assert_eq!(
+            resolve_profile(Some("edge"), &env_reg).unwrap(),
+            DeploymentProfile::Edge
+        );
+        // Unbekannter Wert -> Exit 2 (Input).
+        let err = resolve_profile(Some("unbekannt"), &empty).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        let env_bad = env(&[("CONTEXTRA_PROFILE", "unbekannt")]);
+        let err_env = resolve_profile(None, &env_bad).unwrap_err();
+        assert_eq!(err_env.exit_code(), 2);
     }
 
     fn tempfile_dir(name: &str) -> PathBuf {

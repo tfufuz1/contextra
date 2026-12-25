@@ -21,9 +21,8 @@
 //!   Gate (960), siehe `lsm::lock_order`.
 //!
 //! ## Offene Lücken
-//! Kein Produktweg schreibt `KeysDestroying` (`crypto_erased` bleibt `false`) oder setzt
-//! `holds` (kein Legal Hold). Der Überblick über die ganze Kette steht in `contextra-engine`,
-//! Modul `erasure`.
+//! Kein Produktweg setzt bisher `holds` (kein Legal Hold). Der Überblick über die ganze Kette
+//! steht in `contextra-engine`, Modul `erasure`.
 //!
 //! ## Öffentliche Fläche
 //! Ausschließlich [`StoreErasureKernel`], [`StoreErasureConfig`] und [`BootReport`] sind `pub`.
@@ -42,7 +41,8 @@ pub(crate) mod quarantine;
 use crate::erasure::filter::CollapseMap;
 use crate::erasure::gate::{GatePhase, JobGate, StoreGate};
 use crate::erasure::journal::{
-    decode_resolved_scope, encode_resolved_scope, layer_sort_key, Journal, JournalRecord,
+    decode_resolved_scope, encode_resolved_scope, is_valid_key_revocation_kind, layer_sort_key,
+    Journal, JournalRecord, MAX_KEY_REVOCATION_TARGETS,
 };
 use crate::erasure::pending::PendingDelete;
 use crate::erasure::purge_lsm::{
@@ -50,8 +50,8 @@ use crate::erasure::purge_lsm::{
     KernelStoreScanner, StoreDeps, StorePrivilegedReader,
 };
 use contextra_ports::erasure::{
-    AcceptReceipt, DocScope, EraseRequest, ErasureKernel, GateReceipt, JobView, PrivilegedRead,
-    PurgeCx, PurgeOutcome, ResolvedScope, SealReceipt,
+    AcceptReceipt, DocScope, EraseRequest, ErasureKernel, GateReceipt, JobView,
+    KeyRevocationTarget, PrivilegedRead, PurgeCx, PurgeOutcome, ResolvedScope, SealReceipt,
 };
 use contextra_ports::gate::ReadGate;
 use contextra_ports::scanner::{LayerScanner, LayerWitness, ScanTechnique, WitnessLayer};
@@ -129,6 +129,29 @@ fn layer_map_key(layer: &WitnessLayer) -> (u8, String) {
     (tag, name.to_string())
 }
 
+fn encode_scan_technique(tech: &ScanTechnique) -> u8 {
+    match tech {
+        ScanTechnique::Structural => 1,
+        ScanTechnique::DecryptedView => 2,
+        ScanTechnique::IndexIntrospection => 3,
+        ScanTechnique::NeedleScan => 4,
+        ScanTechnique::NotMeasured(_) => 5,
+        ScanTechnique::FeatureDisabled => 6,
+    }
+}
+
+fn map_revocation_target(
+    target: &KeyRevocationTarget,
+) -> Result<(contextra_crypto::KeyKind, [u8; 16]), ErasureError> {
+    let kind = match target.kind {
+        KeyRevocationTarget::KIND_SUBJECT => contextra_crypto::KeyKind::Subject,
+        KeyRevocationTarget::KIND_DOCUMENT => contextra_crypto::KeyKind::Document,
+        KeyRevocationTarget::KIND_HOLD => contextra_crypto::KeyKind::Hold,
+        _ => return Err(ErasureError::InvalidTarget("invalid key revocation kind")),
+    };
+    Ok((kind, target.id_hash))
+}
+
 #[derive(Clone)]
 pub(crate) struct Job {
     pub id: ErasureId,
@@ -150,6 +173,12 @@ pub(crate) struct Job {
     pub sealed_at: Option<u64>,
     pub purge_started: bool,
     pub keys_destroyed: bool,
+    pub revoke_targets: Vec<KeyRevocationTarget>,
+    pub keys_base_epoch: Option<u64>,
+    pub key_epoch: Option<u64>,
+    pub witness_root: Option<[u8; 32]>,
+    pub completed_at_ns: Option<u64>,
+    pub purged_seq: Option<u64>,
     pub sealed_flag: Arc<AtomicBool>,
     pub raw_records: Vec<JournalRecord>,
 }
@@ -358,13 +387,19 @@ impl StoreErasureKernel {
         // (`B-585`). Ab dann darf die Bereinigung Katalogzeilen entfernen und das Öffnen sie
         // verwerfen; stünde das Ausblenden nur im WAL, träfe der Replay auf eine unbekannte
         // Quelle. Ohne `state`-Sperre, der Schnitt nimmt eigene.
-        let first_start = self
-            .state
-            .lock()
-            .await
-            .jobs
-            .get(&id)
-            .is_some_and(|job| job.gated_seq.is_some() && !job.purge_started);
+        let first_start = {
+            let ks = self.state.lock().await;
+            if ks.journal.is_poisoned() {
+                return Err(ErasureError::JournalPoisoned);
+            }
+            let job = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
+            // Fail-Closed-Guard: Ein Auftrag mit Widerrufsplan darf niemals an `destroy_keys`
+            // vorbei in `Purging` übergehen (`B-573`, `L-7`).
+            if !job.revoke_targets.is_empty() && !job.keys_destroyed {
+                return Err(ErasureError::InvalidTransition);
+            }
+            job.gated_seq.is_some() && !job.purge_started
+        };
         if first_start {
             let filter = build_filter(&self.gate, &self.collapse_snapshot());
             erase_wal_cut(self.deps_ref()?, &self.gate, &filter, None, &self.pending).await?;
@@ -374,6 +409,9 @@ impl StoreErasureKernel {
             return Err(ErasureError::JournalPoisoned);
         }
         let job = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
+        if !job.revoke_targets.is_empty() && !job.keys_destroyed {
+            return Err(ErasureError::InvalidTransition);
+        }
         let valid_state = matches!(
             job.state,
             ErasureState::Gated
@@ -667,6 +705,12 @@ impl StoreErasureKernel {
                     sealed_at: None,
                     purge_started: false,
                     keys_destroyed: false,
+                    revoke_targets: Vec::new(),
+                    keys_base_epoch: None,
+                    key_epoch: None,
+                    witness_root: None,
+                    completed_at_ns: None,
+                    purged_seq: None,
                     sealed_flag: Arc::new(AtomicBool::new(false)),
                     raw_records: vec![rec.clone()],
                 };
@@ -683,6 +727,17 @@ impl StoreErasureKernel {
                     job.transition_to(ErasureState::Planned)?;
                     job.plan = Arc::new(scope);
                     job.expected_layers = expected_layers.clone();
+                    job.raw_records.push(rec.clone());
+                } else {
+                    return Err(ErasureError::InvalidTransition);
+                }
+            }
+            JournalRecord::KeyPlan { id, targets } => {
+                if let Some(job) = jobs.get_mut(id) {
+                    if !matches!(job.state, ErasureState::Planned) {
+                        return Err(ErasureError::InvalidTransition);
+                    }
+                    job.revoke_targets = targets.clone();
                     job.raw_records.push(rec.clone());
                 } else {
                     return Err(ErasureError::InvalidTransition);
@@ -713,10 +768,27 @@ impl StoreErasureKernel {
                     return Err(ErasureError::InvalidTransition);
                 }
             }
-            JournalRecord::KeysDestroying { id, .. } => {
+            JournalRecord::KeysDestroying {
+                id,
+                vault_generation,
+            } => {
                 if let Some(job) = jobs.get_mut(id) {
                     job.transition_to(ErasureState::KeysDestroying)?;
+                    job.keys_base_epoch = Some(*vault_generation);
+                    // `D-222` Nr. 11: `keys_destroyed` bleibt `false`, bis `KeysDestroyed`
+                    // nach `revoke_many` + `MANIFEST` + `overwrite_previous` im Journal steht.
+                    job.raw_records.push(rec.clone());
+                } else {
+                    return Err(ErasureError::InvalidTransition);
+                }
+            }
+            JournalRecord::KeysDestroyed { id, key_epoch } => {
+                if let Some(job) = jobs.get_mut(id) {
+                    if !matches!(job.state, ErasureState::KeysDestroying) {
+                        return Err(ErasureError::InvalidTransition);
+                    }
                     job.keys_destroyed = true;
+                    job.key_epoch = Some(*key_epoch);
                     job.raw_records.push(rec.clone());
                 } else {
                     return Err(ErasureError::InvalidTransition);
@@ -777,9 +849,14 @@ impl StoreErasureKernel {
                     job.raw_records.push(rec.clone());
                 }
             }
-            JournalRecord::Verified { id, .. } => {
+            JournalRecord::Verified {
+                id, witness_root, ..
+            } => {
                 if let Some(job) = jobs.get_mut(id) {
-                    job.transition_to(ErasureState::Verifying)?;
+                    if !matches!(job.state, ErasureState::Verifying) {
+                        job.transition_to(ErasureState::Verifying)?;
+                    }
+                    job.witness_root = Some(*witness_root);
                     job.raw_records.push(rec.clone());
                 } else {
                     return Err(ErasureError::InvalidTransition);
@@ -826,9 +903,21 @@ impl StoreErasureKernel {
                     return Err(ErasureError::InvalidTransition);
                 }
             }
-            JournalRecord::Completed { id, .. } => {
+            JournalRecord::Completed { id, ts } => {
                 if let Some(job) = jobs.get_mut(id) {
                     job.transition_to(ErasureState::Completed)?;
+                    job.completed_at_ns = Some(*ts);
+                    job.sealed_flag.store(true, Ordering::Release);
+                    job.raw_records.push(rec.clone());
+                } else {
+                    return Err(ErasureError::InvalidTransition);
+                }
+            }
+            JournalRecord::CompletedV2 { id, ts, purged_seq } => {
+                if let Some(job) = jobs.get_mut(id) {
+                    job.transition_to(ErasureState::Completed)?;
+                    job.completed_at_ns = Some(*ts);
+                    job.purged_seq = Some(*purged_seq);
                     job.sealed_flag.store(true, Ordering::Release);
                     job.raw_records.push(rec.clone());
                 } else {
@@ -1031,8 +1120,31 @@ impl ErasureKernel for StoreErasureKernel {
         req: &'a EraseRequest,
         plan: &'a ResolvedScope,
     ) -> BoxFuture<'a, Result<AcceptReceipt, ErasureError>> {
+        self.accept_with_keys(req, plan, &[])
+    }
+
+    fn accept_with_keys<'a>(
+        &'a self,
+        req: &'a EraseRequest,
+        plan: &'a ResolvedScope,
+        targets: &'a [KeyRevocationTarget],
+    ) -> BoxFuture<'a, Result<AcceptReceipt, ErasureError>> {
         Box::pin(crate::lsm::lock_order::operation(async move {
             req.target.validate()?;
+            if targets.len() > MAX_KEY_REVOCATION_TARGETS {
+                return Err(ErasureError::InvalidTarget(
+                    "key revocation plan exceeds maximum target count (4096)",
+                ));
+            }
+            for target in targets {
+                if !is_valid_key_revocation_kind(target.kind) {
+                    return Err(ErasureError::InvalidTarget("invalid key revocation kind"));
+                }
+            }
+            let mut norm_targets = targets.to_vec();
+            norm_targets.sort_unstable();
+            norm_targets.dedup();
+
             self.ensure_no_active_manifest_in_scope(plan).await?;
 
             let mut ks = self.state.lock().await;
@@ -1042,7 +1154,9 @@ impl ErasureKernel for StoreErasureKernel {
 
             // (1) Idempotenzprüfung
             if let Some(existing) = ks.jobs.get(&req.id) {
-                if existing.plan.plan_hash == plan.plan_hash {
+                if existing.plan.plan_hash == plan.plan_hash
+                    && existing.revoke_targets == norm_targets
+                {
                     return Ok(AcceptReceipt {
                         id: req.id,
                         existing: true,
@@ -1090,9 +1204,18 @@ impl ErasureKernel for StoreErasureKernel {
                 plan_blob,
                 unprovenanced: plan.unprovenanced,
             };
+            let mut batch = vec![r_req, r_plan];
+            if !norm_targets.is_empty() {
+                batch.push(JournalRecord::KeyPlan {
+                    id: req.id,
+                    targets: norm_targets.clone(),
+                });
+            }
 
-            let est_bytes = (ks.journal.estimate_frame_len(&r_req)?
-                + ks.journal.estimate_frame_len(&r_plan)?) as u64;
+            let mut est_bytes = 0u64;
+            for rec in &batch {
+                est_bytes = est_bytes.saturating_add(ks.journal.estimate_frame_len(rec)? as u64);
+            }
 
             // (4) Platzbedarf prüfen
             if !ks
@@ -1105,12 +1228,8 @@ impl ErasureKernel for StoreErasureKernel {
                 });
             }
 
-            // (5) Requested + Planned in einem append_batch + sync_data
-            if let Err(e) = ks
-                .journal
-                .append_batch(&[r_req.clone(), r_plan.clone()])
-                .await
-            {
+            // (5) Requested + Planned (+ optional KeyPlan) atomar in einem append_batch + sync_data
+            if let Err(e) = ks.journal.append_batch(&batch).await {
                 self.health.poison_journal();
                 return Err(e);
             }
@@ -1135,8 +1254,14 @@ impl ErasureKernel for StoreErasureKernel {
                 sealed_at: None,
                 purge_started: false,
                 keys_destroyed: false,
+                revoke_targets: norm_targets,
+                keys_base_epoch: None,
+                key_epoch: None,
+                witness_root: None,
+                completed_at_ns: None,
+                purged_seq: None,
                 sealed_flag: Arc::new(AtomicBool::new(false)),
-                raw_records: vec![r_req, r_plan],
+                raw_records: batch,
             };
             job.transition_to(ErasureState::Planned)?;
             ks.jobs.insert(req.id, job);
@@ -1146,6 +1271,108 @@ impl ErasureKernel for StoreErasureKernel {
                 id: req.id,
                 existing: false,
             })
+        }))
+    }
+
+    fn destroy_keys<'a>(&'a self, id: ErasureId) -> BoxFuture<'a, Result<u64, ErasureError>> {
+        Box::pin(crate::lsm::lock_order::operation(async move {
+            let deps = self.deps_ref()?;
+
+            // Phase 1: Zustand prüfen, ggf. `KeysDestroying` durabel protokollieren, Sperre lösen.
+            let (registry, base_epoch, mapped_targets) = {
+                let mut ks = self.state.lock().await;
+                if ks.journal.is_poisoned() {
+                    return Err(ErasureError::JournalPoisoned);
+                }
+                let job = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
+                if !matches!(
+                    job.state,
+                    ErasureState::Gated | ErasureState::KeysDestroying
+                ) || job.gated_seq.is_none()
+                {
+                    return Err(ErasureError::InvalidTransition);
+                }
+                if job.holds > 0 {
+                    return Err(ErasureError::InvalidTransition);
+                }
+                if job.keys_destroyed {
+                    return Ok(job.key_epoch.unwrap_or(0));
+                }
+                if job.revoke_targets.is_empty() {
+                    return Ok(deps.manifest.state().epoch_kek_id());
+                }
+                let Some(registry) = deps.key_registry.clone() else {
+                    return Err(ErasureError::InvalidTransition);
+                };
+
+                if matches!(job.state, ErasureState::Gated) {
+                    let base = deps.manifest.state().epoch_kek_id();
+                    let rec = JournalRecord::KeysDestroying {
+                        id,
+                        vault_generation: base,
+                    };
+                    if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
+                        self.health.poison_journal();
+                        return Err(e);
+                    }
+                    if let Some(job_mut) = ks.jobs.get_mut(&id) {
+                        job_mut.transition_to(ErasureState::KeysDestroying)?;
+                        job_mut.keys_base_epoch = Some(base);
+                        job_mut.raw_records.push(rec);
+                    }
+                    self.refresh_caches(&ks);
+                }
+
+                let job = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
+                let base_epoch = job.keys_base_epoch.unwrap_or(0);
+                let mapped_targets = job
+                    .revoke_targets
+                    .iter()
+                    .map(map_revocation_target)
+                    .collect::<Result<Vec<_>, _>>()?;
+                (registry, base_epoch, mapped_targets)
+            };
+
+            // Phase 2: Widerruf (`revoke_many` -> `MANIFEST` -> `overwrite_previous`) ohne
+            // Kernel-Sperre (`R-5`). Bei Fehler bleibt der Auftrag in `KeysDestroying` mit
+            // `keys_destroyed == false` (`D-222` Nr. 11).
+            let new_epoch = crate::lsm::engine::revoke_targets(
+                &registry,
+                &deps.manifest,
+                base_epoch,
+                &mapped_targets,
+            )
+            .await
+            .map_err(|e| ErasureError::from((ErasureIoStage::Swap, &e)))?;
+
+            // Phase 3: Erst nach abgeschlossenem `MANIFEST` + `overwrite_previous` durabel als
+            // `KeysDestroyed` markieren.
+            let mut ks = self.state.lock().await;
+            if ks.journal.is_poisoned() {
+                return Err(ErasureError::JournalPoisoned);
+            }
+            let job = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
+            if job.keys_destroyed {
+                return Ok(job.key_epoch.unwrap_or(new_epoch));
+            }
+            if !matches!(job.state, ErasureState::KeysDestroying) {
+                return Err(ErasureError::InvalidTransition);
+            }
+            let rec = JournalRecord::KeysDestroyed {
+                id,
+                key_epoch: new_epoch,
+            };
+            if let Err(e) = ks.journal.append_batch(std::slice::from_ref(&rec)).await {
+                self.health.poison_journal();
+                return Err(e);
+            }
+            if let Some(job_mut) = ks.jobs.get_mut(&id) {
+                job_mut.keys_destroyed = true;
+                job_mut.key_epoch = Some(new_epoch);
+                job_mut.raw_records.push(rec);
+            }
+            self.refresh_caches(&ks);
+            Ok(new_epoch)
         }))
     }
 
@@ -1455,14 +1682,18 @@ impl ErasureKernel for StoreErasureKernel {
             let mut sorted_expected = expected_layers.clone();
             sorted_expected.sort_by(|a, b| layer_sort_key(a).cmp(&layer_sort_key(b)));
 
-            let mut root_hasher = blake3::Hasher::new();
-            root_hasher.update(b"ctx-layers-v1");
+            let mut witness_leaves: Vec<contextra_crypto::WitnessLeaf> =
+                Vec::with_capacity(sorted_expected.len());
 
             for layer in &sorted_expected {
                 let (tag, name) = layer_sort_key(layer);
                 if let Some(wit) = witness_by_layer.get(&(tag, name.to_string())) {
-                    root_hasher.update(&[tag]);
-                    root_hasher.update(wit.digest());
+                    witness_leaves.push(contextra_crypto::WitnessLeaf {
+                        layer_tag: tag,
+                        technique: encode_scan_technique(wit.technique()),
+                        remaining: wit.remaining(),
+                        digest: *wit.digest(),
+                    });
                     remaining_map.insert(layer_map_key(layer), wit.remaining());
                     if wit.remaining() > 0 {
                         all_zero_remaining = false;
@@ -1485,6 +1716,14 @@ impl ErasureKernel for StoreErasureKernel {
                 } else {
                     missing_or_disabled = true;
                     all_zero_remaining = false;
+                    witness_leaves.push(contextra_crypto::WitnessLeaf {
+                        layer_tag: tag,
+                        technique: encode_scan_technique(
+                            &ScanTechnique::NotMeasured(String::new()),
+                        ),
+                        remaining: u64::MAX,
+                        digest: [0u8; 32],
+                    });
                     exceptions.push(ErasureException::NotMeasured {
                         layer: layer.as_str().to_string(),
                     });
@@ -1522,12 +1761,14 @@ impl ErasureKernel for StoreErasureKernel {
                 }
             }
 
-            let layers_root = *root_hasher.finalize().as_bytes();
+            let layers_root = contextra_crypto::compute_witness_merkle_root(&witness_leaves);
             let gated = gated_seq.is_some();
             // `D-222` Nr. 12: Ein Auftrag mit aktivem Legal Hold (`holds > 0`) darf im Siegel
             // niemals `purged = true` erhalten.
             let purged = gated && all_zero_remaining && !missing_or_disabled && holds == 0;
-            let crypto_erased = gated && keys_destroyed;
+            // Altstores ohne `INCOMPAT_SEALED_SINCE_GENESIS` melden niemals `crypto_erased = true`.
+            let crypto_erased =
+                gated && keys_destroyed && deps.manifest.state().sealed_since_genesis();
             let guarantee = Guarantee::new(gated, purged, crypto_erased)?;
 
             let now = self.clock.read().now_unix_nanos();
@@ -1563,18 +1804,15 @@ impl ErasureKernel for StoreErasureKernel {
             }
             // Ohne `purged` kein Siegel: `Sealed` führt nur noch zu `Completed`, das ohne Beleg
             // je Schicht nie zulässig ist. Der Auftrag bleibt in `Verifying` und wiederholbar.
-            let mut records = Vec::new();
-            if matches!(current_state, ErasureState::Purging) {
-                records.push(r_ver);
-            }
+            // `Verified` wird auch bei Wiederholung aus `Verifying` geschrieben, damit die
+            // aktuelle `witness_root` durabel im Journal steht.
+            let mut records = vec![r_ver];
             if guarantee.purged {
                 records.push(r_seal);
             }
-            if !records.is_empty() {
-                if let Err(e) = ks.journal.append_batch(&records).await {
-                    self.health.poison_journal();
-                    return Err(e);
-                }
+            if let Err(e) = ks.journal.append_batch(&records).await {
+                self.health.poison_journal();
+                return Err(e);
             }
 
             if let Some(job_mut) = ks.jobs.get_mut(&id) {
@@ -1585,6 +1823,7 @@ impl ErasureKernel for StoreErasureKernel {
                 if matches!(current_state, ErasureState::Purging) {
                     job_mut.transition_to(ErasureState::Verifying)?;
                 }
+                job_mut.witness_root = Some(layers_root);
                 if guarantee.purged {
                     job_mut.transition_to(ErasureState::Sealed)?;
                     job_mut.sealed_at = Some(now);
@@ -1651,7 +1890,13 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             let now = self.clock.read().now_unix_nanos();
-            let comp_rec = JournalRecord::Completed { id, ts: now };
+            let gated_seq = job.gated_seq.map_or(0, |s| s.0);
+            let purged_seq = deps.pipeline.visible_seq_u64().max(gated_seq);
+            let comp_rec = JournalRecord::CompletedV2 {
+                id,
+                ts: now,
+                purged_seq,
+            };
             if let Err(e) = ks
                 .journal
                 .append_batch(std::slice::from_ref(&comp_rec))
@@ -1662,6 +1907,8 @@ impl ErasureKernel for StoreErasureKernel {
             }
 
             if let Some(job_mut) = ks.jobs.get_mut(&id) {
+                job_mut.completed_at_ns = Some(now);
+                job_mut.purged_seq = Some(purged_seq);
                 job_mut.transition_to(ErasureState::Completed)?;
                 job_mut.raw_records.push(comp_rec);
             }
@@ -1836,7 +2083,7 @@ impl ErasureKernel for StoreErasureKernel {
 }
 
 /// Beendeter Auftrag, dessen Plan noch im Journal steht ([`StoreErasureKernel::completed_plans`]).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletedErasure {
     /// Auftrags-ID.
     pub id: ErasureId,
@@ -1844,6 +2091,18 @@ pub struct CompletedErasure {
     pub scope: Arc<ResolvedScope>,
     /// Im Siegel festgehaltene Ausnahmen.
     pub exceptions: Vec<ErasureException>,
+    /// Commit-Sequenz der Live-Sperre (`Gated`).
+    pub gated_seq: u64,
+    /// Commit-Sequenz des Abschlusses (`>= gated_seq`).
+    pub purged_seq: u64,
+    /// Schlüssel-Epoche nach abgeschlossenem Widerruf (`0` ohne Widerruf).
+    pub key_epoch: u64,
+    /// Kanonische Wurzel der Schicht-Zeugen (`compute_witness_merkle_root`).
+    pub witness_root: [u8; 32],
+    /// Im Siegel bestätigte Garantie (`G1+G3` bzw. `G1+G2+G3`).
+    pub guarantee: Guarantee,
+    /// Abschlusszeitpunkt in Unix-Nanosekunden.
+    pub completed_at_ns: u64,
 }
 
 impl StoreErasureKernel {
@@ -1875,10 +2134,20 @@ impl StoreErasureKernel {
         ks.jobs
             .values()
             .filter(|j| j.state.is_terminal())
-            .map(|j| CompletedErasure {
-                id: j.id,
-                scope: Arc::clone(&j.plan),
-                exceptions: j.exceptions.clone(),
+            .map(|j| {
+                let gated_seq = j.gated_seq.map_or(0, |s| s.0);
+                let purged_seq = j.purged_seq.unwrap_or(gated_seq).max(gated_seq);
+                CompletedErasure {
+                    id: j.id,
+                    scope: Arc::clone(&j.plan),
+                    exceptions: j.exceptions.clone(),
+                    gated_seq,
+                    purged_seq,
+                    key_epoch: j.key_epoch.unwrap_or(0),
+                    witness_root: j.witness_root.unwrap_or([0u8; 32]),
+                    guarantee: j.guarantee_reached,
+                    completed_at_ns: j.completed_at_ns.unwrap_or(0),
+                }
             })
             .collect()
     }

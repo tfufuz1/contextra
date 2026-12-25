@@ -7,6 +7,7 @@ use super::actor::Mfw5PipelineHandle;
 use super::catalog_state::SourceRecord;
 use super::config::LsmConfig;
 use super::guard::LsmState;
+pub(crate) use super::keys::{revoke_targets, KeyRegistry};
 use super::ops::read;
 use crate::budget::BudgetLedger;
 use crate::compaction::{CompactionEngine, MergeOperator};
@@ -316,6 +317,19 @@ impl LsmStorage {
     /// `true`, sobald `close()` begonnen hat.
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Eindeutige 16-Byte-Kennung dieses Stores aus dem `MANIFEST`.
+    #[must_use]
+    pub fn store_id(&self) -> [u8; 16] {
+        self.manifest.state().store_id()
+    }
+
+    /// `true`, wenn der Store `G2` (`crypto_erased`) belegen kann: aktive Schlüsselregistratur
+    /// (`keys.hdr` v2) und ab Generation 1 versiegelt (`INCOMPAT_SEALED_SINCE_GENESIS`).
+    #[must_use]
+    pub fn supports_crypto_erased(&self) -> bool {
+        self.key_registry.is_some() && self.manifest.state().sealed_since_genesis()
     }
 
     /// `true`, wenn der Store Dokument-DEKs verwendet (`INCOMPAT_DOC_DEK` oder internes Flag, `D-229`).

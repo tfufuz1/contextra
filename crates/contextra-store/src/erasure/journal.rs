@@ -9,7 +9,9 @@
 
 use crate::io_seam::{write_all_at, StoreIo};
 use contextra_crypto::KeyManager;
-use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, ResolvedScope, Verdict};
+use contextra_ports::erasure::{
+    DocScope, KeyPattern, KeyRevocationTarget, KeyScope, ResolvedScope, Verdict,
+};
 use contextra_ports::scanner::WitnessLayer;
 use contextra_ports::vfs::{VfsFile, VfsOpenOptions};
 use contextra_types::{
@@ -94,6 +96,19 @@ const JOURNAL_NEW_NAME: &str = "journal.new";
 
 /// Geteilter Journal-Datei-Handle (Blocking-I/O unter `spawn_blocking`).
 type SharedJournalFile = Arc<Mutex<Box<dyn VfsFile>>>;
+
+/// Maximale Anzahl an Widerrufszielen pro `KeyPlan`-Record (analog zu [`KeyScope::MAX_RULES`]).
+pub(crate) const MAX_KEY_REVOCATION_TARGETS: usize = KeyScope::MAX_RULES;
+
+/// Prüft, ob eine Schlüsselart den bekannten `subjects.kdb`-Konstanten entspricht.
+pub(crate) fn is_valid_key_revocation_kind(kind: u8) -> bool {
+    matches!(
+        kind,
+        KeyRevocationTarget::KIND_SUBJECT
+            | KeyRevocationTarget::KIND_DOCUMENT
+            | KeyRevocationTarget::KIND_HOLD
+    )
+}
 
 /// Persistierte Länge als `u16`; Überlauf ist ein Kodierungsfehler, keine stille Kürzung.
 fn len_u16(len: usize, what: &'static str) -> Result<u16, ErasureError> {
@@ -624,6 +639,22 @@ pub(crate) enum JournalRecord {
         guarantee: u8,
         completed_at: u64,
     },
+    /// Tag 17: Schlüsselwiderruf vollständig abgeschlossen (`revoke_many` + `MANIFEST` + `overwrite_previous`).
+    KeysDestroyed {
+        id: ErasureId,
+        key_epoch: u64,
+    },
+    /// Tag 18: Geplante Schlüsselwiderrufe ohne Klartext (atomar mit `Requested` + `Planned`).
+    KeyPlan {
+        id: ErasureId,
+        targets: Vec<KeyRevocationTarget>,
+    },
+    /// Tag 19: Abschluss mit `purged_seq` (ersetzt Tag 13 beim Schreiben; Tag 13 bleibt lesbar).
+    CompletedV2 {
+        id: ErasureId,
+        ts: u64,
+        purged_seq: u64,
+    },
 }
 
 impl JournalRecord {
@@ -835,6 +866,37 @@ impl JournalRecord {
                 body.extend_from_slice(plan_hmac);
                 body.push(*guarantee);
                 body.extend_from_slice(&completed_at.to_le_bytes());
+            }
+            Self::KeysDestroyed { id, key_epoch } => {
+                body.push(17);
+                body.extend_from_slice(&id.0);
+                body.extend_from_slice(&key_epoch.to_le_bytes());
+            }
+            Self::KeyPlan { id, targets } => {
+                if targets.len() > MAX_KEY_REVOCATION_TARGETS {
+                    return Err(ErasureError::InvalidTarget(
+                        "key revocation plan exceeds maximum target count (4096)",
+                    ));
+                }
+                body.push(18);
+                body.extend_from_slice(&id.0);
+                body.extend_from_slice(
+                    &len_u16(targets.len(), "key revocation plan exceeds 65535 targets")?
+                        .to_le_bytes(),
+                );
+                for target in targets {
+                    if !is_valid_key_revocation_kind(target.kind) {
+                        return Err(ErasureError::InvalidTarget("invalid key revocation kind"));
+                    }
+                    body.push(target.kind);
+                    body.extend_from_slice(&target.id_hash);
+                }
+            }
+            Self::CompletedV2 { id, ts, purged_seq } => {
+                body.push(19);
+                body.extend_from_slice(&id.0);
+                body.extend_from_slice(&ts.to_le_bytes());
+                body.extend_from_slice(&purged_seq.to_le_bytes());
             }
         }
 
@@ -1056,6 +1118,34 @@ impl JournalRecord {
                 plan_hmac: r.read_arr32()?,
                 guarantee: r.read_u8()?,
                 completed_at: r.read_u64()?,
+            },
+            17 => Self::KeysDestroyed {
+                id: ErasureId(r.read_arr32_or_16()?),
+                key_epoch: r.read_u64()?,
+            },
+            18 => {
+                let id = ErasureId(r.read_arr32_or_16()?);
+                let n = usize::from(r.read_u16()?);
+                if n > MAX_KEY_REVOCATION_TARGETS {
+                    return Err(ErasureError::Io(
+                        "key revocation plan exceeds maximum target count".into(),
+                    ));
+                }
+                let mut targets = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let kind = r.read_u8()?;
+                    if !is_valid_key_revocation_kind(kind) {
+                        return Err(ErasureError::Io("invalid key revocation kind".into()));
+                    }
+                    let id_hash = r.read_arr32_or_16()?;
+                    targets.push(KeyRevocationTarget { kind, id_hash });
+                }
+                Self::KeyPlan { id, targets }
+            }
+            19 => Self::CompletedV2 {
+                id: ErasureId(r.read_arr32_or_16()?),
+                ts: r.read_u64()?,
+                purged_seq: r.read_u64()?,
             },
             _ => return Err(ErasureError::Io("unknown journal record type".into())),
         };
@@ -2778,5 +2868,127 @@ mod tests {
         assert!(!strict_ok.corrupt);
         assert!(!strict_ok.journal.was_legacy_v1());
         assert_eq!(strict_ok.records, vec![rec]);
+    }
+
+    /// `AP5`: Roundtrip der neuen Tags 17 (`KeysDestroyed`), 18 (`KeyPlan`) und 19 (`CompletedV2`)
+    /// im Klartextjournal (v1) sowie im verschlüsselten Journal (v2), samt Grenzen.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[tokio::test]
+    async fn test_jrn_ap5_roundtrip_tags_17_18_19_v1_and_v2() {
+        let io = crate::io_seam::StoreEnv::system().io;
+        let id = sample_id(0xA5);
+        let records = vec![
+            JournalRecord::KeyPlan {
+                id,
+                targets: vec![
+                    KeyRevocationTarget {
+                        kind: KeyRevocationTarget::KIND_DOCUMENT,
+                        id_hash: [0x11; 16],
+                    },
+                    KeyRevocationTarget {
+                        kind: KeyRevocationTarget::KIND_SUBJECT,
+                        id_hash: [0x22; 16],
+                    },
+                    KeyRevocationTarget {
+                        kind: KeyRevocationTarget::KIND_HOLD,
+                        id_hash: [0x33; 16],
+                    },
+                ],
+            },
+            JournalRecord::KeyPlan {
+                id,
+                targets: Vec::new(),
+            },
+            JournalRecord::KeysDestroyed { id, key_epoch: 42 },
+            JournalRecord::CompletedV2 {
+                id,
+                ts: 1_700_000_123_456,
+                purged_seq: 9_876,
+            },
+        ];
+
+        // 1. Klartext-Journal (v1)
+        let dir_v1 = tempfile::tempdir().unwrap();
+        {
+            let mut j = Journal::open(
+                io.clone(),
+                dir_v1.path().to_path_buf(),
+                4096,
+                16 * 1024 * 1024,
+            )
+            .await
+            .unwrap()
+            .journal;
+            j.append_batch(&records).await.unwrap();
+        }
+        let reopened_v1 = Journal::open(
+            io.clone(),
+            dir_v1.path().to_path_buf(),
+            4096,
+            16 * 1024 * 1024,
+        )
+        .await
+        .unwrap();
+        assert!(!reopened_v1.corrupt);
+        assert!(!reopened_v1.torn_tail_truncated);
+        assert_eq!(reopened_v1.records, records);
+
+        // 2. Verschlüsseltes Journal (v2) inkl. compact
+        let dir_v2 = tempfile::tempdir().unwrap();
+        let km = Arc::new(KeyManager::try_new("ap5-journal-pass", &[0xA5u8; 32]).unwrap());
+        {
+            let mut j = Journal::open_with_key(
+                io.clone(),
+                dir_v2.path().to_path_buf(),
+                4096,
+                16 * 1024 * 1024,
+                Some(Arc::clone(&km)),
+            )
+            .await
+            .unwrap()
+            .journal;
+            j.append_batch(&records).await.unwrap();
+            j.compact(&records).await.unwrap();
+        }
+        let reopened_v2 = Journal::open_with_key(
+            io,
+            dir_v2.path().to_path_buf(),
+            4096,
+            16 * 1024 * 1024,
+            Some(km),
+        )
+        .await
+        .unwrap();
+        assert!(!reopened_v2.corrupt);
+        assert!(!reopened_v2.torn_tail_truncated);
+        assert_eq!(reopened_v2.records, records);
+
+        // 3. Fail-Closed-Grenzen für Tag 18
+        let bad_kind = JournalRecord::KeyPlan {
+            id,
+            targets: vec![KeyRevocationTarget {
+                kind: 99,
+                id_hash: [0x44; 16],
+            }],
+        };
+        assert!(matches!(
+            bad_kind.encode_frame(16 * 1024 * 1024),
+            Err(ErasureError::InvalidTarget(_))
+        ));
+
+        let too_many = JournalRecord::KeyPlan {
+            id,
+            targets: vec![
+                KeyRevocationTarget {
+                    kind: KeyRevocationTarget::KIND_DOCUMENT,
+                    id_hash: [0x55; 16],
+                };
+                MAX_KEY_REVOCATION_TARGETS + 1
+            ],
+        };
+        assert!(matches!(
+            too_many.encode_frame(16 * 1024 * 1024),
+            Err(ErasureError::InvalidTarget(_))
+        ));
     }
 }

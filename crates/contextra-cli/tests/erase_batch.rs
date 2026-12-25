@@ -145,18 +145,155 @@ fn kill_waehrend_des_loeschens_wird_fortgesetzt() {
     assert!(unterbrochen > 0, "kein Lauf wurde abgebrochen");
 }
 
-/// `B-105`: Eine noch nicht umgesetzte Stufe wird abgelehnt, bevor der Store geöffnet wird.
+/// `B-105`, `B-851`: Eine noch nicht umgesetzte Stufe wird abgelehnt, bevor der Store geöffnet
+/// wird; `--stage` akzeptiert sowohl `crypto-erased` (kanonisch) als auch `crypto_erased`.
 #[test]
 fn erase_stage_crypto_erased_ist_nicht_unterstuetzt() {
+    for stage in ["crypto-erased", "crypto_erased"] {
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path().to_str().unwrap();
+        let out = run(&["erase", "a", "--stage", stage, "--data-dir", dir]);
+        assert!(!out.status.success(), "{stage}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("cli.erase_crypto"),
+            "{stage}: {out:?}"
+        );
+        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+    }
+}
+
+/// `B-851`: `contextra delete` blendet ausschließlich logisch aus (`Retired`), entfernt keine
+/// Bytes von der Platte (`verify-erased` → Exit `7`). Erst `contextra erase --stage purged`
+/// löscht physisch und belegt `purged` (Exit `0`).
+#[test]
+fn b851_cli_delete_is_logical_retire_not_purge() {
+    const CANARY: &str = "kanarie-b851-retire-vs-purge-4c9a";
     let data = tempfile::tempdir().unwrap();
-    let dir = data.path().to_str().unwrap();
-    let out = run(&["erase", "a", "--stage", "crypto_erased", "--data-dir", dir]);
-    assert!(!out.status.success(), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("cli.erase_crypto"),
-        "{out:?}"
+    let docs = tempfile::tempdir().unwrap();
+    let out_dir = tempfile::tempdir().unwrap();
+    let report = out_dir.path().join("retire-report.json");
+    let a = docs.path().join("a.txt");
+    std::fs::write(&a, format!("Vertrauliche Notiz: {CANARY}")).unwrap();
+    std::fs::write(docs.path().join("bleibt.txt"), "Oeffentlicher Inhalt.").unwrap();
+
+    let data_dir = data.path().to_str().unwrap();
+    let docs_dir = docs.path().to_str().unwrap();
+    let a_str = a.to_str().unwrap();
+
+    let ing = run(&[
+        "ingest",
+        docs_dir,
+        "--data-dir",
+        data_dir,
+        "--embedder",
+        "none",
+    ]);
+    assert!(ing.status.success(), "{ing:?}");
+
+    // 1. `contextra delete` -> logisches Retire (Exit 0, stage == retired).
+    let del = run(&[
+        "delete",
+        a_str,
+        "--data-dir",
+        data_dir,
+        "--report",
+        report.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(del.status.code(), Some(0), "{del:?}");
+    let del_json: Value = serde_json::from_slice(&del.stdout).unwrap();
+    assert_eq!(
+        del_json["stage"]
+            .as_str()
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("retired"),
+        "{del_json}"
     );
-    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+    let report_raw = std::fs::read_to_string(&report).unwrap();
+    assert!(!report_raw.contains(CANARY), "{report_raw}");
+    let report_json: Value = serde_json::from_str(&report_raw).unwrap();
+    assert_eq!(report_json["stage"], "retired", "{report_json}");
+
+    // 2. Nach `delete`: `verify-erased` meldet `retired` mit Exit 7, Bytes liegen noch auf Platte.
+    let verify_after_delete = run(&["verify-erased", a_str, "--data-dir", data_dir, "--json"]);
+    assert_eq!(
+        verify_after_delete.status.code(),
+        Some(7),
+        "{verify_after_delete:?}"
+    );
+    let v_del: Value = serde_json::from_slice(&verify_after_delete.stdout).unwrap();
+    assert_eq!(v_del["evidence"], "retired", "{v_del}");
+    assert_eq!(v_del["stage"], "retired", "{v_del}");
+
+    let scan_after_delete = run(&["verify-erased", "--bytes", CANARY, "--data-dir", data_dir]);
+    assert_eq!(
+        scan_after_delete.status.code(),
+        Some(7),
+        "logisches delete darf Bytes nicht physisch entfernen"
+    );
+
+    // 3. Erst `erase --stage purged` entfernt physisch -> Exit 0, `purged`, Bytes weg.
+    let purged = run(&[
+        "erase",
+        a_str,
+        "--stage",
+        "purged",
+        "--data-dir",
+        data_dir,
+        "--json",
+    ]);
+    assert_eq!(purged.status.code(), Some(0), "{purged:?}");
+    let purged_json: Value = serde_json::from_slice(&purged.stdout).unwrap();
+    assert_eq!(purged_json["stage"], "purged", "{purged_json}");
+
+    let verify_after_purge = run(&["verify-erased", a_str, "--data-dir", data_dir, "--json"]);
+    assert_eq!(
+        verify_after_purge.status.code(),
+        Some(0),
+        "{verify_after_purge:?}"
+    );
+    let v_purge: Value = serde_json::from_slice(&verify_after_purge.stdout).unwrap();
+    assert_eq!(v_purge["evidence"], "purged", "{v_purge}");
+    assert_eq!(v_purge["stage"], "purged", "{v_purge}");
+
+    let scan_after_purge = run(&[
+        "verify-erased",
+        "--bytes",
+        CANARY,
+        "--data-dir",
+        data_dir,
+        "--json",
+    ]);
+    assert_eq!(
+        scan_after_purge.status.code(),
+        Some(0),
+        "{scan_after_purge:?}"
+    );
+    let scan_json: Value = serde_json::from_slice(&scan_after_purge.stdout).unwrap();
+    assert_eq!(scan_json["hits"], 0, "{scan_json}");
+}
+
+/// `B-851`: `--stage crypto-erased` (kanonisch) und `--stage crypto_erased` werden akzeptiert.
+#[test]
+fn b851_erase_stage_crypto_erased_accepts_hyphen_and_underscore() {
+    for stage in ["crypto-erased", "crypto_erased"] {
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path().to_str().unwrap();
+        let out = run(&["erase", "a", "--stage", stage, "--data-dir", dir]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{stage} muss CapabilityUnsupported (Input -> Exit 2) liefern: {out:?}"
+        );
+        assert!(
+            !stderr.contains("Nutzung:"),
+            "{stage} darf kein Usage-Fehler sein: {stderr}"
+        );
+        assert!(stderr.contains("cli.erase_crypto"), "{stage}: {out:?}");
+        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+    }
 }
 
 /// `B-854`: Ein Rest ergibt Exit 7, keine Stufe `purged` und im Bericht weder Quelle noch Hash.
@@ -205,10 +342,20 @@ fn rest_meldet_nie_purged_und_bericht_ohne_quelle() {
     assert_eq!(written["sources"][1]["position"], 2);
 
     // `D-230`: Die Wiederholung sucht nicht erneut und findet nichts, der Rest bleibt aber
-    // im Beleg. Weder `erase` noch `delete` dürfen dann Erfolg melden.
-    for befehl in ["erase", "delete"] {
-        let again = run(&[befehl, a.to_str().unwrap(), "--data-dir", data_dir]);
-        assert_eq!(again.status.code(), Some(7), "{befehl}: {again:?}");
+    // im Beleg. Weder `erase` noch `erase --stage purged` dürfen dann Erfolg melden.
+    for args in [
+        vec!["erase", a.to_str().unwrap(), "--data-dir", data_dir],
+        vec![
+            "erase",
+            a.to_str().unwrap(),
+            "--stage",
+            "purged",
+            "--data-dir",
+            data_dir,
+        ],
+    ] {
+        let again = run(&args);
+        assert_eq!(again.status.code(), Some(7), "{args:?}: {again:?}");
     }
 }
 

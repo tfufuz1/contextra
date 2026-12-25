@@ -760,3 +760,344 @@ async fn sealed_since_genesis_lehnt_unversiegelten_record_ab() {
 
     store.close().await.unwrap();
 }
+
+struct Ap5Cancel;
+impl contextra_ports::erasure::Cancel for Ap5Cancel {
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+    fn cancelled(&self) -> contextra_ports::BoxFuture<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+struct Ap5Budget;
+impl contextra_ports::erasure::IoBudget for Ap5Budget {
+    fn acquire(
+        &self,
+        _class: contextra_ports::erasure::IoClass,
+        _bytes: u64,
+    ) -> contextra_ports::BoxFuture<'_, std::result::Result<(), contextra_types::ErasureError>>
+    {
+        Box::pin(async { Ok(()) })
+    }
+    fn pressure(&self) -> contextra_ports::erasure::PressureHint {
+        contextra_ports::erasure::PressureHint::Normal
+    }
+}
+
+struct Ap5Progress<'a> {
+    kernel: &'a dyn contextra_ports::ErasureKernel,
+    id: contextra_types::ErasureId,
+}
+impl contextra_ports::erasure::ProgressSink for Ap5Progress<'_> {
+    fn record<'a>(
+        &'a self,
+        layer: &'a contextra_ports::scanner::WitnessLayer,
+        p: &'a contextra_types::LayerProgress,
+    ) -> contextra_ports::BoxFuture<'a, std::result::Result<(), contextra_types::ErasureError>>
+    {
+        self.kernel.record_layer(self.id, layer, p)
+    }
+}
+
+/// `AP5` (`B-573`, `L-7`): End-to-End Crypto-Shred im Store-Löschkern:
+/// - `accept_with_keys` schreibt `Requested` + `Planned` + `KeyPlan` atomar
+/// - `begin_purge` VOR `destroy_keys` scheitert fail-closed mit `InvalidTransition`
+/// - `destroy_keys` widerruft DEK, erhöht `epoch_kek_id` im `MANIFEST`, überschreibt Altplätze
+///   und ist sowohl live als auch nach `close` + `open` idempotent
+/// - `begin_purge` + `purge_store` + `seal` + `complete` liefern `CompletedErasure` mit
+///   `guarantee.crypto_erased == true`, `key_epoch > 0`, `witness_root != [0; 32]`,
+///   `purged_seq >= gated_seq`, `completed_at_ns > 0`, bitgleich über Neustart
+/// - `sign_deletion_proof` + `DeletionProofV4::decode_and_verify` sind grün.
+#[tokio::test]
+async fn ap5_destroy_keys_widerruft_dek_verankert_manifest_und_ist_nach_neustart_idempotent() {
+    use contextra_crypto::{
+        DeletionProofInput, DeletionProofV4, ProofException, GUARANTEE_CRYPTO_ERASED,
+        GUARANTEE_GATED, GUARANTEE_PURGED,
+    };
+    use contextra_ports::clock::SystemClock;
+    use contextra_ports::erasure::{
+        EraseRequest, EraseTarget, KeyPattern, KeyRevocationTarget, KeyScope, PurgeCx,
+        ResolvedScope, Verdict,
+    };
+    use contextra_ports::scanner::ScanTechnique;
+    use contextra_store::record::{manifest_key, record_key, vector_key};
+    use contextra_types::{
+        ErasureError, ErasureId, ErasurePolicy, ErasureReason, RequestContext, TargetKind, TxId,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert!(store.supports_crypto_erased());
+    let store_id = store.store_id();
+    assert_ne!(store_id, [0u8; 16]);
+
+    let sealed = commit_sealed_doc(&store, "doc-shred").await;
+    let doc_hash = store.document_key_hash(T, C, &key("doc-shred")).unwrap();
+
+    // Positivkontrolle: vor Widerruf lässt sich das Dokument entschlüsseln.
+    let (rec_before, vec_before, src_before) = open(&store, T, C, "doc-shred", all(&sealed)).await;
+    assert_eq!(rec_before.unwrap(), record("doc-shred"));
+    assert_eq!(vec_before.unwrap(), vec![1.5, -2.0, 0.25]);
+    assert_eq!(src_before.unwrap(), source());
+
+    // Quelle retiren, damit der Manifestschlüssel gelöscht werden darf (`B-502`).
+    let src_rec = store
+        .source_record(T, C, &key("doc-shred"))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut retire_ops: Vec<StagedOp> = src_rec
+        .slots
+        .iter()
+        .map(|slot| StagedOp::Retire {
+            tenant: T,
+            col: C,
+            gen: src_rec.gen,
+            slot: *slot,
+        })
+        .collect();
+    retire_ops.push(StagedOp::DeleteManifest {
+        tenant: T,
+        col: C,
+        expected_version: src_rec.version,
+        doc_key: key("doc-shred"),
+    });
+    let retire_out = store
+        .submit_commit(CommitRequest::SubmitBatch { ops: retire_ops })
+        .await;
+    assert!(
+        matches!(retire_out, CommitOutcome::Committed(_)),
+        "{retire_out:?}"
+    );
+
+    let id = ErasureId([0xA5; 16]);
+    let target = EraseTarget::Document {
+        tenant: T,
+        collection: "docs".to_string(),
+        key: "doc-shred".to_string(),
+    };
+    let mut rules = vec![(
+        KeyPattern::Exact(manifest_key(T, C, &key("doc-shred")).to_vec()),
+        Verdict::In,
+    )];
+    for slot in &src_rec.slots {
+        rules.push((
+            KeyPattern::Exact(record_key(T, C, src_rec.gen, *slot).to_vec()),
+            Verdict::In,
+        ));
+        rules.push((
+            KeyPattern::Exact(vector_key(T, C, src_rec.gen, *slot).to_vec()),
+            Verdict::In,
+        ));
+    }
+    let key_scope = KeyScope::new(rules).unwrap();
+    let plan = ResolvedScope::new(id, TargetKind::Document, &target, key_scope, Vec::new(), 0);
+    let req = EraseRequest {
+        id,
+        target,
+        reason: ErasureReason::UserRequest,
+        policy: ErasurePolicy::default(),
+    };
+    let rev_targets = vec![KeyRevocationTarget {
+        kind: KeyRevocationTarget::KIND_DOCUMENT,
+        id_hash: doc_hash,
+    }];
+
+    let kernel = store.erasure_kernel();
+    let accept_receipt = kernel
+        .accept_with_keys(&req, &plan, &rev_targets)
+        .await
+        .unwrap();
+    assert!(!accept_receipt.existing);
+    assert!(
+        kernel
+            .accept_with_keys(&req, &plan, &rev_targets)
+            .await
+            .unwrap()
+            .existing
+    );
+
+    let gate_receipt = kernel.publish_gate(id).await.unwrap();
+
+    // Fail-Closed-Guard: `begin_purge` VOR `destroy_keys` muss abgelehnt werden.
+    let early = kernel.begin_purge(id).await;
+    assert!(
+        matches!(early, Err(ErasureError::InvalidTransition)),
+        "begin_purge vor destroy_keys muss InvalidTransition liefern, erhalten: {early:?}"
+    );
+
+    // `destroy_keys` erhöht `epoch_kek_id` und entfernt den Dokument-DEK.
+    let epoch_after = kernel.destroy_keys(id).await.unwrap();
+    assert!(
+        epoch_after >= 2,
+        "epoch_kek_id muss erhöht worden sein, erhalten: {epoch_after}"
+    );
+    assert_eq!(
+        kernel.destroy_keys(id).await.unwrap(),
+        epoch_after,
+        "wiederholtes destroy_keys muss idempotent sein"
+    );
+
+    let (rec_rev, vec_rev, src_rev) = open(&store, T, C, "doc-shred", all(&sealed)).await;
+    crypto_error(rec_rev);
+    crypto_error(vec_rev);
+    crypto_error(src_rev);
+
+    // Neustart vor `begin_purge`: `destroy_keys` bleibt idempotent und DEK bleibt entfernt.
+    store.close().await.unwrap();
+    drop(store);
+
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    let kernel = store.erasure_kernel();
+    assert_eq!(
+        kernel.destroy_keys(id).await.unwrap(),
+        epoch_after,
+        "destroy_keys muss nach Neustart idempotent dieselbe Epoche liefern"
+    );
+    let (rec_reopen, vec_reopen, src_reopen) = open(&store, T, C, "doc-shred", all(&sealed)).await;
+    crypto_error(rec_reopen);
+    crypto_error(vec_reopen);
+    crypto_error(src_reopen);
+
+    // Physische Bereinigung, Versiegelung und Abschluss.
+    kernel.begin_purge(id).await.unwrap();
+    let reader = kernel.privileged_reader(id).unwrap();
+    let clock = SystemClock::new();
+    let cancel = Ap5Cancel;
+    let budget = Ap5Budget;
+    let progress = Ap5Progress {
+        kernel: kernel.as_ref(),
+        id,
+    };
+    let mut cursor = None;
+    loop {
+        let cx = PurgeCx {
+            erasure_id: id,
+            clock: &clock,
+            cancel: &cancel,
+            budget: &budget,
+            cursor: cursor.take(),
+            reader: reader.as_ref(),
+            progress: &progress,
+            max_units: 8,
+        };
+        let out = kernel.purge_store(id, &cx).await.unwrap();
+        if out.progress.cursor.is_none() {
+            break;
+        }
+        cursor = out.progress.cursor;
+    }
+
+    let ctx = RequestContext::new(TenantId::SYSTEM, TxId(99));
+    let witnesses: Vec<_> = kernel
+        .store_scanners()
+        .into_iter()
+        .map(|s| {
+            s.scan(&ctx, &plan, ScanTechnique::Structural, &clock)
+                .unwrap()
+        })
+        .collect();
+    let seal_receipt = kernel.seal(id, &witnesses).await.unwrap();
+    assert!(seal_receipt.guarantee.gated);
+    assert!(seal_receipt.guarantee.purged);
+    assert!(seal_receipt.guarantee.crypto_erased);
+
+    kernel.complete(id).await.unwrap();
+
+    let completed_before = store.completed_erasures().await;
+    assert_eq!(completed_before.len(), 1);
+    let done = completed_before[0].clone();
+    assert_eq!(done.id, id);
+    assert!(done.guarantee.gated);
+    assert!(done.guarantee.purged);
+    assert!(done.guarantee.crypto_erased);
+    assert_eq!(done.key_epoch, epoch_after);
+    assert!(done.key_epoch > 0);
+    assert_ne!(done.witness_root, [0u8; 32]);
+    assert_eq!(done.gated_seq, gate_receipt.gated_seq.0);
+    assert!(done.purged_seq >= done.gated_seq);
+    assert!(done.completed_at_ns > 0);
+
+    // Überlebt `close` + `open` bitgleich.
+    store.close().await.unwrap();
+    drop(store);
+
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    let completed_after = store.completed_erasures().await;
+    assert_eq!(completed_after.len(), 1);
+    assert_eq!(
+        completed_after[0], done,
+        "CompletedErasure muss close + open bitgleich überleben"
+    );
+
+    // `DeletionProofV4` signieren und unabhängig verifizieren.
+    let vk = store.proof_verifying_key().await.unwrap();
+    let proof_input = DeletionProofInput {
+        erasure_id: done.id.0,
+        store_id: store.store_id(),
+        subject_hash: *blake3::hash(b"doc-shred").as_bytes(),
+        gated_seq: done.gated_seq,
+        purged_seq: done.purged_seq,
+        key_epoch: done.key_epoch,
+        guarantee_flags: GUARANTEE_GATED | GUARANTEE_PURGED | GUARANTEE_CRYPTO_ERASED,
+        timestamp_utc_ms: done.completed_at_ns / 1_000_000,
+        witness_merkle_root: done.witness_root,
+        exceptions: vec![ProofException {
+            code: 1,
+            detail_hash: [0u8; 32],
+        }],
+    };
+    let proof = store
+        .sign_deletion_proof(proof_input.clone())
+        .await
+        .unwrap();
+    let verified = DeletionProofV4::decode_and_verify(proof.as_bytes(), &vk, &store_id).unwrap();
+    assert_eq!(verified.claim(), &proof_input);
+
+    store.close().await.unwrap();
+}
+
+/// Unverschlüsselter Store ohne Schlüsselregistratur meldet `supports_crypto_erased() == false`
+/// und lehnt `document_key_hash`, `proof_verifying_key` und `sign_deletion_proof` mit
+/// `CapabilityUnsupported` ab.
+#[tokio::test]
+async fn ap5_unverschluesselter_store_lehnt_crypto_shred_und_proof_ab() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = LsmStorage::open(LsmConfig {
+        path: tmp.path().to_path_buf(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert!(!store.supports_crypto_erased());
+    assert_ne!(store.store_id(), [0u8; 16]);
+
+    assert!(matches!(
+        store.document_key_hash(T, C, &key("d")),
+        Err(ContextraError::CapabilityUnsupported { .. })
+    ));
+    assert!(matches!(
+        store.proof_verifying_key().await,
+        Err(ContextraError::CapabilityUnsupported { .. })
+    ));
+    let input = contextra_crypto::DeletionProofInput {
+        erasure_id: [1; 16],
+        store_id: store.store_id(),
+        subject_hash: [2; 32],
+        gated_seq: 1,
+        purged_seq: 2,
+        key_epoch: 0,
+        guarantee_flags: contextra_crypto::GUARANTEE_GATED | contextra_crypto::GUARANTEE_PURGED,
+        timestamp_utc_ms: 1,
+        witness_merkle_root: [3; 32],
+        exceptions: Vec::new(),
+    };
+    assert!(matches!(
+        store.sign_deletion_proof(input).await,
+        Err(ContextraError::CapabilityUnsupported { .. })
+    ));
+
+    store.close().await.unwrap();
+}

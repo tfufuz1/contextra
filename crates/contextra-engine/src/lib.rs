@@ -57,8 +57,10 @@ pub use collection::{
 };
 pub use commit::{DocumentWrite, ExpectedVersion, IngestChunk, WriteOutcome};
 pub use contextra_crypto::{
-    CallbackKeyProvider, CredentialFileProvider, KeyProvider, KeyResolveContext,
-    PassphraseProvider, SameDevicePolicy, SecretString,
+    compute_witness_merkle_root, CallbackKeyProvider, CredentialFileProvider, DeletionProofInput,
+    DeletionProofV4, KeyProvider, KeyResolveContext, PassphraseProvider, ProofException,
+    SameDevicePolicy, SecretString, WitnessLeaf, DELETION_PROOF_VERSION, GUARANTEE_CRYPTO_ERASED,
+    GUARANTEE_GATED, GUARANTEE_HW_ROOT_BACKED, GUARANTEE_PURGED, GUARANTEE_RESTRICTED_LEGAL_HOLD,
 };
 pub use contextra_store::lsm::DurabilityMode;
 pub use contextra_store::record::{

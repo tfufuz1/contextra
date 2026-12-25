@@ -11,7 +11,7 @@ use crate::config;
 use crate::error::CliError;
 use crate::McpArgs;
 
-use contextra::{ContextraError, ProviderStatus};
+use contextra::{ContextraError, ProviderStatus, PurgeDeadline};
 use contextra_mcp::{key_source, McpServer, NoEmbedder};
 
 /// Zeitlimit für den geordneten Abbau der periodischen Bereinigungsaufgabe (`B-806`).
@@ -26,11 +26,14 @@ pub async fn serve(
     args: McpArgs,
     env: BTreeMap<String, String>,
 ) -> Result<(), CliError> {
+    let profile = config::resolve_profile(args.profile.as_deref(), &env)?;
     let provider = config::resolve_provider(&args.embed, &env)?;
     // Die Dimension bindet jede Collection beim Anlegen selbst (`D-141`). Ein Abgleich
     // gegen bereits gebundene Fingerprints beim Start fehlt, bis die Engine ihn
     // offenlegt (`FA-02`).
-    let builder = contextra::builder(data_dir).with_erase_reserve(true);
+    let builder = contextra::builder(data_dir)
+        .with_erase_reserve(true)
+        .with_profile(profile);
     let db = key_source::with_key_source(builder, &env)
         .map_err(|e| CliError::from_contextra(&e))?
         .with_provider(provider)
@@ -54,16 +57,19 @@ pub async fn serve(
     if args.allow_erase && !args.allow_write {
         tracing::warn!("--allow-erase ohne --allow-write ignoriert; Löschwerkzeuge bleiben aus");
     }
+    let purge_deadline = PurgeDeadline::for_profile(profile);
     let server = match ready {
         Some((embedder, fingerprint)) => {
             McpServer::with_write_permission(db, embedder, args.allow_write)
                 .map_err(|e| CliError::from_contextra(&e))?
                 .with_embedding_fingerprint(fingerprint)
                 .with_erase_enabled(allow_erase)
+                .with_purge_deadline(purge_deadline)
         }
         None => McpServer::with_write_permission(db, NoEmbedder::shared(), args.allow_write)
             .map_err(|e| CliError::from_contextra(&e))?
-            .with_erase_enabled(allow_erase),
+            .with_erase_enabled(allow_erase)
+            .with_purge_deadline(purge_deadline),
     };
     let server = Arc::new(server);
 

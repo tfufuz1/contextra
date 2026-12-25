@@ -7,6 +7,8 @@
 
 use contextra::{ContextraError, ErrorClass};
 
+/// Exit-Code bei ungültigem Löschnachweis (`SPEC §9.3`, `D-230`, `B-851`).
+pub const EXIT_PROOF_INVALID: u8 = 8;
 /// Exit-Code bei Policy-Verletzung (`LegalHold`, `Regulated`).
 pub const EXIT_POLICY: u8 = 10;
 
@@ -161,9 +163,13 @@ mod tests {
         ];
         for (class, code) in cases {
             assert_eq!(exit_code(class), code, "{class:?}");
-            // Kein Fehler sieht wie Erfolg (0) oder wie ein Nachweis-Befund (8) aus.
-            assert!(!matches!(exit_code(class), 0 | 8), "{class:?}");
+            // Kein Fehler sieht wie Erfolg (0) oder wie ein Nachweis-Befund (`EXIT_PROOF_INVALID`) aus.
+            assert!(
+                exit_code(class) != 0 && exit_code(class) != EXIT_PROOF_INVALID,
+                "{class:?}"
+            );
         }
+        assert_eq!(EXIT_PROOF_INVALID, 8);
     }
 
     #[test]

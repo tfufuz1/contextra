@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use contextra::builder::DeploymentProfile;
 use contextra::{
     CollectionName, Contextra, ContextraError, DoctorReport, EraseOptions, EraseStage,
     ErasureEvidence, ErasureException, ProviderStatus, PurgeDeadline, PurgeSchedule,
@@ -14,7 +15,7 @@ use contextra::{
 use contextra_mcp::key_source;
 
 use crate::config;
-use crate::error::{exit_code, exit_code_for, CliError};
+use crate::error::{exit_code, exit_code_for, CliError, EXIT_POLICY};
 use crate::output;
 use crate::{
     DeleteArgs, DoctorArgs, EmbedderArgs, EraseArgs, EraseStageArg, IngestArgs, PurgeArgs,
@@ -24,9 +25,12 @@ use crate::{
 async fn open_db(
     data_dir: &Path,
     embed: Option<&EmbedderArgs>,
+    profile: DeploymentProfile,
     env: &BTreeMap<String, String>,
 ) -> Result<Contextra, CliError> {
-    let builder = contextra::builder(data_dir).with_erase_reserve(true);
+    let builder = contextra::builder(data_dir)
+        .with_erase_reserve(true)
+        .with_profile(profile);
     let mut builder =
         key_source::with_key_source(builder, env).map_err(|e| CliError::from_contextra(&e))?;
     if let Some(embed) = embed {
@@ -45,9 +49,9 @@ async fn open_db(
 
 /// Holt eine überschrittene Löschfrist nach (`INV-DELETE-5`): Kurzlebige Aufrufe haben keinen
 /// Taktgeber. Ein Fehlschlag steht im Log; der nächste Aufruf versucht es wieder.
-async fn enforce_deadline(db: &Contextra) {
-    // Profil `Regulated` ist noch an keinem Binary wählbar (`B-812`).
-    match PurgeSchedule::new(PurgeDeadline::Base).run_if_due(db).await {
+async fn enforce_deadline(db: &Contextra, profile: DeploymentProfile) {
+    let deadline = PurgeDeadline::for_profile(profile);
+    match PurgeSchedule::new(deadline).run_if_due(db).await {
         Ok(None) => {}
         Ok(Some(report)) if report.stage == Some(EraseStage::Purged) => {}
         Ok(Some(report)) => tracing::error!(
@@ -146,12 +150,13 @@ pub async fn ingest(
     args: IngestArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<String, CliError> {
+    let profile = config::resolve_profile(args.profile.as_deref(), env)?;
     let collection = collection_name(&args.collection)?;
     let json = args.json;
-    let db = open_db(data_dir, Some(&args.embed), env).await?;
+    let db = open_db(data_dir, Some(&args.embed), profile, env).await?;
     let result = db.ingest_path(&collection, &args.path).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
-    enforce_deadline(&db).await;
+    enforce_deadline(&db, profile).await;
     let (report, close_err) = finish_db_preserving(db, result).await?;
     let out = output::format_ingest(&report, json)?;
     if let Some(err) = close_err {
@@ -169,12 +174,13 @@ pub async fn search(
     args: SearchArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<String, CliError> {
+    let profile = config::resolve_profile(args.profile.as_deref(), env)?;
     let collection = collection_name(&args.collection)?;
     let json = args.json;
-    let db = open_db(data_dir, Some(&args.embed), env).await?;
+    let db = open_db(data_dir, Some(&args.embed), profile, env).await?;
     let result = db.search_text(&collection, &args.query, args.k).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
-    enforce_deadline(&db).await;
+    enforce_deadline(&db, profile).await;
     let (response, close_err) = finish_db_preserving(db, result).await?;
     let out = output::format_search(&response, json)?;
     if let Some(err) = close_err {
@@ -183,25 +189,31 @@ pub async fn search(
     Ok(out)
 }
 
-/// Führt `contextra delete` aus.
+/// Führt `contextra delete` aus: logisches Ausblenden (`Retired`, `B-851`, `SPEC §9.3`).
+///
+/// Für physische Entfernung `contextra erase --stage purged` oder `contextra purge` verwenden.
 ///
 /// # Errors
-/// Exit 3 (`NotFound`), wenn Collection oder Quelle unbekannt sind.
+/// Exit 3 (`NotFound`), wenn Collection oder Quelle unbekannt sind; Exit 10 (`EXIT_POLICY`)
+/// bei `Restricted`; Exit 7 (`EXIT_FINDING`) bei nicht erreichter Stufe `Retired` oder
+/// Abschluss-Restfehler.
 pub async fn delete(
     data_dir: &Path,
     args: DeleteArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<String, CliError> {
+    let profile = config::resolve_profile(args.profile.as_deref(), env)?;
     let collection = collection_name(&args.collection)?;
     let json = args.json;
-    let db = open_db(data_dir, None, env).await?;
+    let db = open_db(data_dir, None, profile, env).await?;
     let options = SourceEraseOptions {
+        soft: true,
         derived: args.derived,
         ..SourceEraseOptions::default()
     };
     let result = db.delete_source(&collection, &args.source, options).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
-    enforce_deadline(&db).await;
+    enforce_deadline(&db, profile).await;
     let (report, close_err) = finish_db_preserving(db, result).await?;
 
     if let Some(report_path) = &args.report {
@@ -212,34 +224,42 @@ pub async fn delete(
 
     let out = output::format_delete(&report, json)?;
 
-    // Auch ohne Fund in diesem Lauf: Ein früher gefundener Rest oder eine gescheiterte
-    // Ableitung hält die Stufe unter `Purged` (`D-230`).
-    let external = external_copy(&report.exceptions);
-    if report.occurrences > 0 || external || report.stage != Some(EraseStage::Purged) {
-        if let Some(close) = &close_err {
-            tracing::error!(
-                error = %close.message(),
-                "Abschluss nach unvollständiger Löschung ebenfalls gescheitert"
-            );
+    match report.stage {
+        Some(EraseStage::Retired) => {
+            if let Some(err) = close_err {
+                return Err(err.with_stdout(out));
+            }
+            Ok(out)
         }
-        return Err(
-            CliError::from_contextra(&ContextraError::DurabilityOutcomeUnknown {
-                reason: format!(
-                    "Löschung nicht belegt: Stufe {:?}, {} Resttreffer in {} Dateien, \
-                     Kopie unter zweitem Dateinamen: {external}",
-                    report.stage, report.occurrences, report.files_scanned
-                )
-                .into(),
-            })
-            .with_stdout(out),
-        );
+        Some(EraseStage::Restricted) => {
+            if let Some(close) = &close_err {
+                tracing::error!(
+                    error = %close.message(),
+                    "Abschluss nach Policy-Sperre ebenfalls gescheitert"
+                );
+            }
+            Err(CliError::finding(
+                EXIT_POLICY,
+                "Quelle unterliegt einer Sperre (Restricted)".into(),
+                "Aufbewahrungs- oder Sperrrichtlinie (LegalHold) prüfen".into(),
+            )
+            .with_stdout(out))
+        }
+        other => {
+            if let Some(close) = &close_err {
+                tracing::error!(
+                    error = %close.message(),
+                    "Abschluss nach unvollständigem Ausblenden ebenfalls gescheitert"
+                );
+            }
+            Err(CliError::finding(
+                EXIT_FINDING,
+                format!("Ausblenden nicht abgeschlossen: Stufe {other:?}"),
+                "Stand mit doctor oder verify-erased prüfen".into(),
+            )
+            .with_stdout(out))
+        }
     }
-
-    if let Some(err) = close_err {
-        return Err(err.with_stdout(out));
-    }
-
-    Ok(out)
 }
 
 /// Führt `contextra erase` aus: mehrere Quellen in einem Löschauftrag (`--stage purged`) oder
@@ -255,6 +275,7 @@ pub async fn erase(
     args: EraseArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<(String, u8), CliError> {
+    let profile = config::resolve_profile(args.profile.as_deref(), env)?;
     // Vor dem Öffnen: Eine nicht erfüllbare Stufe darf nichts verändern.
     let soft = match args.stage {
         EraseStageArg::Retired => true,
@@ -269,7 +290,7 @@ pub async fn erase(
         }
     };
     if args.resume {
-        let db = open_db(data_dir, None, env).await?;
+        let db = open_db(data_dir, None, profile, env).await?;
         let result = db.resume_erasures().await;
         let (backlog, close_err) = finish_db_preserving(db, result).await?;
         let hardlinked = contextra::hardlinked_files(data_dir)
@@ -280,7 +301,7 @@ pub async fn erase(
         return apply_close_error(out, if done { 0 } else { EXIT_FINDING }, close_err);
     }
     let collection = collection_name(&args.collection)?;
-    let db = open_db(data_dir, None, env).await?;
+    let db = open_db(data_dir, None, profile, env).await?;
     if args.dry_run {
         let options = EraseOptions {
             reason: args.reason,
@@ -303,7 +324,7 @@ pub async fn erase(
     };
     let result = db.erase_batch(&collection, args.sources, options).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
-    enforce_deadline(&db).await;
+    enforce_deadline(&db, profile).await;
     let (batch, close_err) = finish_db_preserving(db, result).await?;
     let timestamp = contextra::unix_timestamp_s();
 
@@ -340,14 +361,17 @@ fn external_copy(exceptions: &[ErasureException]) -> bool {
         .any(|e| matches!(e, ErasureException::ExternalHardlink { .. }))
 }
 
-/// Exit-Code eines Löschauftrags (`D-230`). `7` bei Resten, Kopien unter zweitem Namen oder unklarem Ausgang einer Quelle,
-/// sonst der Code der ersten gescheiterten Quelle. Ohne Fehler zählt nur die erreichte Stufe:
-/// unterhalb von `target` (etwa früher gefundener Rest, gescheiterte Ableitung) ist es `7`.
+/// Exit-Code eines Löschauftrags (`D-230`, `SPEC §9.3`). `7` bei Resten, Kopien unter zweitem
+/// Namen oder unklarem Ausgang einer Quelle, sonst der Code der ersten gescheiterten Quelle.
+/// Ohne Fehler: `10` (`EXIT_POLICY`) bei `Restricted`, unterhalb von `target` (etwa früher
+/// gefundener Rest, gescheiterte Ableitung) `7`.
 fn erase_exit(residue: bool, failed: &[u8], stage: Option<EraseStage>, target: EraseStage) -> u8 {
     if residue || failed.contains(&EXIT_FINDING) {
         EXIT_FINDING
     } else if let Some(&first) = failed.first() {
         first
+    } else if stage == Some(EraseStage::Restricted) {
+        EXIT_POLICY
     } else if stage != Some(target) {
         EXIT_FINDING
     } else {
@@ -365,8 +389,9 @@ pub async fn purge(
     args: PurgeArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<(String, u8), CliError> {
+    let profile = config::resolve_profile(args.profile.as_deref(), env)?;
     require_data_dir(data_dir)?;
-    let db = open_db(data_dir, None, env).await?;
+    let db = open_db(data_dir, None, profile, env).await?;
     let result = db.purge().await;
     let (report, close_err) = finish_db_preserving(db, result).await?;
     // Direkt statt über `PurgeSchedule`: Ein ausdrücklicher Aufruf wartet keine Frist ab.
@@ -399,6 +424,7 @@ pub async fn verify_erased(
     args: VerifyErasedArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<(String, u8), CliError> {
+    let profile = config::resolve_profile(args.profile.as_deref(), env)?;
     let source = match args.target {
         VerifyTarget::Bytes(marker) => {
             let report = contextra::scan_bytes(data_dir, &marker)
@@ -420,7 +446,7 @@ pub async fn verify_erased(
         .as_deref()
         .map(collection_name)
         .transpose()?;
-    let db = open_db(data_dir, None, env).await?;
+    let db = open_db(data_dir, None, profile, env).await?;
     let result = db.verify_erased(collection.as_ref(), &source).await;
     let (report, close_err) = finish_db_preserving(db, result).await?;
     let out = output::format_verify_erased(&report, args.json)?;
@@ -451,18 +477,18 @@ pub async fn doctor(
     args: DoctorArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<(String, u8), CliError> {
-    let db = open_db(data_dir, Some(&args.embed), env).await?;
+    let profile = config::resolve_profile(args.profile.as_deref(), env)?;
+    let db = open_db(data_dir, Some(&args.embed), profile, env).await?;
     let result = db.doctor().await;
     let (report, close_err) = finish_db_preserving(db, result).await?;
     let out = output::format_doctor(&report, args.json)?;
-    let code = doctor_exit(&report, contextra::unix_timestamp_s());
+    let code = doctor_exit(&report, profile, contextra::unix_timestamp_s());
     apply_close_error(out, code, close_err)
 }
 
 /// Exit-Code von `doctor`. Zurückgezogenes über der Löschfrist ist ein Befund (`D-230`).
-fn doctor_exit(report: &DoctorReport, now_s: u64) -> u8 {
-    // Profil `Regulated` ist noch an keinem Binary wählbar (`B-812`).
-    let deadline_s = PurgeDeadline::Base.duration().as_secs();
+fn doctor_exit(report: &DoctorReport, profile: DeploymentProfile, now_s: u64) -> u8 {
+    let deadline_s = PurgeDeadline::for_profile(profile).duration().as_secs();
     // Unbekanntes Alter gilt als fällig, ebenso ein Retire nach der jetzigen Wanduhr.
     let overdue = report.retired_records > 0
         && (report.retired_age_unknown > 0
@@ -537,18 +563,18 @@ mod tests {
         assert_eq!(erase_exit(false, &[], purged, target), 0);
         let retired = EraseStage::Retired;
         assert_eq!(erase_exit(false, &[], Some(retired), retired), 0);
-        // Ohne Fehler je Quelle, aber nicht am Ziel: nie Erfolg.
-        for stage in [
-            None,
-            Some(EraseStage::Purging),
-            Some(EraseStage::Restricted),
-        ] {
+        // Ohne Fehler je Quelle, aber nicht am Ziel: nie Erfolg; `Restricted` ergibt Policy (10).
+        for stage in [None, Some(EraseStage::Purging)] {
             assert_eq!(
                 erase_exit(false, &[], stage, target),
                 EXIT_FINDING,
                 "{stage:?}"
             );
         }
+        assert_eq!(
+            erase_exit(false, &[], Some(EraseStage::Restricted), target),
+            EXIT_POLICY
+        );
         assert_eq!(erase_exit(true, &[3], None, target), EXIT_FINDING);
         assert_eq!(erase_exit(false, &[3, 10], None, target), 3);
         assert_eq!(erase_exit(false, &[10], None, target), 10);
@@ -566,20 +592,71 @@ mod tests {
         let mut report = DoctorReport::default();
         report.retired_records = 1;
         report.oldest_retired_at_ms = Some((now - frist + 1) * 1000);
-        assert_eq!(doctor_exit(&report, now), 0, "innerhalb der Frist");
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Standard, now),
+            0,
+            "innerhalb der Frist"
+        );
         report.oldest_retired_at_ms = Some(now * 1000 + 999);
-        assert_eq!(doctor_exit(&report, now), 0, "in derselben Sekunde");
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Standard, now),
+            0,
+            "in derselben Sekunde"
+        );
         report.oldest_retired_at_ms = Some((now - frist) * 1000);
-        assert_eq!(doctor_exit(&report, now), EXIT_FINDING, "Frist erreicht");
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Standard, now),
+            EXIT_FINDING,
+            "Frist erreicht"
+        );
         report.oldest_retired_at_ms = Some((now + 1) * 1000);
         assert_eq!(
-            doctor_exit(&report, now),
+            doctor_exit(&report, DeploymentProfile::Standard, now),
             EXIT_FINDING,
             "Uhr zurückgestellt"
         );
         report.oldest_retired_at_ms = None;
         report.retired_age_unknown = 1;
-        assert_eq!(doctor_exit(&report, now), EXIT_FINDING, "Alter unbekannt");
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Standard, now),
+            EXIT_FINDING,
+            "Alter unbekannt"
+        );
+    }
+
+    #[test]
+    fn b598_b812_profile_regulated_enforces_24h_deadline() {
+        let h24 = PurgeDeadline::Regulated.duration().as_secs();
+        let h25 = h24 + 3600;
+        let now = 100 * h24;
+        let mut report = DoctorReport::default();
+        report.retired_records = 1;
+
+        // 23 h 59 m 59 s alt: auch in `Regulated` noch innerhalb der 24-h-Frist.
+        report.oldest_retired_at_ms = Some((now - h24 + 1) * 1000);
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Regulated, now),
+            0,
+            "unter 24 h noch im Rahmen"
+        );
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Standard, now),
+            0,
+            "unter 7 d im Rahmen"
+        );
+
+        // 25 h alt: in `Standard` (7 d) ok, in `Regulated` (24 h) überfällig -> Exit 7.
+        report.oldest_retired_at_ms = Some((now - h25) * 1000);
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Standard, now),
+            0,
+            "25 h ist unter 7 d"
+        );
+        assert_eq!(
+            doctor_exit(&report, DeploymentProfile::Regulated, now),
+            EXIT_FINDING,
+            "25 h überschreitet 24 h in Regulated"
+        );
     }
 }
 

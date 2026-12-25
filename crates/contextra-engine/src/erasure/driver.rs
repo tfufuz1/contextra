@@ -35,7 +35,12 @@ use super::{DiskFinding, EraseOptions};
 
 /// Präfix aller Absichten.
 pub(crate) const INTENT_PREFIX: &[u8] = b"erase-intent:";
+/// Präfix aller Löschbelege als Byte-Slice.
+pub(crate) const RECEIPT_PREFIX_BYTES: &[u8] = b"erase-receipt:";
+/// Präfix aller kryptografischen Löschnachweise als Byte-Slice.
+pub(crate) const PROOF_PREFIX_BYTES: &[u8] = b"erase-proof:";
 const RECEIPT_PREFIX: &str = "erase-receipt:";
+const PROOF_PREFIX: &str = "erase-proof:";
 const KEPT_PREFIX: &str = "erase-kept:";
 const SLOTS_PREFIX: &str = "erase-slots:";
 /// Ausnahmen eines geteilten Plans, bis alle Teilaufträge im Beleg stehen (`B-742`).
@@ -322,6 +327,154 @@ pub(crate) fn keyed_id(install_key: &InstallKey, text: &str) -> Result<[u8; 16]>
     Ok(id)
 }
 
+/// Verlustfreie kleingeschriebene Hex-Darstellung eines [`DocKey`] für `marker_key`.
+fn doc_key_hex(doc_key: &DocKey) -> String {
+    let mut out = String::with_capacity(doc_key.as_bytes().len() * 2);
+    for b in doc_key.as_bytes() {
+        for nibble in [b >> 4, b & 0x0f] {
+            out.push(char::from_digit(u32::from(nibble), 16).unwrap_or('0'));
+        }
+    }
+    out
+}
+
+/// Schlüssel des kryptografischen Löschnachweises [`contextra_crypto::DeletionProofV4`]
+/// je Dokument: ein MAC mit dem Installationsschlüssel in eigener Domäne `erase-proof`
+/// (0 Klartext).
+pub(crate) fn proof_key(
+    install_key: &InstallKey,
+    tenant: TenantId,
+    col: CatalogColId,
+    doc_key: &DocKey,
+) -> Result<Bytes> {
+    let doc_hex = doc_key_hex(doc_key);
+    marker_key(
+        install_key,
+        PROOF_PREFIX,
+        "erase-proof",
+        tenant,
+        col,
+        &doc_hex,
+    )
+}
+
+/// Epochengetrennter `subject_hash` eines Dokuments für einen
+/// [`contextra_crypto::DeletionProofV4`] (`#A9`: getrennt von `uri_doc_key`).
+pub(crate) fn proof_subject_hash(
+    install_key: &InstallKey,
+    commit_epoch: u64,
+    tenant: TenantId,
+    col: CatalogColId,
+    doc_key: &DocKey,
+) -> Result<[u8; 32]> {
+    install_key
+        .proof_subject_hash(commit_epoch, tenant.0, col.0, doc_key.as_bytes())
+        .map_err(ContextraError::from)
+}
+
+/// Bildet alle [`ErasureException`]-Varianten deterministisch und kollisionsfrei mit eigenen
+/// BLAKE3-Domänen auf [`contextra_crypto::ProofException`] (`code` in `1..=4`) ab, sortiert
+/// streng aufsteigend nach `(code, detail_hash)` und dedupliziert (`D-216` Regel 3).
+pub(crate) fn map_proof_exceptions(
+    exceptions: &[ErasureException],
+) -> Vec<contextra_crypto::ProofException> {
+    fn hash_with_str(domain: &[u8], detail: &str) -> [u8; 32] {
+        let mut h = blake3::Hasher::new();
+        h.update(domain);
+        let len = u32::try_from(detail.len()).unwrap_or(u32::MAX);
+        h.update(&len.to_le_bytes());
+        h.update(detail.as_bytes());
+        *h.finalize().as_bytes()
+    }
+
+    let mut out: Vec<contextra_crypto::ProofException> = exceptions
+        .iter()
+        .map(|exc| match exc {
+            ErasureException::OutOfScopeExternalCopies => contextra_crypto::ProofException {
+                code: 1,
+                detail_hash: *blake3::hash(b"ctx-proof-exc/v1/out-of-scope-external-copies\0")
+                    .as_bytes(),
+            },
+            ErasureException::ExternalHardlink { files } => {
+                let mut h = blake3::Hasher::new();
+                h.update(b"ctx-proof-exc/v1/external-hardlink\0");
+                h.update(&files.to_le_bytes());
+                contextra_crypto::ProofException {
+                    code: 1,
+                    detail_hash: *h.finalize().as_bytes(),
+                }
+            }
+            ErasureException::LegalHold { checkpoint } => contextra_crypto::ProofException {
+                code: 2,
+                detail_hash: hash_with_str(b"ctx-proof-exc/v1/legal-hold\0", checkpoint),
+            },
+            ErasureException::Unprovenanced { objects } => {
+                let mut h = blake3::Hasher::new();
+                h.update(b"ctx-proof-exc/v1/unprovenanced\0");
+                h.update(&objects.to_le_bytes());
+                contextra_crypto::ProofException {
+                    code: 3,
+                    detail_hash: *h.finalize().as_bytes(),
+                }
+            }
+            ErasureException::NotMeasured { layer } => contextra_crypto::ProofException {
+                code: 4,
+                detail_hash: hash_with_str(b"ctx-proof-exc/v1/not-measured\0", layer),
+            },
+            ErasureException::FeatureDisabled { layer } => contextra_crypto::ProofException {
+                code: 4,
+                detail_hash: hash_with_str(b"ctx-proof-exc/v1/feature-disabled\0", layer),
+            },
+            ErasureException::OverlappingSnapshotPinned { min_seq } => {
+                let mut h = blake3::Hasher::new();
+                h.update(b"ctx-proof-exc/v1/overlapping-snapshot-pinned\0");
+                h.update(&min_seq.to_le_bytes());
+                contextra_crypto::ProofException {
+                    code: 4,
+                    detail_hash: *h.finalize().as_bytes(),
+                }
+            }
+            other => contextra_crypto::ProofException {
+                code: 4,
+                detail_hash: hash_with_str(b"ctx-proof-exc/v1/unknown\0", &format!("{other:?}")),
+            },
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Liest `(erasure_id, timestamp_utc_ms)` aus kanonischen
+/// [`contextra_crypto::DeletionProofV4`]-TLV-Bytes für die TTL-Bereinigung (`B-764`).
+pub(crate) fn decode_proof_retention_meta(bytes: &[u8]) -> Result<(ErasureId, u64)> {
+    let bad = || malformed("Löschnachweis");
+    let mut rest = bytes;
+    let mut erasure_id: Option<ErasureId> = None;
+    let mut timestamp_utc_ms: Option<u64> = None;
+    while !rest.is_empty() {
+        let (&[tag, l0, l1], tail) = rest.split_first_chunk::<3>().ok_or_else(bad)?;
+        let len = usize::from(u16::from_le_bytes([l0, l1]));
+        let (value, next) = tail.split_at_checked(len).ok_or_else(bad)?;
+        match tag {
+            0x02 => {
+                let raw: [u8; 16] = value.try_into().map_err(|_| bad())?;
+                erasure_id = Some(ErasureId(raw));
+            }
+            0x09 => {
+                let raw: [u8; 8] = value.try_into().map_err(|_| bad())?;
+                timestamp_utc_ms = Some(u64::from_le_bytes(raw));
+            }
+            _ => {}
+        }
+        rest = next;
+    }
+    match (erasure_id, timestamp_utc_ms) {
+        (Some(id), Some(ts)) => Ok((id, ts)),
+        _ => Err(bad()),
+    }
+}
+
 /// Zahl der behaltenen Ableitungen, dauerhaft vom Aufruf bis zum Beleg: Die Wiederaufnahme
 /// kennt den Aufruf nicht.
 pub(crate) fn kept_key(
@@ -591,5 +744,110 @@ mod tests {
         assert_eq!(old.disk_finding, DiskFinding::Open);
         assert!(Receipt::decode(b"x").is_err());
         assert!(decode_intent(b"\x02").is_err());
+    }
+
+    #[test]
+    fn proof_key_und_subject_hash_sind_getrennt_und_ohne_klartext() {
+        let dir_a = tempfile::tempdir().unwrap();
+        let dir_b = tempfile::tempdir().unwrap();
+        let fs = contextra_store::io_seam::RealFs;
+        let key_a = InstallKey::load_or_create(&fs, dir_a.path()).unwrap();
+        let key_b = InstallKey::load_or_create(&fs, dir_b.path()).unwrap();
+        let doc = DocKey::try_new(b"geheim-dokument-42".to_vec()).unwrap();
+        let doc_hex = doc_key_hex(&doc);
+
+        let pk = proof_key(&key_a, TenantId(1), CatalogColId(2), &doc).unwrap();
+        let rk = Receipt::key(&key_a, TenantId(1), CatalogColId(2), &doc_hex).unwrap();
+        assert!(pk.starts_with(PROOF_PREFIX_BYTES));
+        assert_ne!(pk, rk);
+        assert!(
+            !std::str::from_utf8(&pk)
+                .unwrap()
+                .contains("geheim-dokument-42"),
+            "proof_key darf keinen Klartext enthalten"
+        );
+        assert_eq!(
+            pk,
+            proof_key(&key_a, TenantId(1), CatalogColId(2), &doc).unwrap()
+        );
+        assert_ne!(
+            pk,
+            proof_key(&key_b, TenantId(1), CatalogColId(2), &doc).unwrap()
+        );
+
+        let h1 = proof_subject_hash(&key_a, 1, TenantId(1), CatalogColId(2), &doc).unwrap();
+        let h2 = proof_subject_hash(&key_a, 2, TenantId(1), CatalogColId(2), &doc).unwrap();
+        let uri_key = key_a.uri_doc_key("geheim-dokument-42").unwrap();
+        assert_eq!(
+            h1,
+            proof_subject_hash(&key_a, 1, TenantId(1), CatalogColId(2), &doc).unwrap()
+        );
+        assert_ne!(h1, h2, "subject_hash muss epochengetrennt sein (#A9)");
+        assert_ne!(
+            h1, uri_key,
+            "subject_hash muss von uri_doc_key getrennt sein (#A9)"
+        );
+    }
+
+    #[test]
+    fn map_proof_exceptions_bildet_alle_varianten_kollisionsfrei_und_streng_sortiert_ab() {
+        let input = vec![
+            ErasureException::OverlappingSnapshotPinned { min_seq: 99 },
+            ErasureException::NotMeasured {
+                layer: "wal".to_string(),
+            },
+            ErasureException::FeatureDisabled {
+                layer: "wal".to_string(),
+            },
+            ErasureException::Unprovenanced { objects: 7 },
+            ErasureException::LegalHold {
+                checkpoint: "cp-1".to_string(),
+            },
+            ErasureException::ExternalHardlink { files: 3 },
+            ErasureException::OutOfScopeExternalCopies,
+            // Duplikate müssen entfernt werden (`D-216` Regel 3).
+            ErasureException::OutOfScopeExternalCopies,
+            ErasureException::LegalHold {
+                checkpoint: "cp-1".to_string(),
+            },
+        ];
+        let mapped = map_proof_exceptions(&input);
+        assert_eq!(mapped.len(), 7, "alle 7 Varianten ohne Kollision/Duplikat");
+        assert!(mapped.iter().all(|e| (1..=4).contains(&e.code)));
+        assert_eq!(
+            mapped.iter().filter(|e| e.code == 2).count(),
+            1,
+            "genau LegalHold darf Code 2 tragen"
+        );
+        assert!(
+            mapped.windows(2).all(|w| w[0] < w[1]),
+            "Ausnahmen müssen streng aufsteigend sortiert sein"
+        );
+    }
+
+    #[test]
+    fn decode_proof_retention_meta_liest_id_und_zeitstempel() {
+        let proof = contextra_crypto::DeletionProofV4::sign(
+            &[0x11; 32],
+            contextra_crypto::DeletionProofInput {
+                erasure_id: [0x22; 16],
+                store_id: [0x33; 16],
+                subject_hash: [0x44; 32],
+                gated_seq: 10,
+                purged_seq: 12,
+                key_epoch: 2,
+                guarantee_flags: contextra_crypto::GUARANTEE_GATED
+                    | contextra_crypto::GUARANTEE_PURGED
+                    | contextra_crypto::GUARANTEE_CRYPTO_ERASED,
+                timestamp_utc_ms: 1_700_000_000_123,
+                witness_merkle_root: [0x55; 32],
+                exceptions: Vec::new(),
+            },
+        )
+        .unwrap();
+        let (id, ts) = decode_proof_retention_meta(proof.as_bytes()).unwrap();
+        assert_eq!(id, ErasureId([0x22; 16]));
+        assert_eq!(ts, 1_700_000_000_123);
+        assert!(decode_proof_retention_meta(b"kaputt").is_err());
     }
 }

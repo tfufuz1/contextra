@@ -12,8 +12,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use contextra_crypto::InstallKey;
 use contextra_ports::erasure::{
-    Cancel, EraseRequest, ErasureError, IoBudget, IoClass, KeyPattern, KeyScope, LayerProgress,
-    PressureHint, ProgressSink, PurgeCx, ResolvedScope, Verdict,
+    Cancel, EraseRequest, ErasureError, IoBudget, IoClass, KeyPattern, KeyRevocationTarget,
+    KeyScope, LayerProgress, PressureHint, ProgressSink, PurgeCx, ResolvedScope, Verdict,
 };
 use contextra_ports::scanner::{ScanTechnique, WitnessLayer};
 use contextra_ports::{BoxFuture, ErasureKernel};
@@ -181,13 +181,15 @@ pub(crate) struct NewJob<'a> {
     pub(crate) options: &'a EraseOptions,
 }
 
-/// Nimmt einen Auftrag dauerhaft an. Ab der Rückkehr überlebt er jeden Absturz.
+/// Nimmt einen Auftrag dauerhaft an, optional mit einem kryptografischen Widerrufsplan
+/// (`KeyPlan`, 0 Klartext; `B-573`, `L-7`). Ab der Rückkehr überlebt er jeden Absturz.
 ///
 /// # Fehler
 /// `Busy` bei zu vielen offenen Aufträgen, sonst Plan- und Journalfehler.
-pub(crate) async fn accept_job(
+pub(crate) async fn accept_job_with_keys(
     storage: &LsmStorage,
     job: NewJob<'_>,
+    key_targets: &[KeyRevocationTarget],
 ) -> std::result::Result<(), ErasureError> {
     let patterns = job.patterns.into_iter().map(|p| (p, Verdict::In)).collect();
     let scope = ResolvedScope::new(
@@ -204,13 +206,33 @@ pub(crate) async fn accept_job(
         reason: job.options.reason,
         policy: job.options.policy.clone(),
     };
-    storage.erasure_kernel().accept(&req, &scope).await?;
+    storage
+        .erasure_kernel()
+        .accept_with_keys(&req, &scope, key_targets)
+        .await?;
     Ok(())
+}
+
+/// Nimmt einen Auftrag dauerhaft an. Ab der Rückkehr überlebt er jeden Absturz.
+///
+/// # Fehler
+/// `Busy` bei zu vielen offenen Aufträgen, sonst Plan- und Journalfehler.
+pub(crate) async fn accept_job(
+    storage: &LsmStorage,
+    job: NewJob<'_>,
+) -> std::result::Result<(), ErasureError> {
+    accept_job_with_keys(storage, job, &[]).await
 }
 
 /// Führt einen angenommenen Auftrag vom erreichten Journalzustand bis `Completed` und liefert
 /// die festgehaltenen Ausnahmen. Der einzige Weg durch den Zustandsautomaten: Erstlauf,
 /// Wiederholung und Neustart unterscheiden sich nur im Einstieg.
+///
+/// Vor `purge_and_seal` führt `Gated | KeysDestroying` immer `destroy_keys` aus (`D-222`
+/// Nr. 11): Bei leerem Widerrufsplan ein sicherer No-Op; bei vorhandenem `KeyPlan` widerruft
+/// es die DEKs, verankert das `MANIFEST`, nullt alte Schlüsselplätze und schreibt
+/// `KeysDestroyed`. Scheitert `destroy_keys`, bleibt der Auftrag in `KeysDestroying` und
+/// `purge_and_seal` läuft nicht an.
 ///
 /// # Fehler
 /// `DurabilityOutcomeUnknown`, solange fremde Halter den Abschluss verhindern, sonst Journal-,
@@ -233,9 +255,11 @@ pub(crate) async fn drive_job(
             | ErasureState::Failed { gated: false, .. } => {
                 kernel.publish_gate(id).await.map_err(open_job_error)?;
             }
-            ErasureState::Gated
-            | ErasureState::KeysDestroying
-            | ErasureState::Purging
+            ErasureState::Gated | ErasureState::KeysDestroying => {
+                kernel.destroy_keys(id).await.map_err(open_job_error)?;
+                purge_and_seal(storage, &kernel, id, driver).await?;
+            }
+            ErasureState::Purging
             | ErasureState::Verifying
             | ErasureState::Failed { gated: true, .. }
             | ErasureState::Quarantined { .. } => {
@@ -244,6 +268,40 @@ pub(crate) async fn drive_job(
             // `Requested` wird mit `Planned` in einem Satz dauerhaft, allein ist es ein
             // Widerspruch im Journal. Den Arm erzwingt `#[non_exhaustive]`: Ein neuer Zustand
             // scheitert hier sichtbar, statt zu warten.
+            _ => return Err(ErasureError::InvalidTransition.into()),
+        }
+    }
+}
+
+/// Treibt einen angenommenen Auftrag bis `Gated` und anschließend über `destroy_keys` bis
+/// `KeysDestroyed` und stoppt dort (`L-7`).
+///
+/// Ruft weder `purge_and_seal` noch `complete` auf: Es entsteht weder `Purged` noch ein
+/// [`contextra_crypto::DeletionProofV4`]. Der Auftrag bleibt im Journal offen, bis ein
+/// späterer Lauf ihn über [`drive_job`] physisch bereinigt.
+///
+/// # Fehler
+/// `DurabilityOutcomeUnknown`, solange ein vorübergehender Fehler oder Abbruch den Fortschritt
+/// aufhält, sonst Journal-, I/O- und Zustandsfehler.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) async fn drive_job_until_crypto_erased(
+    storage: &LsmStorage,
+    id: ErasureId,
+) -> Result<u64> {
+    let kernel: Arc<dyn ErasureKernel> = storage.erasure_kernel();
+    loop {
+        let status = kernel
+            .status(id)
+            .ok_or_else(|| ContextraError::from(ErasureError::NotFound))?;
+        match status.state {
+            ErasureState::Planned
+            | ErasureState::Gating
+            | ErasureState::Failed { gated: false, .. } => {
+                kernel.publish_gate(id).await.map_err(open_job_error)?;
+            }
+            ErasureState::Gated | ErasureState::KeysDestroying => {
+                return kernel.destroy_keys(id).await.map_err(open_job_error);
+            }
             _ => return Err(ErasureError::InvalidTransition.into()),
         }
     }
@@ -398,5 +456,73 @@ mod tests {
             );
         }
         assert!(!scope.contains(b"t:1:c:1:dm:ab"));
+    }
+
+    /// `AP5`/`L-7`: `drive_job_until_crypto_erased` treibt `Gated` -> `destroy_keys` und stoppt
+    /// nach `KeysDestroyed` ohne `purge_and_seal` oder `Completed`; erst ein anschließendes
+    /// `drive_job` führt denselben Auftrag bis `Completed` mit `crypto_erased == true`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drive_job_until_crypto_erased_stoppt_nach_keys_destroyed_ohne_purged() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = LsmStorage::open(contextra_store::LsmConfig {
+            path: dir.path().to_path_buf(),
+            encryption_passphrase: Some(Arc::new(contextra_crypto::SecretString::new(
+                "kernel-crypto-erased-test".to_string(),
+            ))),
+            ..contextra_store::LsmConfig::default()
+        })
+        .await
+        .unwrap();
+        assert!(storage.supports_crypto_erased());
+
+        let id = ErasureId([0x7a; 16]);
+        let options = EraseOptions::default();
+        let job = NewJob {
+            id,
+            target: PortTarget::Document {
+                tenant: TenantId::SYSTEM,
+                collection: "default".to_string(),
+                key: "crypto-only-doc".to_string(),
+            },
+            patterns: vec![KeyPattern::Exact(
+                b"t:1:c:1:g:0:r:\x00\x00\x00\x01".to_vec(),
+            )],
+            options: &options,
+        };
+        let key_targets = [KeyRevocationTarget {
+            kind: KeyRevocationTarget::KIND_DOCUMENT,
+            id_hash: [0x42; 16],
+        }];
+        accept_job_with_keys(&storage, job, &key_targets)
+            .await
+            .unwrap();
+
+        let key_epoch = drive_job_until_crypto_erased(&storage, id).await.unwrap();
+        assert!(
+            key_epoch >= 1,
+            "Schlüssel-Epoche muss nach Widerruf steigen"
+        );
+
+        let status = storage.erasure_kernel().status(id).unwrap();
+        assert_eq!(status.state, ErasureState::KeysDestroying);
+        assert!(
+            storage.completed_erasures().await.is_empty(),
+            "drive_job_until_crypto_erased darf kein Purged/Completed erzeugen"
+        );
+
+        let driver = ErasureDriver::default();
+        let exceptions = drive_job(&storage, id, &driver).await.unwrap();
+        assert!(exceptions.is_empty());
+
+        let completed = storage.completed_erasures().await;
+        assert_eq!(completed.len(), 1);
+        let done = completed.first().unwrap();
+        assert_eq!(done.id, id);
+        assert_eq!(done.key_epoch, key_epoch);
+        assert!(done.guarantee.gated);
+        assert!(done.guarantee.purged);
+        assert!(done.guarantee.crypto_erased);
+
+        storage.close().await.unwrap();
     }
 }

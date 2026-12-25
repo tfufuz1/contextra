@@ -496,6 +496,26 @@ impl DocumentCrypto<'_> {
 }
 
 impl LsmStorage {
+    /// Berechnet die 16-Byte-Kennung des Dokument-DEK ohne I/O (`B-573`, `L-7`).
+    ///
+    /// # Errors
+    /// `CapabilityUnsupported`, wenn der Store keine Dokument-DEKs verwendet.
+    pub fn document_key_hash(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_key: &DocKey,
+    ) -> Result<[u8; 16]> {
+        if !self.uses_document_keys() {
+            return Err(ContextraError::capability_unsupported(
+                "document_dek",
+                "Store ohne Dokument-DEKs (unverschlüsselt oder keys.hdr v1)",
+            ));
+        }
+        let store_id = self.store_id();
+        Ok(document_id(&store_id, tenant, col, doc_key))
+    }
+
     fn document_registry(&self) -> Result<&KeyRegistry> {
         self.ensure_open()?;
         self.key_registry.as_ref().ok_or_else(|| {

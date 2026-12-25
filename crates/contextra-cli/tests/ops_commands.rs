@@ -29,6 +29,7 @@ fn help_lists_new_commands() {
         "contextra doctor",
         "contextra purge",
         "--key-file",
+        "--profile",
         "contextra wal inspect",
         "contextra wal repair",
         "contextra reembed",
@@ -241,4 +242,84 @@ async fn kurzlebiger_aufruf_holt_die_ueberschrittene_frist_nach() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(hits(), 0);
+}
+
+/// Feste Uhr auf einen frei wählbaren Unix-Zeitstempel (Sekunden).
+struct FesteUhr(u64);
+
+impl contextra::Clock for FesteUhr {
+    fn now_unix_nanos(&self) -> u64 {
+        self.0.saturating_mul(1_000_000_000)
+    }
+    fn monotonic_nanos(&self) -> u64 {
+        0
+    }
+}
+
+/// `B-598`, `B-812`: `--profile regulated` und `CONTEXTRA_PROFILE=regulated` erzwingen
+/// 24-Stunden-Löschfrist bei `doctor`, während `standard` 7 Tage zulässt; unbekanntes
+/// Profil endet mit Exit `2`.
+#[tokio::test]
+async fn b598_b812_cli_profile_regulated_enforces_24h_deadline() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("a.txt");
+    std::fs::write(&datei, "Notiz kanarie-regulated-24h-7c3e").unwrap();
+    let col = contextra::CollectionName::try_new("default".to_string()).unwrap();
+
+    // Retire-Zeitpunkt 25 Stunden in der Vergangenheit: > 24 h (Regulated), < 7 d (Standard).
+    let vor_25h_s = contextra::unix_timestamp_s().saturating_sub(25 * 3600);
+    let db = contextra::builder(data.path())
+        .with_clock(std::sync::Arc::new(FesteUhr(vor_25h_s)))
+        .build()
+        .await
+        .unwrap();
+    db.ingest_path(&col, docs.path()).await.unwrap();
+    db.delete_source(&col, datei.to_str().unwrap(), true)
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+    let d = data.path().to_str().unwrap();
+
+    let std_out = run(&[
+        "doctor",
+        "--profile",
+        "standard",
+        "--data-dir",
+        d,
+        "--embedder",
+        "none",
+        "--json",
+    ]);
+    assert_eq!(std_out.status.code(), Some(0), "{std_out:?}");
+
+    let reg_out = run(&[
+        "--profile",
+        "regulated",
+        "doctor",
+        "--data-dir",
+        d,
+        "--embedder",
+        "none",
+        "--json",
+    ]);
+    assert_eq!(reg_out.status.code(), Some(7), "{reg_out:?}");
+
+    let env_reg = Command::new(env!("CARGO_BIN_EXE_contextra"))
+        .env("CONTEXTRA_PROFILE", "regulated")
+        .args(["doctor", "--data-dir", d, "--embedder", "none", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(env_reg.status.code(), Some(7), "{env_reg:?}");
+
+    let bad = run(&[
+        "doctor",
+        "--profile",
+        "unbekannt",
+        "--data-dir",
+        d,
+        "--embedder",
+        "none",
+    ]);
+    assert_eq!(bad.status.code(), Some(2), "{bad:?}");
 }

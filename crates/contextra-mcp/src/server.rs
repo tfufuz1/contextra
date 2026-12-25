@@ -25,6 +25,7 @@ pub struct McpServer {
     pub allow_erase: bool,
     pub(crate) fingerprint: Option<Vec<u8>>,
     pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) purge_deadline: PurgeDeadline,
     pub(crate) backfill_state: tokio::sync::Mutex<crate::degraded::BackfillState>,
     /// Grund, aus dem der letzte Bereinigungslauf nicht vollständig war.
     pub(crate) purge_failure: tokio::sync::Mutex<Option<String>>,
@@ -80,6 +81,7 @@ impl McpServer {
             fingerprint: None,
             allow_erase: false,
             clock: Arc::new(SystemClock::new()),
+            purge_deadline: PurgeDeadline::Base,
             backfill_state: tokio::sync::Mutex::new(crate::degraded::BackfillState::default()),
             purge_failure: tokio::sync::Mutex::new(None),
         }
@@ -89,6 +91,13 @@ impl McpServer {
     #[must_use]
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Setzt die Löschfrist für den periodischen Bereinigungslauf (`B-812`, `INV-DELETE-5`).
+    #[must_use]
+    pub fn with_purge_deadline(mut self, deadline: PurgeDeadline) -> Self {
+        self.purge_deadline = deadline;
         self
     }
 
@@ -119,8 +128,7 @@ impl McpServer {
     /// Verzeichnissperre, also kann nur er bereinigen, auch ohne Schreibfreigabe. Läuft bis
     /// zum Abbruch der Aufgabe.
     pub async fn run_purge_schedule(self: Arc<Self>) {
-        // Profil `Regulated` (24 h) ist an den Binaries noch nicht wählbar (`B-812`).
-        let mut schedule = PurgeSchedule::with_clock(PurgeDeadline::Base, self.clock.clone());
+        let mut schedule = PurgeSchedule::with_clock(self.purge_deadline, self.clock.clone());
         let pause = schedule.interval().min(PURGE_CHECK);
         loop {
             self.purge_tick(&mut schedule).await;
@@ -134,8 +142,7 @@ impl McpServer {
         self: Arc<Self>,
         mut stop: tokio::sync::watch::Receiver<bool>,
     ) {
-        // Profil `Regulated` (24 h) ist an den Binaries noch nicht wählbar (`B-812`).
-        let mut schedule = PurgeSchedule::with_clock(PurgeDeadline::Base, self.clock.clone());
+        let mut schedule = PurgeSchedule::with_clock(self.purge_deadline, self.clock.clone());
         let pause = schedule.interval().min(PURGE_CHECK);
         loop {
             if *stop.borrow_and_update() {
@@ -238,5 +245,31 @@ impl McpServer {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod server_tests {
+    use super::*;
+    use crate::NoEmbedder;
+
+    #[tokio::test]
+    async fn b812_with_purge_deadline_sets_regulated_24h() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(contextra::open(dir.path()).await.unwrap());
+        let server =
+            McpServer::with_write_permission(Arc::clone(&db), NoEmbedder::shared(), false).unwrap();
+        assert_eq!(server.purge_deadline, PurgeDeadline::Base);
+
+        let regulated = server.with_purge_deadline(PurgeDeadline::Regulated);
+        assert_eq!(regulated.purge_deadline, PurgeDeadline::Regulated);
+        drop(regulated);
+        Arc::try_unwrap(db)
+            .map_err(|_| "db still referenced")
+            .unwrap()
+            .close()
+            .await
+            .unwrap();
     }
 }

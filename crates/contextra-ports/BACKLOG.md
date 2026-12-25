@@ -46,6 +46,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- **Crypto-Shred-Port (`AP5`, `B-573`, `L-7`):** `KeyRevocationTarget` (0 Klartext; `kind` ∈ `{2=Subject, 3=Document, 4=Hold}`, `id_hash: [u8; 16]`) sowie Default-Methoden `ErasureKernel::accept_with_keys` und `ErasureKernel::destroy_keys` in `src/erasure.rs` ergänzt (abwärtskompatibel nach `D-194`).
 - **Versiegelte Vektoren/Chunks (`D-229` Teilschritt 5, `B-734`):** `WalOp::PutSealedVector` (WAL-Tag `0x07`) und `StagedOp::PutSealedChunk` in `src/commit_applier.rs` ergänzt (mit sicherem `Debug` ohne Nutzlast-Klartext; 1:1-Slotzählung mit `StagedOp::PutChunk`).
 - **Index-Cache-Nutzlast (`B-43e`, `DR2-09`):** `src/index_cache_format.rs`, öffentlich `seal_index_cache`, `open_index_cache`, `CacheMiss`, `CacheReader`, `IndexCacheKind`, `INDEX_CACHE_HEADER_LEN`, `MAX_INDEX_CACHE_BYTES`. Layout: `docs/SPEC-IMPL-DR2.md` §4.0. Jeder Zähler aus den Daten geht durch `CacheReader::count`.
 - Geprüft: `cargo test -p contextra-ports --locked --lib index_cache_format` (Bitfehler, Kürzungen, Größenbomben, Zufallsbytes, je Prüfung eine Rot-Probe).
