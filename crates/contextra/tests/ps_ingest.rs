@@ -17,7 +17,10 @@ async fn sources(db: &Contextra, query: &str) -> Vec<String> {
     response
         .hits
         .into_iter()
-        .map(|h| h.source.rsplit('/').next().unwrap().to_string())
+        .map(|h| {
+            let name = Path::new(&h.source).file_name().unwrap();
+            name.to_string_lossy().into_owned()
+        })
         .collect()
 }
 

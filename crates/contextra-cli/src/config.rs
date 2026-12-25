@@ -158,9 +158,9 @@ mod tests {
         let e = env(&[("CONTEXTRA_DATA_DIR", "/env/dir")]);
         let got =
             resolve_data_dir(Some("/arg/dir".into()), &e, Platform::Linux, Path::new("/")).unwrap();
-        assert_eq!(got, PathBuf::from("/arg/dir"));
+        assert_eq!(got, std::path::absolute("/arg/dir").unwrap());
         let got = resolve_data_dir(None, &e, Platform::Linux, Path::new("/")).unwrap();
-        assert_eq!(got, PathBuf::from("/env/dir"));
+        assert_eq!(got, std::path::absolute("/env/dir").unwrap());
     }
 
     #[test]

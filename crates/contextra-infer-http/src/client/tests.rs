@@ -12,6 +12,31 @@ use crate::OllamaError;
 use contextra_ports::EmbeddingProvider;
 use std::time::Duration;
 
+/// Liest die Anfrage des Testservers vollständig (Kopf und `Content-Length`). Bleiben beim
+/// Schließen Bytes ungelesen, setzt Windows die Verbindung zurück und der Client sieht einen
+/// Netzfehler statt der Antwort.
+async fn lies_anfrage(socket: &mut tokio::net::TcpStream) {
+    use tokio::io::AsyncReadExt;
+    let mut anfrage = Vec::new();
+    let mut teil = [0u8; 4096];
+    loop {
+        let n = socket.read(&mut teil).await.unwrap_or(0);
+        anfrage.extend_from_slice(&teil[..n]);
+        let text = String::from_utf8_lossy(&anfrage);
+        let vollstaendig = text.split_once("\r\n\r\n").is_some_and(|(kopf, rumpf)| {
+            let laenge = kopf.lines().find_map(|zeile| {
+                let (name, wert) = zeile.split_once(':')?;
+                (name.eq_ignore_ascii_case("content-length"))
+                    .then(|| wert.trim().parse::<usize>().ok())?
+            });
+            rumpf.len() >= laenge.unwrap_or(0)
+        });
+        if n == 0 || vollstaendig {
+            return;
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires running Ollama instance"]
 async fn test_generate_text_returns_string() {
@@ -31,9 +56,8 @@ async fn test_segment_synthesizer_implementation() {
 
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 4096];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = serde_json::json!({
                 "message": {
                     "role": "assistant",
@@ -66,9 +90,8 @@ async fn test_generate_text_mock_success() {
 
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 4096];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = serde_json::json!({
                 "message": {
                     "role": "assistant",
@@ -108,9 +131,8 @@ async fn test_is_available() {
 
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = r#"{"models":[]}"#;
             let response = format!(
                     "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
@@ -141,9 +163,8 @@ async fn test_embed_retry_on_transient_error() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let count = attempts_clone.fetch_add(1, Ordering::SeqCst);
 
             if count == 0 {
@@ -300,9 +321,8 @@ async fn test_chat_with_rag_streaming_arbitrary_chunk_splits() {
 
         tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                use tokio::io::{AsyncReadExt, AsyncWriteExt};
-                let mut buf = [0u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                use tokio::io::AsyncWriteExt;
+                lies_anfrage(&mut socket).await;
 
                 let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n\r\n";
                 socket.write_all(header.as_bytes()).await.ok();
@@ -345,9 +365,8 @@ async fn test_chat_with_rag_streaming_split_chunks() {
 
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 4096];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
 
             let chunk_json = serde_json::json!({
                 "message": { "content": "SplitToken" },
@@ -524,9 +543,8 @@ async fn test_chat_with_rag_streaming_http_error() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let response =
                     "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 21\r\n\r\nInternal Server Error";
             socket.write_all(response.as_bytes()).await.ok();
@@ -553,9 +571,8 @@ async fn test_chat_with_rag_streaming_invalid_json_returns_error() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = "invalid-json-chunk\n";
             let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\n\r\n{}",
@@ -658,9 +675,8 @@ async fn test_embed_single_text_success() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = serde_json::json!({ "embedding": [0.5, 0.25] }).to_string();
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
@@ -687,9 +703,8 @@ async fn test_batch_embed_count_mismatch_is_error() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             // Client asked for 3 texts, server returns 1 embedding
             let body = serde_json::json!({ "embeddings": [[0.1, 0.2]] }).to_string();
             let response = format!(
@@ -719,9 +734,8 @@ async fn test_batch_embed_success() {
 
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 2048];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = serde_json::json!({
                 "embeddings": [
                     [0.1, 0.2],
@@ -812,9 +826,8 @@ async fn test_retry_on_503() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let count = attempts_clone.fetch_add(1, Ordering::SeqCst);
 
             if count == 0 {
@@ -856,9 +869,8 @@ async fn test_no_retry_on_4xx_codes() {
 
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                use tokio::io::{AsyncReadExt, AsyncWriteExt};
-                let mut buf = [0u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                use tokio::io::AsyncWriteExt;
+                lies_anfrage(&mut socket).await;
                 attempts_clone.fetch_add(1, Ordering::SeqCst);
 
                 let status_line = match status {
@@ -905,9 +917,8 @@ async fn test_retry_on_500_and_503_with_backoff_timing() {
 
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                use tokio::io::{AsyncReadExt, AsyncWriteExt};
-                let mut buf = [0u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                use tokio::io::AsyncWriteExt;
+                lies_anfrage(&mut socket).await;
                 let count = attempts_clone.fetch_add(1, Ordering::SeqCst);
 
                 if count == 0 {
@@ -966,9 +977,8 @@ async fn test_no_retry_on_400() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             attempts_clone.fetch_add(1, Ordering::SeqCst);
 
             let response = "HTTP/1.1 400 Bad Request\r\nContent-Length: 15\r\n\r\nInvalid payload";
@@ -993,9 +1003,8 @@ async fn test_model_not_found_error_message() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = r#"{"error":"model 'custom-model' not found"}"#;
             let response = format!(
                     "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
@@ -1090,9 +1099,8 @@ async fn test_max_retries_exhaustion() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             attempts_clone.fetch_add(1, Ordering::SeqCst);
             let response =
                 "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 11\r\n\r\nUnavailable";
@@ -1119,9 +1127,8 @@ async fn konfiguration_hebt_die_versuchsgrenze_nicht_auf() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             count.fetch_add(1, Ordering::SeqCst);
             let response =
                 "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -1209,9 +1216,8 @@ async fn test_mock_server_latency_timeout_resilience() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             // Sleep for 200ms before responding to simulate high network latency
             tokio::time::sleep(Duration::from_millis(200)).await;
             let body = serde_json::json!({ "embedding": [0.42] }).to_string();
@@ -1269,9 +1275,8 @@ async fn test_ensure_model_available() {
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = serde_json::json!({
                 "models": [
                     { "name": "nomic-embed-text:latest" },
@@ -1312,9 +1317,8 @@ async fn test_list_models_http_error_and_invalid_json() {
 
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener_500.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let response =
                 "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 13\r\n\r\nServer Error";
             socket.write_all(response.as_bytes()).await.ok();
@@ -1332,9 +1336,8 @@ async fn test_list_models_http_error_and_invalid_json() {
 
     tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener_json.accept().await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let mut buf = [0u8; 1024];
-            let _ = socket.read(&mut buf).await;
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
             let body = "invalid-json";
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",

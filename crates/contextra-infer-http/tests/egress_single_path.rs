@@ -44,7 +44,7 @@ fn verstoesse(datei: &str, quelle: &str) -> Vec<String> {
 fn pruefe(dir: &Path, funde: &mut Vec<String>, dateien: &mut u32) {
     for eintrag in std::fs::read_dir(dir).unwrap() {
         let pfad = eintrag.unwrap().path();
-        let name = pfad.display().to_string();
+        let name = pfad.display().to_string().replace('\\', "/");
         if pfad.is_dir() {
             pruefe(&pfad, funde, dateien);
         } else if !name.ends_with("client/transport.rs") && !name.ends_with("tests.rs") {

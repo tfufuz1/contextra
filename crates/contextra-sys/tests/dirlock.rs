@@ -24,6 +24,7 @@ fn acquiring_keeps_existing_content() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(DIR_LOCK_FILE);
     std::fs::write(&path, b"keep").unwrap();
-    let _lock = DirLock::try_acquire(dir.path()).unwrap();
+    // Windows sperrt verbindlich: Gelesen wird erst nach dem Freigeben.
+    drop(DirLock::try_acquire(dir.path()).unwrap());
     assert_eq!(std::fs::read(&path).unwrap(), b"keep");
 }
