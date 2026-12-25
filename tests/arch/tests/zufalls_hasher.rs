@@ -9,6 +9,9 @@
 //! **Nicht geprüft:** `Default` über `#[derive(Default)]`, Typannotation oder
 //! `unwrap_or_default`, sowie Aufrufe in Makro-Argumenten.
 
+// Gate-Test: Ein unlesbarer Quelltext soll ihn abbrechen.
+#![allow(clippy::expect_used)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
@@ -54,7 +57,7 @@ impl<'ast> Visit<'ast> for Funde {
 }
 
 fn funde(quelle: &str) -> usize {
-    let datei = syn::parse_file(quelle).expect("Quelltext muss parsen"); // expect
+    let datei = syn::parse_file(quelle).expect("Quelltext muss parsen");
     let mut f = Funde::default();
     f.visit_file(&datei);
     f.0
@@ -62,7 +65,7 @@ fn funde(quelle: &str) -> usize {
 
 fn rust_dateien(dir: &Path, out: &mut Vec<PathBuf>) {
     for eintrag in fs::read_dir(dir).expect("Verzeichnis lesbar") {
-        let pfad = eintrag.expect("Eintrag lesbar").path(); // expect
+        let pfad = eintrag.expect("Eintrag lesbar").path();
         if pfad.is_dir() {
             if !pfad.ends_with("tests") {
                 rust_dateien(&pfad, out);
@@ -88,7 +91,7 @@ fn produktionscode_ohne_zufalls_hasher() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
     let mut dateien = Vec::new();
     for eintrag in fs::read_dir(&crates).expect("crates/ lesbar") {
-        let src = eintrag.expect("Eintrag lesbar").path().join("src"); // expect
+        let src = eintrag.expect("Eintrag lesbar").path().join("src");
         if src.is_dir() {
             rust_dateien(&src, &mut dateien);
         }
