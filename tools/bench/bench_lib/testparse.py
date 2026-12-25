@@ -74,6 +74,36 @@ def parse_nextest(text: str) -> dict:
                 binaries=[(b, v[0], v[1], 0, round(v[2], 3)) for b, v in per_bin.items()])
 
 
+_IGNORE_FN = re.compile(r'#\[ignore\s*=\s*"((?:\\.|[^"\\])*)"\s*\]\s*(?:#\[[^\n]*\]\s*)*(?:pub(?:\([a-z]+\))?\s+)?(?:async\s+)?fn\s+(\w+)')
+
+
+def known_red_tests(crate_dir: Path) -> set:
+    """Absichtlich rote Tests: `#[ignore = "…"]` mit Namen `v0_red_…` oder Begruendung „… offen …“."""
+    out: set = set()
+    for sub in ("src", "tests"):
+        for f in (crate_dir / sub).rglob("*.rs"):
+            for reason, name in _IGNORE_FN.findall(f.read_text(errors="replace")):
+                if name.startswith("v0_red_") or re.search(r"\boffen\b", reason):
+                    out.add(name)
+    return out
+
+
+def classify_runs(results: list, labels_main: list, known_red: bool = False) -> str:
+    """[(Lauf, ok|FAILED|ignored|MISSING)] eines Tests -> "flaky", "rot", "absicht-rot" oder "".
+
+    Laeufe ausserhalb von `labels_main` (`ign`) zaehlen mit: ein nur dort gescheiterter Test ist rot."""
+    main = [s for l, s in results if l in labels_main and s != "ignored"]
+    other = [s for l, s in results if l not in labels_main and s != "ignored"]
+    if len(set(main)) > 1 or (main and len(main) < len(labels_main)):
+        return "flaky"
+    states = set(main or other)
+    if states == {"FAILED"}:
+        return "absicht-rot" if known_red else "rot"
+    if "FAILED" in other:
+        return "flaky" if main else "rot"
+    return ""
+
+
 def features_for(manifest: dict, defined=None, required=()) -> list:
     """Test-Features eines Crates: definierte TEST_FEATURES plus required-features aller Test-Ziele."""
     defined = set(defined if defined is not None else (manifest.get("features") or {}))

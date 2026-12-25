@@ -268,13 +268,13 @@ def _summarize_phase_artifacts(outdir: Path) -> list[str]:
         try:
             with open(micro_tel, encoding="utf-8") as fh:
                 trows = list(csv.DictReader(fh))
-            q_cnt = {"CLEAN": 0, "DEGRADED": 0, "INVALID": 0}
+            q_cnt = {"CLEAN": 0, "UNGEPRUEFT": 0, "DEGRADED": 0, "INVALID": 0}
             for r in trows:
                 q = r.get("qualitaet", "")
                 if q in q_cnt:
                     q_cnt[q] += 1
             highlights.append(
-                f"- **Micro-Telemetrie:** CLEAN={q_cnt['CLEAN']}, DEGRADED={q_cnt['DEGRADED']}, INVALID={q_cnt['INVALID']}"
+                f"- **Micro-Telemetrie:** CLEAN={q_cnt['CLEAN']}, UNGEPRUEFT={q_cnt['UNGEPRUEFT']}, DEGRADED={q_cnt['DEGRADED']}, INVALID={q_cnt['INVALID']}"
             )
         except OSError:
             pass

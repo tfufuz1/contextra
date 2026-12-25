@@ -31,6 +31,11 @@ def swap_gate(swap_io_pages: Optional[int]) -> list[str]:
     return []
 
 
+def is_unverifiable(reason: str) -> bool:
+    """True: Zustand nicht lesbar. Das ist ein fehlender Beleg, keine beobachtete Stoerung."""
+    return "nicht lesbar" in reason
+
+
 def turbo_gate(amd_boost: Optional[bool], intel_no_turbo: Optional[bool]) -> list[str]:
     """DEGRADED-Gruende: Turbo muss aus sein; unlesbar gilt als nicht belegt."""
     if amd_boost is None and intel_no_turbo is None:

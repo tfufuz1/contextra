@@ -8,6 +8,7 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 2. **Kein Komplett-Abbruch bei Einzel- oder Umgebungsproblemen:** Ein kaputtes Crate (z. B. `contextra-crypto` bei Clippy oder `contextra-vector` unter `--features experimental-diskann`) oder ruhender Desktop-Swap (0 Seiten Swap-I/O) bricht nie die gesamte Suite ab.
 3. **Ehrliche Qualitätsstufen pro Schritt (`telemetry.csv`):**
    - `CLEAN`: kein Swap-I/O, Temperatur unter Drosselungsschwelle (`< 88 °C`), ruhige Host-Last, wirksames `fsync` (für Durability-Crates).
+   - `UNGEPRUEFT`: keine Stoerung beobachtet, aber eine Bedingung ist nicht lesbar (z. B. Turbo-Zustand in VMs); nur eingeschraenkt belastbar.
    - `DEGRADED`: leichtes Swap-Paging (`1..255` Seiten), thermische Spitze `>= 88 °C`, erhöhte Host-Last oder `CV > 30 %`.
    - `INVALID`: aktives Swap-Thrashing (`>= 256` Seiten) oder wirkungsloses `fsync` auf einem Durability-Crate.
 4. **Crash-Sicherheit:** Alle Reports (`results.json`, `summary.md`, `bench_results.csv`, `scale_curve.csv`, `telemetry.csv`) werden atomar geschrieben und nach jedem Einzelschritt aktualisiert.

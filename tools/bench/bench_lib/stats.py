@@ -313,10 +313,10 @@ def compare_bench_runs(
 
     warnings: list[str] = []
     for label, tel in (("A", ta), ("B", tb)):
-        degraded = [s for s, r in tel.items() if r.get("qualitaet") in ("DEGRADED", "INVALID")]
+        degraded = [s for s, r in tel.items() if r.get("qualitaet") in ("UNGEPRUEFT", "DEGRADED", "INVALID")]
         if degraded:
             warnings.append(
-                f"Lauf {label}: {len(degraded)} Schritt(e) mit Qualitaet DEGRADED/INVALID ({', '.join(degraded[:5])})"
+                f"Lauf {label}: {len(degraded)} Schritt(e) mit Qualitaet UNGEPRUEFT/DEGRADED/INVALID ({', '.join(degraded[:5])})"
             )
 
     out = [

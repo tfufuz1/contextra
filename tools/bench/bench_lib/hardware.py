@@ -520,9 +520,10 @@ def grade_quality(
     load_max: float = 0.35,
     cv_pct: Optional[float] = None,
 ) -> tuple[str, list[str], list[str]]:
-    """Bewertet einen Messschritt ehrlich als CLEAN, DEGRADED oder INVALID."""
+    """Bewertet einen Messschritt ehrlich als CLEAN, UNGEPRUEFT (nicht belegbar), DEGRADED oder INVALID."""
     invalid_reasons: list[str] = []
     degraded_reasons: list[str] = []
+    unverifiable: list[str] = []
     notes: list[str] = []
 
     if is_durability and not durability_valid:
@@ -537,7 +538,8 @@ def grade_quality(
     invalid_reasons.extend(thermal_invalid)
     degraded_reasons.extend(thermal_degraded)
     if "amd_boost" in summary or "intel_no_turbo" in summary:
-        degraded_reasons.extend(hygiene.turbo_gate(summary.get("amd_boost"), summary.get("intel_no_turbo")))
+        for reason in hygiene.turbo_gate(summary.get("amd_boost"), summary.get("intel_no_turbo")):
+            (unverifiable if hygiene.is_unverifiable(reason) else degraded_reasons).append(reason)
 
     load_before = summary.get("load_before")
     if load_before is not None and load_before > load_max:
@@ -564,9 +566,11 @@ def grade_quality(
         notes.append(f"Governor={gov}")
 
     if invalid_reasons:
-        return "INVALID", invalid_reasons + degraded_reasons, notes
+        return "INVALID", invalid_reasons + degraded_reasons + unverifiable, notes
     if degraded_reasons:
-        return "DEGRADED", degraded_reasons, notes
+        return "DEGRADED", degraded_reasons + unverifiable, notes
+    if unverifiable:
+        return "UNGEPRUEFT", unverifiable, notes
     return "CLEAN", [], notes
 
 

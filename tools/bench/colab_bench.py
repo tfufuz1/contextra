@@ -88,7 +88,7 @@ MATRIX = [
                      "tools/checks/check_git_hygiene.sh --self-test; tools/checks/check_git_hygiene.sh; "
                      "python3 -m unittest discover -s tools/tests"),
     ("cargo-deny", "cargo +stable deny check"),
-    ("features-einzeln", "cargo hack check --workspace --each-feature --no-dev-deps --locked"),
+    ("features-einzeln", "cargo hack check --workspace --each-feature --locked"),
     ("aarch64-check", f"{A64_ENV} cargo check --workspace --all-targets --target {A64} --locked"),
     ("aarch64-release", f"{A64_ENV} cargo build --release -p contextra-cli --target {A64} --locked"),
     ("aarch64-qemu-tests", f"{A64_ENV} cargo test -p contextra-simd -p contextra-sys -p contextra-store "

@@ -18,10 +18,10 @@ class HygieneGateTest(unittest.TestCase):
         self.assertEqual(_grade({"swap_io_pages": 1})[0], "INVALID")
         self.assertEqual(_grade({"swap_io_pages": 0})[0], "CLEAN")
 
-    def test_turbo_on_degraded_and_unreadable_degraded(self):
+    def test_turbo_on_degraded_and_unreadable_unproven(self):
         self.assertEqual(_grade({"amd_boost": True})[0], "DEGRADED")
         self.assertEqual(_grade({"intel_no_turbo": False})[0], "DEGRADED")
-        self.assertEqual(_grade({"amd_boost": None, "intel_no_turbo": None})[0], "DEGRADED")
+        self.assertEqual(_grade({"amd_boost": None, "intel_no_turbo": None})[0], "UNGEPRUEFT")
         self.assertEqual(_grade({"amd_boost": False})[0], "CLEAN")
         self.assertEqual(_grade({"intel_no_turbo": True})[0], "CLEAN")
 

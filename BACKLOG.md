@@ -56,6 +56,8 @@ Vorgaben, die für alles gelten: Implementierung läuft ohne Rückfragen weiter;
 
 **Messwerkzeug (2026-12-25, Zweig `wt/fix-messwerkzeug`):** Messfehler der Kette behoben. Als Messwert zählt nur eine Zeile mit `belastbar` ungleich `nein`; rote, alte oder leere Ergebnisse und `smoke` sind nie belastbar, ein roter Build steht als **BUILD ROT** oben; Vergleiche verschiedener Maschinen, Compiler oder Profile enden mit Exit 2; Nachtlauf, `micro`, `scale` und `verify` enden bei Befunden, Lücken oder Abbruch nicht mehr mit 0; das Colab-Notebook fährt `--profil max --teile kompat,bench`. Verifiziert: `python3 -m unittest discover -s tools/tests`, betroffene Rust-Tests. Ungeprüft: kein Messlauf, kein Colab-Lauf. Offene Reste: `B-1075`.
 
+**Messwerkzeug, Nachtrag aus dem Colab-Lauf `8d43c9118` (2026-12-25, Zweig `wt/fix-messwerkzeug2`):** Nur im `ign`-Lauf rote Tests zählen; Testausgabe vor `ok` ist kein „flaky“ mehr; nicht lesbare Messbedingungen heißen `UNGEPRUEFT` mit wahrem Grund (belastbar höchstens `eingeschraenkt`); der Feature-Rückfall meldet die erste Ursache; `features-einzeln` ohne `--no-dev-deps`; absichtlich rote Tests (`#[ignore]` plus Name `v0_red_…` oder Begründung „offen“) stehen als `absicht-rot` im Flake-Bericht. Produktfehler dabei behoben: Cloud-Sync-Ordner auf `overlayfs`/`tmpfs` wurden nicht erkannt (`contextra-sys`); `SameDevicePolicy::Reject` griff auf `overlayfs` nicht (`contextra-crypto`). Ungeprüft: kein Mess- oder Colab-Lauf.
+
 ### Nächste Sitzung: zuerst das (Stand Sitzungsende 2026-12-25)
 
 **Ziel des Besitzers:** `tools/bench/bench_all.py` läuft in Colab, um das System maximal zu messen und zu testen (`B-49`). Dafür wird alles Nötige fertiggestellt.

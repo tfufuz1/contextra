@@ -336,6 +336,11 @@ def parse_tests(text: str):
         if m:
             open_ = (cur, m.group(1))
             continue
+        m = TEST_TAIL.match(line) if open_ else None
+        if m:
+            tests.append(open_ + ("ignored" if m.group(1).startswith("ignored") else m.group(1),))
+            open_ = None
+            continue
         m = RESULT.match(line)
         if m:
             bins.append((cur, int(m.group(1)), int(m.group(2)), int(m.group(3)), float(m.group(4))))
@@ -1029,6 +1034,7 @@ class Step:
         self.validity = ""
         self.reason = ""
         self.quality = ""
+        self.quality_reasons: list = []
         self.telemetry: dict = {}
         self.t0 = 0.0
         self.medium: Optional[Path] = None   # Verzeichnis, auf das der Schritt schreibt (None = ctx.data_dir)
@@ -1039,9 +1045,10 @@ class Step:
 # Parser
 # ---------------------------------------------------------------------------------------------
 
-TEST_LINE = re.compile(r"^test (\S+) \.\.\. (ok|FAILED|ignored(?:, .*)?)\s*$")
-# auch "test x ... error: unsupported operation" (Miri) zaehlt als offener Test
-TEST_OPEN = re.compile(r"^test (\S+) \.\.\. (?:$|error|warning)")
+TEST_LINE = re.compile(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored(?:, .*)?)\s*$")
+# Testausgabe (oder Miri-"error: …") kann zwischen Name und Ergebnis stehen; dann folgt das Ergebnis allein
+TEST_OPEN = re.compile(r"^test (\S+)(?: - should panic)? \.\.\. ")
+TEST_TAIL = re.compile(r"^(ok|FAILED|ignored(?:, .*)?)\s*$")
 RUNNING = re.compile(r"^\s+Running (?:unittests )?(.+?) \(([^)]+)\)\s*$")
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;.*?finished in ([\d.]+)s")
 FAIL_HDR = re.compile(r"^---- (\S+) stdout ----$")
@@ -2018,6 +2025,8 @@ def make_stress(crate: str) -> Callable:
         feat_args = ["--features", ",".join(feats)] if feats else []
         excluded: set = set()
         feature_fallback_fail = False
+        ursache = ""
+        known = testparse.known_red_tests(pkg["dir"])
         acc = defaultdict(list)
         fail_msgs: dict = {}
         hangs, timeouts, bins_all, rc_bad = [], 0, [], 0
@@ -2057,13 +2066,18 @@ def make_stress(crate: str) -> Callable:
                         return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "unbekannt") + \
                             (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
                     feature_fallback_fail = True
+                    ursache = first_errors(chunk) or "unbekannt"
                     fh.write("\n# FEATURE_BUILD_FAIL: Fallback auf Default-Features fuer Stresslauf\n")
                     fh.flush()
                     feat_args = []
+                    excluded |= {t["name"] for t in pkg["targets"] if "test" in t["kind"] and t.get("req")}
                     continue
                 if r.timeout or not (bad - excluded):
-                    return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "Timeout/unbekannt") + \
+                    grund = (first_errors(chunk) or "Timeout/unbekannt") + \
                         (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
+                    if ursache:
+                        grund = f"{ursache} (Rueckfall auf Default-Features ebenfalls rot, siehe Log)"
+                    return "FAIL", "Build der Tests fehlgeschlagen: " + grund
                 excluded |= bad
 
             runs = ctx.prof["stress_runs"]
@@ -2134,14 +2148,15 @@ def make_stress(crate: str) -> Callable:
                     fail_msgs.setdefault(t, f"{label}: {msg}")
                 bins_all += [(label,) + b for b in bins]
                 executed.append(label)
-                run_clean[label] = r.rc == 0 and not r.timeout and not r.mem_exceeded
+                excused = only_known_red(r, tests, bins, chunk, known, nx if use_nextest else None)
+                run_clean[label] = excused or (r.rc == 0 and not r.timeout and not r.mem_exceeded)
                 if r.mem_exceeded:
                     hangs.append(f"{label}: Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten "
                                  f"(Peak {r.rss_mb / 1024:.1f} GiB)")
                 elif r.timeout:
                     timeouts += 1
                     hangs.append(f"{label}: " + (f"{open_[0]}::{open_[1]}" if open_ else "unbekannter Test"))
-                elif r.rc != 0:
+                elif r.rc != 0 and not excused:
                     rc_bad += 1
                     if r.rc is not None and r.rc < 0:
                         hangs.append(f"{label}: ABSTURZ durch Signal {-r.rc}" + (f" in {open_[0]}::{open_[1]}" if open_ else ""))
@@ -2174,17 +2189,16 @@ def make_stress(crate: str) -> Callable:
             for l in executed:
                 if l not in present and not run_clean.get(l, True):
                     res.append((l, "MISSING"))
-        rows, flaky, red = [], 0, 0
+        rows, flaky, red, absicht = [], 0, 0, []
         for (b, t), res in sorted(acc.items()):
-            main = [s for l, s in res if l in labels_main and s != "ignored"]
-            states = set(main)
             msg = fail_msgs.get(t.split("::")[-1], "") or fail_msgs.get(t, "")
-            if len(states) > 1 or (main and len(main) < len(labels_main)):
-                flaky += 1
-                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "flaky", msg])
-            elif states == {"FAILED"} or ({s for l, s in res} == {"FAILED"}):
-                red += 1
-                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot", msg])
+            kind = testparse.classify_runs(res, labels_main, t.split("::")[-1] in known)
+            if kind:
+                flaky += kind == "flaky"
+                red += kind == "rot"
+                if kind == "absicht-rot":
+                    absicht.append(t)
+                rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), kind, msg])
         rows += [[crate, "", "", h, "hang", ""] for h in hangs]
         rows += [[crate, "", "", i, "unvollstaendig", ""] for i in incomplete]
         put_data(ctx.outdir, "flake", step.name, rows)
@@ -2193,14 +2207,17 @@ def make_stress(crate: str) -> Callable:
         put_data(ctx.outdir, "testbins", step.name, [[crate] + list(b) for b in bins_all])
         step.metrics.update(tests=len(acc), rot=red, flaky=flaky, hangs=len(hangs), timeouts=timeouts,
                             laeufe=len(executed), ausgeschlossene_ziele=",".join(sorted(excluded)),
-                            feature_build_fail=int(feature_fallback_fail), unvollstaendig=len(incomplete))
+                            feature_build_fail=int(feature_fallback_fail), unvollstaendig=len(incomplete),
+                            absicht_rot=len(absicht))
         detail = (f"{len(acc)} Tests, {red} rot, {flaky} flaky, {len(hangs)} Hang/Timeout/Crash, {len(executed)} Laeufe"
                   + (f" [{ 'nextest' if use_nextest else 'cargo' }{' +fast-build' if fast_build else ''}]")
                   + (", FEATURE_BUILD_FAIL (Fallback lief)" if feature_fallback_fail else "")
                   + (f", nicht kompilierbare Ziele: {sorted(excluded)}" if excluded else "")
                   + (f", Features {feats}" if feat_args and feats else "")
                   + (f", FEATURE-LUECKE: {unresolved} nicht definiert" if unresolved else "")
-                  + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else ""))
+                  + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else "")
+                  + (f", {len(absicht)} bekannt rot (Absicht): {', '.join(absicht)}" if absicht else "")
+                  + (f", {rc_bad} Lauf/Laeufe mit Exit-Code != 0 (Log)" if rc_bad else ""))
         bad = red or flaky or hangs or rc_bad or excluded or unresolved or feature_fallback_fail or incomplete or not acc
         return ("FAIL" if bad else "PASS"), detail
     return fn
@@ -2240,6 +2257,7 @@ def make_stress_build(crate: str) -> Callable:
         feat_args = ["--features", ",".join(feats)] if feats else []
         excluded: set = set()
         feature_fallback_fail = False
+        ursache = ""
         with open(step.log, "w") as fh:
             if crate == E2E_CRATE:
                 fh.write(f"\n$ {' '.join(E2E_BIN_CMD)}\n")
@@ -2284,13 +2302,18 @@ def make_stress_build(crate: str) -> Callable:
                         return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "unbekannt") + \
                             (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
                     feature_fallback_fail = True
+                    ursache = first_errors(chunk) or "unbekannt"
                     fh.write("\n# FEATURE_BUILD_FAIL: Fallback auf Default-Features fuer Stresslauf\n")
                     fh.flush()
                     feat_args = []
+                    excluded |= {t["name"] for t in pkg["targets"] if "test" in t["kind"] and t.get("req")}
                     continue
                 if r.timeout or not (bad - excluded):
-                    return "FAIL", "Build der Tests fehlgeschlagen: " + (first_errors(chunk) or "Timeout/unbekannt") + \
+                    grund = (first_errors(chunk) or "Timeout/unbekannt") + \
                         (f" | {diagnose(chunk, r.rc)}" if diagnose(chunk, r.rc) else "")
+                    if ursache:
+                        grund = f"{ursache} (Rueckfall auf Default-Features ebenfalls rot, siehe Log)"
+                    return "FAIL", "Build der Tests fehlgeschlagen: " + grund
                 excluded |= bad
         ctx.stress_excluded[crate] = excluded
         ctx.stress_feat_fail[crate] = feature_fallback_fail
@@ -2302,6 +2325,19 @@ def make_stress_build(crate: str) -> Callable:
                   + (f", nicht kompilierbare Ziele: {sorted(excluded)}" if excluded else ""))
         return ("FAIL" if (excluded or feature_fallback_fail) else "PASS"), detail
     return fn
+
+
+def only_known_red(r, tests: list, bins: list, chunk: str, known: set, nx: Optional[dict] = None) -> bool:
+    """Exit != 0 allein durch absichtlich rote Tests; jedes Testbinary hat dabei vollstaendig gemeldet."""
+    failed = [t for _, t, s in tests if s == "FAILED"]
+    if not r.rc or r.rc < 0 or r.timeout or r.mem_exceeded or not failed:
+        return False
+    if any(t.split("::")[-1] not in known for t in failed):
+        return False
+    if nx is not None:
+        return nx["planned"] is not None and len(tests) >= nx["planned"]
+    gestartet = sum(1 for line in chunk.splitlines() if RUNNING.match(line))
+    return gestartet == len(bins)
 
 
 def rebuild_crate_stress_aggregates(outdir: Path, crate: str) -> dict:
@@ -2324,7 +2360,9 @@ def rebuild_crate_stress_aggregates(outdir: Path, crate: str) -> dict:
     hangs, incomplete, bins_all = [], [], []
     executed, run_clean = [], {}
     labels_main = []
+    known: set = set()
     for rd in runs_data:
+        known.update(rd.get("known_red") or [])
         lbl = rd.get("label", "?")
         executed.append(lbl)
         if lbl not in ("ign", "doc"):
@@ -2346,15 +2384,12 @@ def rebuild_crate_stress_aggregates(outdir: Path, crate: str) -> dict:
                 res.append((l, "MISSING"))
     rows, flaky, red = [], 0, 0
     for (b, t), res in sorted(acc.items()):
-        main = [s for l, s in res if l in labels_main and s != "ignored"]
-        states = set(main)
         msg = fail_msgs.get(t.split("::")[-1], "") or fail_msgs.get(t, "")
-        if len(states) > 1 or (main and len(main) < len(labels_main)):
-            flaky += 1
-            rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "flaky", msg])
-        elif states == {"FAILED"} or ({s for _, s in res} == {"FAILED"}):
-            red += 1
-            rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), "rot", msg])
+        kind = testparse.classify_runs(res, labels_main, t.split("::")[-1] in known)
+        if kind:
+            flaky += kind == "flaky"
+            red += kind == "rot"
+            rows.append([crate, b, t, ";".join(f"{l}:{s}" for l, s in res), kind, msg])
     rows += [[crate, "", "", h, "hang", ""] for h in hangs]
     rows += [[crate, "", "", inc, "unvollstaendig", ""] for inc in incomplete]
     agg_step = f"stress__{sc}"
@@ -2406,6 +2441,7 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
         durations: dict = {}
         hangs, timeouts, bins_all, rc_bad = [], 0, [], 0
         incomplete: list = []
+        known = testparse.known_red_tests(pkg["dir"])
         with open(step.log, "w") as fh:
             fh.write(f"\n##### {label}: {' '.join(cmd)}\n")
             fh.flush()
@@ -2445,16 +2481,17 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
             for t, msg in messages.items():
                 fail_msgs.setdefault(t, f"{label}: {msg}")
             bins_all += [(label,) + b for b in bins]
+            excused = only_known_red(r, tests, bins, chunk, known, nx if use_nextest else None)
             if r.mem_exceeded:
                 hangs.append(f"{label}: Speicherlimit {ctx.mem_limit_mb / 1024:.1f} GiB ueberschritten (Peak {r.rss_mb / 1024:.1f} GiB)")
             elif r.timeout:
                 timeouts += 1
                 hangs.append(f"{label}: " + (f"{open_[0]}::{open_[1]}" if open_ else "unbekannter Test"))
-            elif r.rc != 0:
+            elif r.rc != 0 and not excused:
                 rc_bad += 1
                 if r.rc is not None and r.rc < 0:
                     hangs.append(f"{label}: ABSTURZ durch Signal {-r.rc}")
-        clean = r.rc == 0 and not r.timeout and not r.mem_exceeded
+        clean = excused or (r.rc == 0 and not r.timeout and not r.mem_exceeded)
         put_data(
             ctx.outdir,
             "stress_run",
@@ -2463,6 +2500,7 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
                 "crate": crate,
                 "label": label,
                 "clean": clean,
+                "known_red": sorted(known),
                 "tests": tests,
                 "durations": durations,
                 "messages": messages,
@@ -2472,13 +2510,17 @@ def make_stress_run(crate: str, label: str, margs: list) -> Callable:
             },
         )
         agg_info = rebuild_crate_stress_aggregates(ctx.outdir, crate)
-        red = sum(1 for res in acc.values() if {s for _, s in res if s != "ignored"} == {"FAILED"})
+        absicht = sorted(t for (_, t), res in acc.items()
+                         if t.split("::")[-1] in known and any(s == "FAILED" for _, s in res))
+        red = sum(1 for (_, t), res in acc.items()
+                  if t.split("::")[-1] not in known and {s for _, s in res if s != "ignored"} == {"FAILED"})
         flaky_total = agg_info.get("flaky", 0)
         step.metrics.update(tests=len(acc), rot=red, flaky=flaky_total, hangs=len(hangs), timeouts=timeouts,
-                            laeufe=1, unvollstaendig=len(incomplete), thermal_pauses=getattr(r, "thermal_pauses", 0))
+                            laeufe=1, unvollstaendig=len(incomplete), absicht_rot=len(absicht), thermal_pauses=getattr(r, "thermal_pauses", 0))
         detail = (f"{len(acc)} Tests ({label}), {red} rot, {flaky_total} flaky gesamt, {len(hangs)} Hang/Timeout/Crash"
                   + (f" [{'nextest' if use_nextest else 'cargo'}{' +fast-build' if fast_build else ''}]")
                   + (f", UNVOLLSTAENDIG: {'; '.join(incomplete)}" if incomplete else "")
+                  + (f", {len(absicht)} bekannt rot (Absicht): {', '.join(absicht)}" if absicht else "")
                   + (f", {r.thermal_pauses} Waermepause(n): Zeitgrenzen in Tests nicht wertbar"
                      if getattr(r, "thermal_pauses", 0) else ""))
         # excluded/feature_fallback_fail: Ziele liefen in diesem Lauf nicht; wie in make_stress als FAIL werten (sonst stille Luecke).
@@ -3786,6 +3828,7 @@ def _record_step_telemetry(ctx: Ctx, step: Step, tel: dict, *, apply_bench_quali
             durability_valid=not medium_error(step, ctx),
         )
         step.quality = qual
+        step.quality_reasons = list(q_reasons)
         if not ctx.smoke:
             apply_quality(step, q_reasons)
         reasons_str = "; ".join(q_reasons + q_notes)
@@ -4058,7 +4101,8 @@ def run_step_guarded(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
                 log.replace(log.with_suffix(f".versuch{attempt + 1}.log"))
             fresh = Step(step.group, step.name)
             for k in ("status", "rc", "seconds", "detail", "cpu_user", "cpu_sys", "rss_mb", "metrics", "acc",
-                      "recall_rows", "force_fail", "force_invalid", "validity", "reason", "quality", "telemetry"):
+                      "recall_rows", "force_fail", "force_invalid", "validity", "reason", "quality", "quality_reasons",
+                      "telemetry"):
                 setattr(step, k, getattr(fresh, k))
             step.retrying = True
             step.metrics["thermik_wiederholungen"] = attempt + 1
@@ -4126,8 +4170,9 @@ def apply_step_quality(agg: list, steps: list, smoke: bool = False) -> None:
             x["flags"].insert(0, f"SCHRITT_{s.status}: kein gueltiger Messwert")
         if s and (s.status == "UNGUELTIG" or s.validity or s.quality == "INVALID"):
             x["flags"].insert(0, "UNGUELTIG: Messbedingungen")
-        elif x["qualitaet"] == "DEGRADED":
-            x["flags"].append("DEGRADED: Drosselung/Swap/Last waehrend der Messung")
+        elif x["qualitaet"] in ("DEGRADED", "UNGEPRUEFT"):
+            gruende = "; ".join(getattr(s, "quality_reasons", None) or []) or "Grund nicht erfasst"
+            x["flags"].append(f"{x['qualitaet']}: {gruende}")
 
 
 def belastbar(x: dict) -> str:
@@ -4239,7 +4284,7 @@ def red_build_banner(steps: list) -> list:
 def write_reports(ctx: Ctx, steps: list, meta: dict, final: bool = False) -> None:
     O = ctx.outdir
     rows = [dict(nr=i, gruppe=s.group, schritt=s.name, status=s.status, rc=s.rc, sekunden=s.seconds, cpu_user_s=s.cpu_user,
-                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, quality=getattr(s, "quality", ""),
+                 cpu_sys_s=s.cpu_sys, rss_mb=s.rss_mb, quality=getattr(s, "quality", ""), quality_reasons=s.quality_reasons,
                  detail=sanitize_paths(s.detail, ctx.root), validitaet=s.validity,
                  log=os.path.relpath(s.log, O) if s.log else "", befehl=sanitize_paths(" ".join(s.cmd), ctx.root),
                  hinweis=sanitize_paths(s.note, ctx.root), metrics=s.metrics)
@@ -4887,6 +4932,7 @@ def main() -> int:
                 s.log = str(outdir / prev["log"]) if prev["log"] else ""
                 s.metrics = prev.get("metrics") or {}
                 s.quality, s.validity = prev.get("quality", ""), prev.get("validitaet", "")
+                s.quality_reasons = prev.get("quality_reasons") or []
                 print(f"[{i + 1:03d}] {s.group:8s} {s.name} ... uebernommen")
             else:
                 print(f"[{i + 1:03d}/{len(steps)}] {s.group:8s} {s.name} ...", end=" ", flush=True)

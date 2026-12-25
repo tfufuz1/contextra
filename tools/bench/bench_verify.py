@@ -206,7 +206,11 @@ def hygiene_snapshot() -> dict:
     amd = _flag(hygiene.AMD_BOOST_PATH)
     nt = _flag(hygiene.INTEL_NO_TURBO_PATH)
     degraded = hygiene.turbo_gate(amd, nt) + hygiene.swap_limit_gate(hygiene.cgroup_swap_max())
-    return {"klasse": "DEGRADED" if degraded else "CLEAN", "gruende": degraded}
+    if not degraded:
+        klasse = "CLEAN"
+    else:
+        klasse = "UNGEPRUEFT" if all(map(hygiene.is_unverifiable, degraded)) else "DEGRADED"
+    return {"klasse": klasse, "gruende": degraded}
 
 
 def main() -> int:

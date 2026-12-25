@@ -33,7 +33,7 @@ def build_overview(evidence_dir: Path) -> tuple[str, list[dict]]:
             meta = data.get("meta", {})
             steps = data.get("steps", [])
             counts = {"PASS": 0, "FAIL": 0, "SKIPPED": 0, "ABGEBROCHEN": 0, "OTHER": 0}
-            qualities = {"CLEAN": 0, "DEGRADED": 0, "INVALID": 0}
+            qualities = {"CLEAN": 0, "UNGEPRUEFT": 0, "DEGRADED": 0, "INVALID": 0}
             for s in steps:
                 st = s.get("status", "OTHER")
                 if st in counts:
@@ -54,6 +54,7 @@ def build_overview(evidence_dir: Path) -> tuple[str, list[dict]]:
                     "skipped": counts["SKIPPED"],
                     "aborted": counts["ABGEBROCHEN"],
                     "clean": qualities["CLEAN"],
+                    "ungeprueft": qualities["UNGEPRUEFT"],
                     "degraded": qualities["DEGRADED"],
                     "invalid": qualities["INVALID"],
                 }
@@ -64,14 +65,14 @@ def build_overview(evidence_dir: Path) -> tuple[str, list[dict]]:
         "",
         f"Verzeichnis: `{evidence_dir}` ({len(rows)} Laeufe mit `results.json`)",
         "",
-        "| Lauf | Commit | Profil | Min | PASS | FAIL | SKIP | ABBR | CLEAN | DEGR | INV |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Lauf | Commit | Profil | Min | PASS | FAIL | SKIP | ABBR | CLEAN | UNGEPR | DEGR | INV |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in rows:
         lines.append(
             f"| `{r['run']}` | `{r['commit']}` | {r['profil']} | {r['duration_min']} | "
             f"{r['pass']} | {r['fail']} | {r['skipped']} | {r['aborted']} | "
-            f"{r['clean']} | {r['degraded']} | {r['invalid']} |"
+            f"{r['clean']} | {r['ungeprueft']} | {r['degraded']} | {r['invalid']} |"
         )
     return "\n".join(lines) + "\n", rows
 

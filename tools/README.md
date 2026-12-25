@@ -169,6 +169,7 @@ python3 tools/bench/bench_compare.py --compare evidence/ALT evidence/NEU
 Jeder Messschritt trennt sauber zwischen **Programmlauf (`status`)** und **physikalischer Messqualität (`qualitaet` in `telemetry.csv`)**:
 
 - **`CLEAN`:** Kein Swap-Paging (`swap_io_seiten = 0`), CPU-Temperatur `< 88 °C`, ruhige Host-Last und (bei Durability-Crates) wirksames `fsync` auf echtem Blockgerät (`ext4`/`xfs`).
+- **`UNGEPRUEFT`:** Keine Störung beobachtet, aber eine Bedingung ist nicht prüfbar (z. B. Turbo-Zustand in VMs). Der Grund steht in `hinweise`; nur eingeschränkt belastbar.
 - **`DEGRADED`:** Leichtes Swap-Paging (`1..255` Seiten), thermische Spitze `>= 88 °C`, erhöhte Host-Last oder hohe Streuung (`CV > 30 %`). Die Zahlen zeigen die Größenordnung, taugen aber nicht für enge Regressions-Gates.
 - **`INVALID`:** Aktives Swap-Thrashing (`>= 256` Seiten) während der Messung oder wirkungsloses `fsync` (z. B. `tmpfs` / `eatmydata`) bei einem Durability-Crate.
 
