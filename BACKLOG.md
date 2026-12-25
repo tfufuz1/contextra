@@ -29,6 +29,14 @@ Release-Gate ist `SPEC §10` A-9 mit den Kriterien `L-1` bis `L-9` aus `SPEC §9
 
 Zum Abschluss: E2E-Abnahme `B-1003` gegen das Release-Binary (`L-9`).
 
+Befunde aus der CI zu `2b8b1bdb8` (Lauf `51743666288`, 2026-12-25), die in die Löschkette gehören und noch nicht behoben sind:
+
+| ID | Prio | Befund | Evidenz |
+| --- | --- | --- | --- |
+| `B-769` | P1 | **Windows: `erase` und `verify-erased` scheitern bei geöffneter Datenbank.** Der Byte-Scan (`crates/contextra/src/erase.rs`, `for_each_file`/`scan_needles`) öffnet und liest auch die gesperrten Dateien `.dirlock` und `LOCK`; Windows sperrt verbindlich (`os error 33`). Betroffen u. a. `ps_loeschen` (18 rot), `erase_batch`, CLI `verify_erased`, MCP `contextra_erase` und Fristlauf. | Verifiziert (CI), Ursache statisch geprüft |
+| `B-770` | P1 | **Store-Differentialtest rot (Linux, blockierend):** `differential_redb_under_memory_pressure_large_values` meldet `I/O error: No such file or directory`; Proptest-Saat `cc 68584e822884ba000a85577d93416190776a217650de3f00da8cb8ee2a6031de`. Lokal nicht nachgestellt, Zusammenhang mit `b442712a6` ungeprüft. | Verifiziert (CI) |
+| `B-771` | P2 | **Weitere rote Store- und Engine-Tests auf Windows** (`contextra-store --lib`, `--test core`, `--test fault`, `contextra-engine --test erase*`, `commit_*`, `contextra-crypto --test key_provider`), nur teilweise durch `B-769` erklärt. Miri im Sanitizer-Lauf vom 2026-12-21 scheiterte außerdem an `parking_lot_core 0.9.12`. | Verifiziert (CI), nicht analysiert |
+
 ## Aufträge des Besitzers: Stand und offene Arbeit (2026-12-25)
 
 **Hier beginnt jede neue Sitzung.** Diese Liste fasst alle Aufträge zusammen; Einzelheiten stehen im genannten Abschnitt oder Crate-Backlog. Sie wird mit jeder erledigten Aufgabe nachgeführt, erledigte Zeilen entfallen.
