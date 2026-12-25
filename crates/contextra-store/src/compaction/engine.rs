@@ -111,11 +111,18 @@ struct CompactionCommit {
     block_cache: Arc<BlockCache>,
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
     vfs: Arc<dyn Vfs>,
-    /// Bis die Eingaben entfernt oder vorgemerkt sind, entscheidet kein Siegel (`B-595`).
-    rewrite: RewritePermit,
+    /// Hält bis nach dem Entfernen der Eingaben.
+    permit: CompactionPermit,
 }
 
-type RewritePermit = crate::lsm::lock_order::Ranked<tokio::sync::OwnedRwLockReadGuard<()>>;
+/// Recht auf eine laufende Verdichtung. Es endet erst, wenn die Eingaben entfernt oder
+/// vorgemerkt sind.
+struct CompactionPermit {
+    /// Bis dahin entscheidet kein Siegel (`B-595`).
+    _rewrite: crate::lsm::lock_order::Ranked<tokio::sync::OwnedRwLockReadGuard<()>>,
+    /// Bis dahin beginnt keine zweite Verdichtung und kein Fristlauf meldet Erfolg (`L-4`).
+    _single: crate::lsm::lock_order::Ranked<tokio::sync::OwnedMutexGuard<()>>,
+}
 
 impl CompactionCommit {
     async fn run(mut self) -> Result<()> {
@@ -183,7 +190,7 @@ impl CompactionCommit {
                 }
             }
         }
-        drop(self.rewrite);
+        drop(self.permit);
         Ok(())
     }
 }
@@ -219,6 +226,9 @@ pub struct CompactionEngine {
     /// Gesetzt für die Engine eines Stores: trägt den Commit-Abschnitt (WP-T2).
     spawner: Option<crate::lsm::lifetime::StoreSpawner>,
     rewrite_gate: Arc<crate::lsm::lock_order::OrderedRwLock<()>>,
+    /// Höchstens eine Verdichtung je Engine: Zwei wählten dieselben Eingaben, und die
+    /// Verliererin meldete „nichts zu tun“, bevor die Gewinnerin die Dateien entfernt hat.
+    single_flight: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
 }
 
 impl CompactionEngine {
@@ -256,6 +266,18 @@ impl CompactionEngine {
                 crate::lsm::lock_order::RANK_REWRITE_GATE,
                 (),
             )),
+            single_flight: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
+                crate::lsm::lock_order::RANK_COMPACTION_GATE,
+                (),
+            )),
+        }
+    }
+
+    async fn permit(&self) -> CompactionPermit {
+        let single = Arc::clone(&self.single_flight).lock_owned().await;
+        CompactionPermit {
+            _single: single,
+            _rewrite: self.rewrite_gate.read_owned().await,
         }
     }
 
@@ -367,7 +389,34 @@ impl CompactionEngine {
         data_path: &std::path::Path,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<bool> {
-        let rewrite = self.rewrite_gate.read_owned().await;
+        let permit = self.permit().await;
+        self.compact_selected(sstables, data_path, cancel_token, permit)
+            .await
+    }
+
+    /// Verdichtet, wenn die Löschfrist es verlangt. `Ok(false)` heißt: Nichts ist überfällig
+    /// oder wählbar, und keine frühere Verdichtung hat noch Dateien zu entfernen.
+    pub(crate) async fn compact_expired(
+        &self,
+        sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
+        data_path: &std::path::Path,
+    ) -> Result<bool> {
+        let permit = self.permit().await;
+        let expired = self.has_expired(&sstables.read().await);
+        if !expired {
+            return Ok(false);
+        }
+        self.compact_selected(sstables, data_path, None, permit)
+            .await
+    }
+
+    async fn compact_selected(
+        &self,
+        sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
+        data_path: &std::path::Path,
+        cancel_token: Option<&tokio_util::sync::CancellationToken>,
+        permit: CompactionPermit,
+    ) -> Result<bool> {
         // 1. Select candidates under a single read-lock window.
         // Both candidate decision, Arc cloning, and full-compaction determination
         // happen atomically under one lock acquisition to prevent TOCTOU race conditions.
@@ -398,7 +447,7 @@ impl CompactionEngine {
             sstables,
             data_path,
             cancel_token,
-            rewrite,
+            permit,
         )
         .await
     }
@@ -412,7 +461,7 @@ impl CompactionEngine {
         sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
-        let rewrite = self.rewrite_gate.read_owned().await;
+        let permit = self.permit().await;
         let (mut input_ssts, is_full) = {
             let ssts = sstables.read().await;
             if ssts.len() < 2 {
@@ -424,7 +473,7 @@ impl CompactionEngine {
         input_ssts.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
 
         self.execute_compaction_for_candidates(
-            input_ssts, is_full, sstables, data_path, None, rewrite,
+            input_ssts, is_full, sstables, data_path, None, permit,
         )
         .await
     }
@@ -438,7 +487,7 @@ impl CompactionEngine {
         sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
     ) -> Result<bool> {
-        let rewrite = self.rewrite_gate.read_owned().await;
+        let permit = self.permit().await;
         let (start_key, end_key) = range.into_inner();
         let (mut input_ssts, is_full) = {
             let ssts = sstables.read().await;
@@ -469,7 +518,7 @@ impl CompactionEngine {
         input_ssts.sort_by_key(|sst| sst.metadata().max_seq & !TOMBSTONE_BIT);
 
         self.execute_compaction_for_candidates(
-            input_ssts, is_full, sstables, data_path, None, rewrite,
+            input_ssts, is_full, sstables, data_path, None, permit,
         )
         .await
     }
@@ -482,7 +531,7 @@ impl CompactionEngine {
         sstables: &Arc<crate::lsm::lock_order::OrderedRwLock<Vec<Arc<SstableReader>>>>,
         data_path: &std::path::Path,
         cancel_token: Option<&tokio_util::sync::CancellationToken>,
-        rewrite: RewritePermit,
+        permit: CompactionPermit,
     ) -> Result<bool> {
         crate::lsm::lock_order::operation(async move {
         // WPS-10: Eine gestagete SST bleibt bis zur Entscheidung über den Cutover eigenständig,
@@ -604,7 +653,7 @@ impl CompactionEngine {
             block_cache: Arc::clone(&self.block_cache),
             pending_delete: self.pending_delete.clone(),
             vfs: Arc::clone(&self.vfs),
-            rewrite,
+            permit,
         };
         // WP-T2: Manifest und Reader-Liste wechseln gemeinsam, auch wenn der Aufrufer
         // verworfen wird. Ohne Store (kein Spawner) läuft der Abschnitt inline.

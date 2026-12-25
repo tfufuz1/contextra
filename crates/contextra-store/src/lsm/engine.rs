@@ -392,10 +392,22 @@ impl LsmStorage {
                 return Err(ContextraError::Poisoned { cause });
             }
             let flush_res = self.flush().await;
+            // `L-4`: Der Abbruch unten träfe auch eine überfällige Verdichtung. Ein kurzlebiger
+            // Prozess entfernte den Rest dann bei keinem Aufruf.
+            let overdue = flush_res.is_ok()
+                && self
+                    .compaction_engine
+                    .has_expired(&self.sstables.read().await);
+            let deadline_res = if overdue {
+                self.run_deadline_maintenance().await
+            } else {
+                Ok(())
+            };
             let shut_res = self.pipeline.shutdown().await;
             self.wait_shutdown().await;
             self.lifetime.release_lock();
             flush_res?;
+            deadline_res?;
             shut_res
         })
         .await

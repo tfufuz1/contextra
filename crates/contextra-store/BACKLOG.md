@@ -213,6 +213,7 @@ Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand 
 - **Schnittstellen (additiv):** `CompactionConfig::tombstone_deadline` (Vorgabe 168 h), `LsmStorage::run_deadline_maintenance`.
 - **Kosten:** Reine Neuzugänge bleiben ungestempelt. Mit Ablösungen höchstens einmal je Frist der ganze Bestand. Nicht gemessen (`AB-5`).
 - **Patches `fade-1`** sind eingearbeitet. `fade-2b` (`Purged` schreibt nur betroffene Tabellen um) bleibt offen, gehört zu `B-535`/`AB-5`.
+- **Kurzlebige Prozesse:** `close` verdichtet Überfälliges, bevor es die Hintergrundarbeit abbricht; das kann das Schließen um eine Verdichtung verlängern.
 - **Belege:** `tests/core/loeschfrist.rs` (6), `compaction/tests/tombstone_deadline.rs`, `tests/fault/loeschkette_reste.rs::frist_entfernt_geloeschte_manifeste_ohne_erase`.
 
 ### `B-542` — Miri-Markierung für fremde Testmodule (P0-Rest)
@@ -337,7 +338,8 @@ Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand 
 
 **Journal der Löschaufträge (`B-564`, 2026-12-25).** Nur `forget_completed` verwirft beendete Pläne; `complete` verdichtet nicht mehr. Offene und unbestätigte Pläne zählen gemeinsam gegen `max_open_jobs` (64), darüber liefert `accept` `Busy`; die Engine holt dann die Folgeschritte nach. Grenze: 64 Pläne zu je höchstens 1 MiB Schlüsselmustern. Wer den Kern direkt treibt, muss `forget_completed_erasures` aufrufen. Tests `core::erasure_kernel_e2e::{journalverdichtung_behaelt_unbestaetigte_plaene, unbestaetigte_plaene_sind_begrenzt}` (vor dem Fix rot).
 
-**Flackernder Löschtest (Befund 2026-12-25, offen).** `fault::loeschkette_reste::frist_entfernt_geloeschte_manifeste_ohne_erase` (`L-4`, `B-593`) scheitert einzeln in etwa zwei von drei Läufen, auch auf `dc01707bf`: URI und Inhalts-Hash liegen nach `run_deadline_maintenance` noch in `sst-…0001.sst`. Ursache ungeklärt, ein echter Fristrest ist nicht ausgeschlossen.
+**Flackernder Löschtest: behoben 2026-12-25 (`B-593`, `L-4`), Ursache war ein echter Löschrest.** Die Verdichtung beim Öffnen (`run_loop`) und `run_deadline_maintenance` wählten gleichzeitig dieselben Tabellen (instrumentiert gemessen). Verlor die Wartung beim Katalogtausch, meldete sie `Ok`, während die Gewinnerin die alte Datei noch nicht entfernt hatte. Zusätzlich brach `close` eine laufende Fristverdichtung ab; ein kurzlebiger Prozess entfernte den Rest dann bei keinem Aufruf (kein Produktaufrufer von `run_deadline_maintenance`). Behebung: höchstens eine Verdichtung je Engine (`CompactionEngine::single_flight`, Rang 40, gehalten bis die Eingaben entfernt oder vorgemerkt sind), der Fristlauf prüft die Überfälligkeit unter dieser Sperre, `close` holt Überfälliges nach und meldet dessen Fehler. Belege: `tests/fault/loeschkette_reste.rs::{frist_meldet_erfolg_erst_nach_dem_entfernen,frist_ueberlebt_kurzlebigen_prozess}`, beide vor der Behebung rot.
+Offen (nur am Code gelesen, nicht gemessen): (1) Scheitert das `unlink` oder hält ein Lease die Datei, bleibt sie in `PendingDelete`, und der Fristlauf meldet trotzdem `Ok`. (2) Ist nach `DEADLINE_PASSES` noch etwas überfällig (`MergeOperator`-Fehler) oder schiebt ein Snapshot auf, ist das Ergebnis ebenfalls `Ok`. (3) `Drop` ohne `close` holt nichts nach.
 
 **Katalog-Version (`ACT8`).** `PutManifest` zählt `max(Katalog oder version_floor + 1, Version im Manifest)`: Nach Absturz zwischen WAL-Schnitt und `MANIFEST`-Satz kennt der Replay die Quelle noch, die Zulassung hatte sie schon vergessen.
 

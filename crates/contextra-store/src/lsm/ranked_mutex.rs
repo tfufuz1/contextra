@@ -348,6 +348,7 @@ const fn entry(name: &'static str, rank: u8, io_under_lock: bool) -> LockEntry {
 /// [`RankedMutex`]/[`RankedRwLock`] umgestellt sind, prüft `lock_order` die alten Ränge zur
 /// Laufzeit.
 pub const LOCK_INVENTORY: &[LockEntry] = &[
+    entry("CompactionEngine::single_flight", 7, true),
     entry("LsmPins::counts", 8, true),
     entry("LsmStorage::rewrite_gate", 9, true),
     entry("LsmStorage::flush_mutex", 10, true),
@@ -398,6 +399,15 @@ pub const LOCK_INVENTORY: &[LockEntry] = &[
 
 /// Am Code beobachtete Schachtelungen `(gehalten, darunter genommen)`.
 pub const NESTINGS: &[(&str, &str)] = &[
+    (
+        "CompactionEngine::single_flight",
+        "LsmStorage::rewrite_gate",
+    ),
+    (
+        "CompactionEngine::single_flight",
+        "LsmStorage::catalog_mutex",
+    ),
+    ("CompactionEngine::single_flight", "LsmStorage::sstables"),
     ("LsmPins::counts", "SnapshotRegistry::active"),
     ("LsmStorage::rewrite_gate", "LsmStorage::flush_mutex"),
     ("LsmStorage::rewrite_gate", "LsmStorage::catalog_mutex"),

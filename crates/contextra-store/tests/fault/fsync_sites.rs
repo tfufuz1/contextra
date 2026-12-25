@@ -54,6 +54,10 @@ pub(crate) struct Hooks {
     zero_write_released: AtomicBool,
     /// Zahl der Sync-Versuche auf WAL-Dateien, auch der gescheiterten.
     wal_syncs: AtomicUsize,
+    /// Haltepunkt vor dem Anlegen oder Beschreiben einer Datei.
+    pub(crate) hold_create: Hold,
+    /// Haltepunkt vor dem `unlink` einer Datei.
+    pub(crate) hold_remove: Hold,
     /// Mit `advise_dontneed` freigegebene Bereiche (Dateiname, Offset, Länge).
     advised: parking_lot::Mutex<Vec<(String, u64, u64)>>,
 }
@@ -72,6 +76,53 @@ impl Hooks {
         if hit {
             self.zero_write_held.store(true, Ordering::SeqCst);
             while !self.zero_write_released.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+}
+
+/// Haltepunkt: Die erste passende Operation bleibt stehen, bis der Test sie freigibt.
+#[derive(Debug, Default)]
+pub(crate) struct Hold {
+    armed: parking_lot::Mutex<Option<&'static str>>,
+    held: AtomicBool,
+    released: AtomicBool,
+}
+
+impl Hold {
+    /// Hält die nächste Operation auf einer Datei an, deren Name `part` enthält.
+    pub(crate) fn arm(&self, part: &'static str) {
+        *self.armed.lock() = Some(part);
+    }
+
+    pub(crate) fn release(&self) {
+        self.released.store(true, Ordering::SeqCst);
+    }
+
+    /// Wartet, bis eine Operation am Haltepunkt steht.
+    pub(crate) async fn reached(&self) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !self.held.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("Haltepunkt erreicht");
+    }
+
+    fn pass(&self, name: &str) {
+        let hit = {
+            let mut armed = self.armed.lock();
+            let hit = armed.is_some_and(|part| name.contains(part));
+            if hit {
+                *armed = None;
+            }
+            hit
+        };
+        if hit {
+            self.held.store(true, Ordering::SeqCst);
+            while !self.released.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
@@ -172,6 +223,9 @@ impl Vfs for HookVfs {
                 return Err(ContextraError::Io(io::Error::other("injected open")));
             }
         }
+        if opts.write {
+            self.hooks.hold_create.pass(&name);
+        }
         Ok(Box::new(HookFile {
             inner: self.inner.open(path, opts)?,
             hooks: Arc::clone(&self.hooks),
@@ -205,6 +259,7 @@ impl Vfs for HookVfs {
         if fail.is_some_and(|part| path.to_string_lossy().contains(part)) {
             return Err(ContextraError::Io(io::Error::other("injected unlink")));
         }
+        self.hooks.hold_remove.pass(&path.to_string_lossy());
         self.inner.remove_file(path)
     }
     fn list_dir(&self, dir: &Path) -> Result<Vec<String>> {

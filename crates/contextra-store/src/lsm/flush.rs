@@ -51,6 +51,10 @@ impl LsmStorage {
             .compaction_engine
             .maybe_compact(&self.sstables, &self.config.path)
             .await;
+        self.degrade_on_enospc(res).await
+    }
+
+    async fn degrade_on_enospc(&self, res: Result<bool>) -> Result<bool> {
         if let Err(ref err) = res {
             if crate::lsm::ops::compaction::is_enospc_error(err) {
                 self.pipeline.set_read_only_degraded(true).await;
@@ -63,8 +67,9 @@ impl LsmStorage {
     /// Ein Durchlauf der Löschfrist (`INV-DELETE-5`): flusht eine MemTable, die die halbe Frist
     /// alt ist, und verdichtet, was überfällig ist.
     ///
-    /// Der Hintergrundtakt des Stores tut dasselbe; kurzlebige Aufrufer rufen es vor dem
-    /// Schließen auf. Ein Lese-Snapshot unter dem Grabstein schiebt die Verdichtung auf.
+    /// Wartet eine laufende Verdichtung ab; bei `Ok` sind auch deren Eingaben entfernt oder zum
+    /// Entfernen vorgemerkt. [`LsmStorage::close`] holt Überfälliges selbst nach.
+    /// Ein Lese-Snapshot unter dem Grabstein schiebt die Verdichtung auf.
     ///
     /// # Errors
     /// Flush- und Verdichtungsfehler.
@@ -73,10 +78,12 @@ impl LsmStorage {
         flush_overdue(&self.flush_ctx, self.config.compaction.tombstone_deadline).await?;
         // Beschränkt, falls ein Merge eine Altfassung behalten muss (`MergeOperator`-Fehler).
         for _ in 0..DEADLINE_PASSES {
-            let overdue = self
+            self.pipeline.ensure_unpoisoned()?;
+            let res = self
                 .compaction_engine
-                .has_expired(&self.sstables.read().await);
-            if !overdue || !self.maybe_compact().await? {
+                .compact_expired(&self.sstables, &self.config.path)
+                .await;
+            if !self.degrade_on_enospc(res).await? {
                 break;
             }
         }

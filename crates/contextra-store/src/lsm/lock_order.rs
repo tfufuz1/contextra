@@ -6,6 +6,7 @@
 //!
 //! | Rang | Konstante | Instanz |
 //! |---|---|---|
+//! | 40 | [`RANK_COMPACTION_GATE`] | `CompactionEngine::single_flight` |
 //! | 50 | [`RANK_REWRITE_GATE`] | `LsmStorage::rewrite_gate` |
 //! | 100 | [`RANK_FLUSH_MUTEX`] | `LsmStorage::flush_mutex` |
 //! | 150 | [`RANK_ERASURE_KERNEL`] | `StoreErasureKernel::state` |
@@ -28,6 +29,7 @@
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
+pub const RANK_COMPACTION_GATE: u32 = 40;
 pub const RANK_REWRITE_GATE: u32 = 50;
 pub const RANK_FLUSH_MUTEX: u32 = 100;
 pub const RANK_ERASURE_KERNEL: u32 = 150;
@@ -41,7 +43,8 @@ pub const RANK_ERASURE_GATE: u32 = 960;
 pub const RANK_SNAPSHOT_REGISTRY: u32 = 970;
 
 /// Alle Ränge in aufsteigender Reihenfolge.
-pub const ALL_RANKS: [u32; 11] = [
+pub const ALL_RANKS: [u32; 12] = [
+    RANK_COMPACTION_GATE,
     RANK_REWRITE_GATE,
     RANK_FLUSH_MUTEX,
     RANK_ERASURE_KERNEL,
@@ -74,6 +77,14 @@ pub struct LockInventoryEntry {
 
 /// Vollständiges Lock-Inventar aller geordneten Sperren in `contextra-store` (S-07).
 pub const LOCK_INVENTORY: &[LockInventoryEntry] = &[
+    LockInventoryEntry {
+        name: "CompactionEngine::single_flight",
+        rank: RANK_COMPACTION_GATE,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: true,
+        notes: "Höchstens eine Verdichtung, bis ihre Eingaben entfernt sind (`L-4`)",
+    },
     LockInventoryEntry {
         name: "LsmStorage::rewrite_gate",
         rank: RANK_REWRITE_GATE,

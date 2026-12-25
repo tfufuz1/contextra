@@ -920,3 +920,71 @@ async fn frist_entfernt_geloeschte_manifeste_ohne_erase() {
     assert_eq!(live(&disk), Vec::new());
     store.close().await.expect("close");
 }
+
+/// Metadaten, die der Fristlauf ohne `erase` aus dem Schreibweg entfernen muss.
+fn live_metadata(disk: &Disk) -> Vec<(String, &'static str)> {
+    let metadata: Vec<_> = canaries()
+        .into_iter()
+        .filter(|(label, _)| matches!(*label, "URI" | "Inhalts-Hash"))
+        .collect();
+    hits(disk, &metadata)
+        .into_iter()
+        .filter(|(file, _)| !file.contains('/'))
+        .collect()
+}
+
+/// Konfiguration eines Starts acht Tage nach dem Löschen.
+async fn overdue_store(disk: &Disk) -> LsmConfig {
+    let store = filled(disk, false).await;
+    assert!(!live_metadata(disk).is_empty(), "Positivkontrolle");
+    store.close().await.expect("close");
+    let now = SystemClock::new();
+    let later = contextra_ports::Clock::now_unix_nanos(&now) + 8 * 24 * 3_600 * 1_000_000_000;
+    let mut cfg = config(disk, false);
+    cfg.env.clock = Arc::new(contextra_testkit::ManualClock::new(later));
+    cfg
+}
+
+/// Die Verdichtung beim Öffnen hat die Tabellenliste schon getauscht, die alte Datei aber noch
+/// nicht entfernt: Der Fristlauf darf erst danach Erfolg melden (`L-4`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_meldet_erfolg_erst_nach_dem_entfernen() {
+    let disk = Disk::new();
+    let cfg = overdue_store(&disk).await;
+    disk.vfs.hooks.hold_remove.arm("sst-0000000000000001.sst");
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
+        .await
+        .expect("open");
+    disk.vfs.hooks.hold_remove.reached().await;
+
+    let mut run = Box::pin(store.run_deadline_maintenance());
+    let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut run).await;
+    let rest = live_metadata(&disk);
+    disk.vfs.hooks.hold_remove.release();
+    assert!(early.is_err(), "Erfolg gemeldet, Rest: {rest:?}");
+    run.await.expect("maintain");
+    assert_eq!(live_metadata(&disk), Vec::new());
+    store.close().await.expect("close");
+}
+
+/// Ein kurzlebiger Prozess schließt, während die Fristverdichtung beim Öffnen noch läuft: Sie
+/// darf dabei nicht abgebrochen werden, sonst bliebe der Rest über jeden Aufruf hinweg (`L-4`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frist_ueberlebt_kurzlebigen_prozess() {
+    let disk = Disk::new();
+    let cfg = overdue_store(&disk).await;
+    disk.vfs.hooks.hold_create.arm("sst-");
+    let store = LsmStorage::open_with_applier(cfg, Arc::new(DeltaApplier::default()))
+        .await
+        .expect("open");
+    disk.vfs.hooks.hold_create.reached().await;
+
+    let hooks = Arc::clone(&disk.vfs.hooks);
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        hooks.hold_create.release();
+    });
+    store.close().await.expect("close");
+    release.await.expect("release");
+    assert_eq!(live_metadata(&disk), Vec::new());
+}
