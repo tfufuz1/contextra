@@ -10,7 +10,6 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-862` | P2 | `erase`/`delete` enden im Klartextspeicher mit `0` und `stage=purged`, wenn der Plattenscan nichts prüfen konnte (`disk_check=not_possible:not_confirmed|text_too_short|shared_text`); `verify-erased` meldet dann `unscanned`, Exit `7`. Widerspruch zu `L-5`; die Stufe kommt aus `contextra/src/erase.rs:check_disk`, `purge` ohne Arbeit muss `0` bleiben. | `contextra` | `L-5`, `D-230` | Statisch geprüft |
 | `B-851` | P2 | CLI-Löschbefehl und Nachweis vereinheitlichen (`SPEC §9.3`): `delete` = logisches Retire, `erase <quelle> --stage purged` = physisches Löschen, `verify-proof <datei> --pubkey <datei>` (1.0), `export`/`import` (HPKE, 1.0), Exit-Code `8` mit `verify-proof` vergeben. | `B-301`, `B-302` | `D-203` | Soll |
 | `B-852` | P2 | `contextra doctor` um Linux-Hardware-Prüfungen (`/proc/mounts` `barrier=1`/`data=ordered`, `/sys/block/<dev>/queue/fua`, NVMe-VWC, `fsync`-Latenzprobe `< 20 µs`, RTC-/NTS-Prüfung in `Regulated`) erweitern. | `B-203` | `D-201`, `D-203` | Soll |
 | `B-857` | P3 | Schlüssel auf unverschlüsseltem Bestand meldet der Store als `UnsupportedStoreVersion` „verschlüsselter Store ohne keys.hdr“ (`contextra-store/src/lsm/recovery.rs:preflight`), was in die Irre führt. CLI/MCP ergänzen nur einen Hinweis (`contextra-mcp/src/key_source.rs:explain_open_error`). | `store` | Audit F4 | Statisch geprüft |

@@ -83,6 +83,7 @@ Vorgabe ist `Reject`: Die Löschung wird abgewiesen, solange Ableitungen bestehe
 | Signal | Bedeutung und Reaktion |
 | --- | --- |
 | Exit `7` von `erase`, `purge`, `verify-erased` | Reste, offen oder nicht belegt: Löschung **nicht** als erledigt melden |
+| `stage` `purging` trotz `occurrences` 0, `disk_check` `not_possible:…` (Klartextspeicher) | Nach einer Quelle konnte nicht gesucht werden (Text geteilt, zu kurz oder unbestätigt). Nicht als erledigt melden; `verify-erased` je Quelle zeigt den Beleg (`B-862`) |
 | `stage` nicht `purged` (auch leer), `disk_check` nicht `sample_clean`, `basis=seal` | Ergebnis und Grundlage prüfen und mit festhalten |
 | `contextra doctor`: `open_erasures`, `pending_documents`, `outstanding_files`, `stuck_documents` ungleich 0 | Offene Löschung; `erase --resume`. `stuck_documents` braucht Eingriff |
 | `contextra doctor`: `oldest_retired_at_ms` älter als die Frist, `retired_age_unknown` über 0 | Fristlauf fehlt. `doctor` endet dann mit `7` (`D-230`, `crates/contextra-cli/src/commands.rs`, `doctor_exit`) |
