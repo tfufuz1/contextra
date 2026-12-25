@@ -141,6 +141,8 @@ python3 tools/ctx.py checks             # alle schnellen Gates ohne Cargo
 python3 -m unittest discover -s tools/tests
 ```
 
+**Google Colab** (vollständig messen, Kompatibilität prüfen): `tools/bench/colab_bench.py` über den MCP-Server `colab-mcp`, Ablauf in [`tools/bench/README.md`](tools/bench/README.md).
+
 ## Kontext schonen
 
 - Erst mit `rg` suchen, dann nur nötige Zeilenbereiche lesen.

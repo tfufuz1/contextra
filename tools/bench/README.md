@@ -14,6 +14,31 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 
 ---
 
+## Google Colab (`colab_bench.py`)
+
+Vollständige Messung und Kompatibilitätsprüfung auf einer Colab-VM. `bench_all.py` läuft dort unverändert; `colab_bench.py` klont das Repo, entkoppelt den Lauf vom Notebook und spiegelt die Ergebnisse nach Drive.
+
+Claude bedient Colab über den MCP-Server `colab-mcp` (`.mcp.json`):
+
+1. Der Mensch meldet sich im Browser bei Colab an, wählt **Laufzeit → Laufzeittyp ändern** (CPU-Kerne und RAM zählen, die GPU wird nicht genutzt) und verbindet. Beides kann der MCP-Server nicht.
+2. Für flüchtigkeitsfeste Ergebnisse in einer Zelle `from google.colab import drive; drive.mount('/content/drive')` ausführen (Zustimmung im Browser).
+3. `open_colab_browser_connection`, dann in Code-Zellen:
+
+```sh
+!curl -sSfL https://raw.githubusercontent.com/tfufuz1/contextra/main/tools/bench/colab_bench.py -o /content/colab_bench.py
+!python3 /content/colab_bench.py start          # Kompatibilitätsmatrix, danach bench_all im Profil max
+!python3 /content/colab_bench.py warten         # höchstens 9 Minuten je Aufruf, unter dem MCP-Zeitlimit
+!python3 /content/colab_bench.py paket          # tar.gz; herunterladen: from google.colab import files; files.download(...)
+```
+
+- **Stand:** gemessen wird, was auf GitHub liegt (`--ref` wählt Branch oder Commit). Lokale Commits vorher pushen.
+- **Teile:** `--teile kompat` (Gates, jedes Feature einzeln, aarch64 samt Tests unter QEMU, musl, stabiler Compiler) oder `--teile bench`. Optionen nach `--` gehen an `bench_all.py`, z. B. `-- --profil smoke` für einen Funktionstest.
+- **Abbruch:** `start --fortsetzen` setzt bei gleichem Commit fort; grüne Matrix-Schritte werden übersprungen. Nach einem Zurücksetzen der Laufzeit geht das nur mit Drive.
+- **Aussagekraft:** QEMU prüft aarch64 funktional, nicht die Geschwindigkeit und nicht den Jetson-Kernel. Messwerte einer VM sind keine Baseline für den Entwicklungsrechner.
+- Nach dem Lauf die Laufzeit trennen und löschen, sie verbraucht sonst weiter Compute Units.
+
+---
+
 ## Die 6 Werkzeuge im Überblick
 
 | Werkzeug | Zweck | Typischer Aufruf |
