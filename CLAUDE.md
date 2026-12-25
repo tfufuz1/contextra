@@ -12,6 +12,8 @@ Jeder Implementierungsauftrag läuft in einem eigenen Worktree (`tools/cc/worktr
 
 ## Einstieg
 
+Zuerst Wurzel-[`BACKLOG.md`](BACKLOG.md), Abschnitt „Aufträge des Besitzers“: alle Aufträge, Stand und nächste Schritte.
+
 1. `python3 tools/backlog.py <crate>` zeigt, was in einem Crate jetzt begonnen werden kann (ohne Argument: überall).
 2. `BACKLOG.md` des Crates lesen: Aufgaben, Prüfbefehl, Wissen für Änderungen.
 3. Parallel arbeitende Agenten: ein Agent je Crate, Regeln in der Wurzel-[`BACKLOG.md`](BACKLOG.md) unter „Parallel arbeiten“.

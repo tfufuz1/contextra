@@ -29,6 +29,75 @@ Release-Gate ist `SPEC §10` A-9 mit den Kriterien `L-1` bis `L-9` aus `SPEC §9
 
 Zum Abschluss: E2E-Abnahme `B-1003` gegen das Release-Binary (`L-9`).
 
+## Aufträge des Besitzers: Stand und offene Arbeit (2026-12-25)
+
+**Hier beginnt jede neue Sitzung.** Diese Liste fasst alle Aufträge zusammen; Einzelheiten stehen im genannten Abschnitt oder Crate-Backlog. Sie wird mit jeder erledigten Aufgabe nachgeführt, erledigte Zeilen entfallen.
+
+### Die Aufträge
+
+| Nr. | Auftrag | Maßgeblich | Stand |
+| --- | --- | --- | --- |
+| 1 | Contextra 1.0 produktionsreif: Wellen 0 bis 6 mit Sonnet-Implementierern, Haiku-Zuarbeit, Review-Gate. Priorität Löschkette → Dauerhaftigkeit → Retrieval → Altlasten | „Wellen-Protokoll“ | Welle 1 läuft |
+| 2 | Vollständige Löschkette (Gate A-9): `AP0` bis `AP8`, `L-1` bis `L-9`, je mit Rot-Probe | „Auftrag Löschkette“, `SPEC §9.2.1` | `AP3` Teilschritt 3 von 8 |
+| 3 | Löschung nach dem Prüfbericht sauber dokumentieren und implementieren | „Maßnahmen aus dem Prüfbericht“, `docs/kontext/pruefbericht-2026-12-24.md` (lokal) | offen, s. u. |
+| 4 | Google Colab einbinden, System vollständig test- und messbar machen | [`tools/bench/README.md`](tools/bench/README.md) „Google Colab“, `B-49` | Verbindung steht, noch kein Lauf nachgewiesen |
+| 5 | Push nach erledigten Aufgaben ohne Rückfrage | `D-228` (Nachtrag) | gilt |
+
+Vorgaben, die für alles gelten: Implementierung läuft ohne Rückfragen weiter; Testläufe sind dem Besitzer zu langsam (granular prüfen, Workspace-Läufe nur als Wellenabschluss); Erfolg nie ohne Nachweis; Berichte trennen Verifiziert, Statisch geprüft, Soll, Ungeprüft.
+
+### Nächste Sitzung: zuerst das (Stand Sitzungsende 2026-12-25)
+
+**Ziel des Besitzers:** `tools/bench/bench_all.py` läuft in Colab, um das System maximal zu messen und zu testen (`B-49`). Dafür wird alles Nötige fertiggestellt.
+
+**A. Fristfix abschließen (vor der Messung, damit der Endstand gemessen wird).** Branch `wt/frist-pending`, Worktree `../contextra-wt/frist-pending`, Zwischenstand `5787088a0`, **nicht abgenommen**. Ziel: `run_deadline_maintenance` und `close` melden keinen Erfolg, solange überfällige oder vorgemerkte Dateien liegen. Laut Agent bestanden (auf seinem Stand, nicht nachgeprüft): Store `lib`, `core`, `fault`; Engine-Tests; Doku- und Erasure-Gates. Offen: `contextra-cli` (Lauf beim Sitzungsende abgebrochen), `contextra`, `contextra-mcp`, beide `clippy`-Läufe, `fmt`, Diff-Review (neue Semantik von `close` und CLI-Exit-Codes prüfen; der Test `l01_neustart_setzt_ohne_aufruf_fort` war zwischenzeitlich rot, `erase_recovery.rs` wurde angepasst: prüfen, dass er nicht abgeschwächt ist). Dann `git rebase main`, Gates, `tools/cc/worktree.sh fertig frist-pending`, `weg`, pushen.
+
+**B. Rechner vorbereiten.** Claude Code neu gestartet haben (der Colab-Server erbte sonst `BROWSER=chromium`; Browser ist nur Firefox). Besitzer, mit Passwort: `BROWSER=firefox` in `/etc/environment` und `update-alternatives` für `x-www-browser`/`gnome-www-browser` auf `/usr/bin/firefox`.
+
+**C. Colab-Lauf.**
+1. `open_colab_browser_connection` (öffnet den Tab).
+2. Besitzer im Browser: **Laufzeit verbinden** (CPU, möglichst viele Kerne und viel RAM; GPU ungenutzt) und in einer Zelle `from google.colab import drive; drive.mount('/content/drive')` zustimmen.
+3. Erst `!echo ok` in einer Zelle. Am 2026-12-25 antwortete zweimal keine Zelle (nach 600 s abgebrochen); Ursache ungeklärt (Laufzeit nicht verbunden oder blockierende Startzelle). Ohne Antwort nichts starten.
+4. Läuft schon ein Lauf (`!pgrep -af colab_bench`, `!python3 /content/colab_bench.py status`), keinen zweiten starten.
+5. Sonst:
+   ```sh
+   !curl -sSfL https://raw.githubusercontent.com/tfufuz1/contextra/main/tools/bench/colab_bench.py -o /content/colab_bench.py
+   !python3 /content/colab_bench.py start --teile kompat,bench --profil max
+   !python3 /content/colab_bench.py warten    # wiederholen, je höchstens 9 Minuten
+   !python3 /content/colab_bench.py paket
+   ```
+   Gemessen wird nur, was auf GitHub liegt. Funktionstest vorab: `-- --profil smoke`. Abbruch: `start --fortsetzen`.
+6. Ergebnisse: `/content/colab-bench/evidence/lauf-*/` (Matrix `kompat/kompat.md`). Jeden roten Schritt als Befund mit Kennung ins Crate-Backlog, beheben, neu messen, bis alles grün oder begründet offen ist. Danach Laufzeit trennen und löschen.
+
+**Parallel ohne Colab:** `B-1004` (roter E2E-Test) mit aktuellem Release-Binary neu laufen lassen.
+
+### Danach: nächste Schritte in dieser Reihenfolge
+
+1. **Frage an den Besitzer:** Soll der Wortlaut des Prüfberichts (`docs/kontext/pruefbericht-2026-12-24.md`) ins öffentliche Repository? Bis dahin nicht committen.
+2. **`AP3` Teilschritte 4 bis 8** (`D-229`): Leser, Schreiber, Journal/HNSW/WAL-Schlüssel (`B-596`, `B-304`), verwaiste DEKs, Aktivierung.
+3. **`AP4`** LegalHold vor jedem Widerruf (`Restricted`, Rust-API, CLI, MCP).
+4. **`AP5`** Widerruf und `DeletionProof` v4, `verify-proof`; darin Algorithmus-Kennung `B-313` **vor** dem Einfrieren des Formats und Negativprobe `B-314`.
+5. **`AP6`** `drop_collection` und Mandant über denselben Journalautomaten; `DerivedPolicy::Keep` absichern (`B-765`).
+6. **`AP7`** Schnittstellen: `Regulated` wählbar (`B-598`, `B-812`), neue Felder in MCP (`B-813`), `B-810`, `B-811`, `B-851`, Frist-Reste (`B-761`), Beleg-Frist (`B-764`).
+7. **`AP8`** Abnahme: Testplan `T-01` bis `T-12` automatisiert (`B-1005`), `SIGKILL`-Matrix (`B-1003`), roter E2E-Test (`B-1004`, neuer Lauf mit aktuellem Binary steht aus), `AB-6` messen (`B-590`).
+8. **Welle 1 abschließen:** Workspace-Gate, `fault`, Loom, `deny`, E2E; Rot-Proben der alten `DR`-Commits (Rest von Welle 0).
+9. **Wellen 2 bis 6** laut Wellen-Protokoll.
+
+Weitere offene Löschpunkte außerhalb dieser Reihe: `B-599` (alte Generation nach `CompactCutover`, vor `AP6` prüfen), `B-748` (Engine-Reste), `B-760` (Plattenscan bleibt Stichprobe), `B-766` (keine Personensuche, in der Betriebsanleitung benennen).
+
+### Aus dem Prüfbericht, über die `AP` hinaus
+
+- **Hersteller, empfohlen:** optionaler Wartungs-Worker für die Fristen; Umbau auf `Single-Truth-8R` (Welle 2 und später); hybride Signaturen nach `B-313`.
+- **Hersteller, optional:** Traversal-Audit für HNSW und PII-Filter vor dem Embedding (nicht eingeplant, nach 1.0); signiertes Abgleich-Manifest gegen Wiederherstellungen (heute macht eine zurückgespielte Sicherung Löschungen rückgängig).
+- **Werbeaussagen (Abschnitt 7):** `README.md` und Produkttexte vor jeder Freigabe dagegen prüfen; „DSGVO-konform“, „zertifiziert“, „rückstandsfrei“ und „automatische Fristen“ sind unzulässig.
+
+### Nur der Besitzer kann das
+
+- **Entscheiden (`D-229`, vor `AP5`):** Reichweite von `crypto_erased`; Sicherungs- und Wiederherstellweg für `keys/subjects*.kdb`; reichen 519.178 Dokumente je Store?
+- **Beauftragen:** externes Code- und Kryptografie-Audit; die acht Rechtsfragen aus Abschnitt 8 des Berichts an eine Fachanwaltschaft.
+- **Betrieb (Abschnitt 5 A, Nr. 6 bis 9):** Zuordnung Person → Dokumente, externer Fristen-Scheduler mit Alarm, Schlüssel und Sicherungen trennen, OS härten, DSFA und Löschkonzept.
+- **Prüfen:** 713 uncommittete Löschungen unter `evidence/` im Hauptarbeitsbaum, nicht von den Agenten; Agenten fassen sie nicht an.
+- **Colab:** Laufzeit im Browser verbinden und Drive freigeben (beides kann der MCP-Server nicht).
+
 ## Parallel arbeiten
 
 1. Jeder Auftrag läuft in einem eigenen Worktree (`D-228`, `tools/cc/worktree.sh`). Ein Agent bearbeitet genau ein Crate und ändert nur dessen Verzeichnis. Braucht er etwas aus einem anderen Crate, trägt er dort eine Zeile ein und nimmt sich den nächsten Eintrag.
@@ -93,7 +162,7 @@ Normativ zusätzlich: `D-203`, `D-215`, `D-216`, `D-221`, `D-222`, `D-225`, `D-2
 
 | `AP` | Inhalt | Kriterien, Kennungen | Stand |
 | --- | --- | --- | --- |
-| `AP0` | Realitätsabgleich: Lösch-Tests aller Crates, E2E, `erasure_gates.py`; Matrix `L-x → Test → Status`; je `AP` Dateien, Testweg, Risiken | alle | läuft (Teil von Welle 0) |
+| `AP0` | Realitätsabgleich: Lösch-Tests aller Crates, E2E, `erasure_gates.py`; Matrix `L-x → Test → Status`; je `AP` Dateien, Testweg, Risiken | alle | Engine- und Store-Teil erfasst (s. u.) |
 | `AP1` | Nachweis-Harness: {Klartext, verschlüsselt} × {selber Prozess, Neustart, Abbruch an jeder mutierenden I/O und `SIGKILL`}, Kanarie je Schicht mit Positivkontrolle (auch `IndexCache`, HNSW, Vektoren, Ableitungen, Temp, Quarantäne, `orphan/`). Verschlüsselt zählt keine Bytesuche, sondern entschlüsselnde Strukturscanner plus Schlüssel-/Metadatenprüfung. Vorhandenes erweitern (`store/tests/fault/loeschkette_reste.rs`, `engine/tests/erase_recovery.rs`); die Matrix wächst mit jedem `AP` | `L-1`, `L-2`, `L-3` | erledigt ohne `SIGKILL` (`03e4b75d8`, `450b2b4da`); wächst mit jedem `AP` |
 | `AP2` | Reste und Frist: Grabsteine und Altfassungen stempeln und fristgerecht verdichten, auch ruhend und über Neustarts; `Regulated` = 24 h wählbar; simulierte Uhr, Rücksprung verschiebt die Frist nicht unbegrenzt. Altbestand `ACT7`, Ausnahmen über Abbruch, `verify_erased` für eigene `DocKey`s. `B-760`: Vollabdeckung mit begrenztem RAM (Streaming-Scan) prüfen, sonst heißt das Ergebnis überall `sample_clean` und die Grenze steht in der SPEC | `L-3`, `L-4`, `L-5`; `B-593`, `B-761`, `B-812`, `B-575`, `B-742`, `B-762`, `B-763`, `B-760` | integriert, Reste offen (`475a9ce07`, s. unten) |
 | `AP3` | **DEK je Dokument im Schreibpfad**, Voraussetzung für `L-7`. Zuerst Entscheidungsdatei: `KIND_DOCUMENT` je Dokument (Subjekt-DEK nur mit Subjektzuordnung in der API); jede Persistenzstelle kanonischer Nutzdaten mit Schutzart gelistet, unklassifiziert ist ein Fehler, geteilte Indizes bleiben Store-DEK plus Bereinigung (`D-203`); DEK dauerhaft vor dem ersten Chiffrat, verwaiste einsammeln; Sammelanlage `ensure_keys` mit Messung vorher/nachher; typisierter Fehler vor der Obergrenze aus `MAX_SLOT_ENTRIES`/`MAX_ROOT_ENTRIES`/`MAX_LEAVES`; Format-Flag, alte Leser fail-closed, Altdaten ohne DEK nie `crypto_erased`; Upsert, Verdichtung und Cutover kopieren das Chiffrat mit demselben DEK. `B-304` (SSTable-AAD) im selben Formatschritt | `L-7`; `B-308`, `B-304` | läuft: `D-229` (`ef8d3f245`), Teilschritt 1 `ensure_keys` (`1ea711abe`), 2 Registratur für neue Stores (`91d262c2b`), 3 Codecs und Fassade (`5fe57e4bb`); weiter mit Teilschritt 4. Vorher `B-767`, `B-564`, `B-746` |
@@ -103,7 +172,7 @@ Normativ zusätzlich: `D-203`, `D-215`, `D-216`, `D-221`, `D-222`, `D-225`, `D-2
 | `AP7` | Schnittstellen: Fassade, CLI, MCP melden gleiche Stufen, Grundlage (`basis`), Ausnahmen und `Unscanned`; CLI `--stage crypto-erased`, `verify-proof <datei> --pubkey <datei>`, Exit-Codes nach `SPEC §9.3`; MCP `contextra_erase` mit `scope`, `drop_collection`, `B-810` entscheiden, `B-811`; `--allow-erase` mit `confirm: true` bleibt; Verschlüsselung in CLI und MCP per E2E | `L-5`, `L-6`; `B-851`, `B-810`, `B-811` | offen |
 | `AP8` | Abnahme: Release-Binary ohne Testfeatures, E2E mit `--test-threads=1`, Matrix aus `AP1` über CLI und MCP samt Vektoren, Ableitungen, Hold, Drop, Proof; alle Gates aus `CLAUDE.md`; `B-590` (`AB-6`) messen und berichten, Korrektheit vor Tempo | `L-9`; `B-1002`, `B-1003`, `B-590` | offen |
 
-**`AP3`, Entwurf (2026-12-24, `D-229`, kein Code).** Acht Teilschritte: (1) `ensure_keys` und Grenze, (2) Store auf `keys.hdr` v2, (3) Codecs, (4) Leser, (5) Schreiber, (6) Journal/Snapshot/WAL-Schlüssel, (7) verwaiste DEKs, (8) Aktivierung. Höchstens 519.178 Dokumente je Store. Offen beim Besitzer (`D-229`, letzter Abschnitt): `crypto_erased` erfasst keine `doc_key`, Terme und Vektorkopien in geteilten Indizes, die Zeile `AP5` („vorher kopierte Datendateien …“) ist so nicht erfüllbar; Sicherungsweg fehlt. `CLAUDE.md` nennt den Registerbereich noch bis `D-228`.
+**`AP3`, Entwurf (2026-12-24, `D-229`, kein Code).** Acht Teilschritte: (1) `ensure_keys` und Grenze, (2) Store auf `keys.hdr` v2, (3) Codecs, (4) Leser, (5) Schreiber, (6) Journal/Snapshot/WAL-Schlüssel, (7) verwaiste DEKs, (8) Aktivierung. Höchstens 519.178 Dokumente je Store. Offen beim Besitzer (`D-229`, letzter Abschnitt): `crypto_erased` erfasst keine `doc_key`, Terme und Vektorkopien in geteilten Indizes, die Zeile `AP5` („vorher kopierte Datendateien …“) ist so nicht erfüllbar; Sicherungsweg fehlt.
 
 **`AP0`/`AP1`, Engine-Teil (`03e4b75d8`, 2026-12-24).** Harness `engine/tests/support/loeschmatrix.rs`, Tests `matrix_*` in `tests/erase_recovery.rs` (rund 5 min; jeder Abbruchpunkt mit `CONTEXTRA_MATRIX_SCHRITT=1` beim Übersetzen, im Regellauf nur Klartext/`DropUnsynced` lückenlos). Behoben: `B-729` (beendeter Auftrag ohne Beleg meldete „leer“). V: Engine-Suite 257 grün, 4 ignoriert; `ps_loeschen` und `erase_batch` 21 grün.
 
@@ -266,6 +335,7 @@ Es gilt der Wellenplan im „Wellen-Protokoll“.
 | --- | --- | --- | --- | --- | --- |
 | `B-33` | P4 | Tier-2-CI (`D-195`): `clippy`, Tests und Löschgate laufen seit dem 2026-12-23 wieder bei jedem Push und PR auf Linux, macOS und Windows (Repository ist öffentlich, kein Minutenkontingent). Beide Plattformen waren in keinem der ausgewerteten Läufe grün (geprüft: sieben Läufe vom 21./22.12.). Offen: ersten Lauf nach dem nächsten Push auswerten und Befunde beheben (`B-200`), dann `continue-on-error` bei `clippy` und `test` entfernen, Windows zuerst; `E2E-0`…`E2E-3` auch dort. Fuzzing und Sanitizer laufen weiter wöchentlich. | — | `R-11`, `D-195` | Ungeprüft |
 | `B-48` | P3 | Zurückgestellt (`D-224`). Neues Crate `contextra-ffi` (C-ABI), Header-Gate, C-Beispiel (`ctx_open`, `ctx_create_collection`, `ctx_try_observe`, `ctx_flush`, `ctx_search`, `ctx_recall`, `ctx_erase_source`, `ctx_prepare_shutdown`, `ctx_close`). Im selben Commit: `Cargo.toml`, `capabilities.toml`, `UNSAFE_ISLANDS` in `tests/arch`, SPEC R-2, Workspace-Karte, eigene `BACKLOG.md` mit Bereich `B-1200`…`B-1249`. | `B-45f`, `B-46`, `B-47e` | `D-190` | Soll |
+| `B-49` | P2 | **Vollständige Test- und Messbarkeit über Colab:** `colab_bench.py` (`kompat`: Gates, Features, aarch64/QEMU, musl, stabiler Compiler; `bench`: `bench_all` Profil `max`) einmal vollständig grün, Ergebnisse auf Drive, Befunde in die Crate-Backlogs. Messwerte der VM sind keine Baseline des Entwicklungsrechners; Jetson-Kernel und `AB`-Messungen brauchen echte Hardware (`B-1060`). | — | `tools/bench/README.md` | Ungeprüft |
 | `B-38` | P4 | `tools/cc/gate.sh` über `tools/cc/iso.sh` leiten, sobald der Speicherbedarf der Workspace-Läufe gemessen ist. | — | `D-194` | Soll |
 
 ## Freigabe 1.0 und 1.2
