@@ -24,4 +24,4 @@ Parallel arbeitende Agenten im selben Arbeitsbaum haben sich gegenseitig gestör
 
 ## Grenzen
 
-Bestehende lokale Branches (`wp-*`, `plan/*`, `mvcc/*` und weitere) bleiben unberührt. Gepusht wird weiter nur, wenn keine fremden Änderungen im Arbeitsbaum liegen.
+Bestehende lokale Branches (`wp-*`, `plan/*`, `mvcc/*` und weitere) bleiben unberührt. Nachtrag 2026-12-25 (Besitzer): Nach erledigten Aufgaben darf ohne Rückfrage gepusht werden, auch wenn fremde uncommittete Änderungen im Arbeitsbaum liegen; kein Force-Push.

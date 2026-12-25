@@ -8,7 +8,7 @@ Sichere, stabile, vollständige Löschung ohne Reste geht jeder anderen P0- und 
 
 ## Git-Workflow
 
-Jeder Implementierungsauftrag läuft in einem eigenen Worktree (`tools/cc/worktree.sh neu <kennung>`, `D-228`); integriert wird nur durch den Orchestrator als Fast-Forward nach `main`. Committen mit `git commit -- <eigene Pfade>`. Gepusht wird nur, wenn keine fremden Änderungen im Arbeitsbaum liegen.
+Jeder Implementierungsauftrag läuft in einem eigenen Worktree (`tools/cc/worktree.sh neu <kennung>`, `D-228`); integriert wird nur durch den Orchestrator als Fast-Forward nach `main`. Committen mit `git commit -- <eigene Pfade>`. Nach erledigten Aufgaben (integriert und geprüft) darf ohne Rückfrage gepusht werden; uncommittete fremde Änderungen bleiben unberührt und stehen dem Push nicht entgegen. Kein Force-Push.
 
 ## Einstieg
 
