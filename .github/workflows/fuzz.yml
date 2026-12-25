@@ -77,6 +77,48 @@ jobs:
           path: crates/contextra-store/fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: warn
 
+  # Parser für fremde Eingaben außerhalb des Stores.
+  fuzz-parser:
+    name: Fuzz ${{ matrix.crate }} ${{ matrix.target }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.selftest == true) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: contextra-ingest, target: fuzz_detect }
+          - { crate: contextra-ingest, target: fuzz_docx }
+          - { crate: contextra-ingest, target: fuzz_email }
+          - { crate: contextra-ingest, target: fuzz_pdf }
+          - { crate: contextra-ingest, target: fuzz_pipeline }
+          - { crate: contextra-ingest, target: fuzz_safe_archive }
+          - { crate: contextra-ingest, target: fuzz_safe_xml }
+          - { crate: contextra-ingest, target: fuzz_text }
+          - { crate: contextra-mcp, target: fuzz_jsonrpc_parsing }
+          - { crate: contextra-mcp, target: fuzz_prompt_injection_guard }
+          - { crate: contextra-vector, target: hnsw_insert_search }
+          - { crate: contextra-text, target: fuzz_bm25_tokenize }
+          - { crate: contextra-types, target: fuzz_byte_reader }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned nightly toolchain
+        run: rustup toolchain install "${NIGHTLY_TOOLCHAIN}" --profile minimal
+      - name: Install cargo-fuzz
+        run: cargo "+${NIGHTLY_TOOLCHAIN}" install cargo-fuzz --version "${CARGO_FUZZ_VERSION}"
+      - name: Run fuzz target (600 s)
+        working-directory: crates/${{ matrix.crate }}
+        run: |
+          cargo "+${NIGHTLY_TOOLCHAIN}" fuzz run "${{ matrix.target }}" -- \
+            -max_total_time=600 -rss_limit_mb=2048 -timeout=30
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.crate }}-${{ matrix.target }}
+          path: crates/${{ matrix.crate }}/fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: warn
+
   fuzz-selftest:
     name: Fuzz Selftest (Positivkontrolle, muss rot sein)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.selftest == true }}
