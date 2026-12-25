@@ -3,6 +3,10 @@
 //! `tag u8 | len u16 LE | value`, genau die Tags `0x01..=0x0D` in dieser Reihenfolge.
 //! Unterschrieben wird `b"CTX-DEL-PROOF-V4" ‖ TLVs 0x01..=0x0C`.
 //!
+//! Tag `0x01` trägt `version u8 | Signaturalgorithmus u8` (`B-313`). Die Kennung steht vorn und
+//! mit unter der Unterschrift; sie bestimmt, wie Schlüssel und Signatur zu lesen sind. Bekannt ist
+//! nur `1` (Ed25519), jede andere wird abgelehnt, bevor ein weiteres Feld gedeutet wird.
+//!
 //! **Aussage des Belegs:** Der Inhaber des Store-Schlüssels hat erklärt, die Löschung ausgeführt
 //! zu haben. Er belegt nicht, dass das Medium Bytes vernichtet hat (`SPEC §9.2`).
 
@@ -12,7 +16,10 @@ use crate::error::{CryptoError, Result};
 
 /// Formatversion (Tag `0x01`).
 pub const DELETION_PROOF_VERSION: u8 = 4;
+/// Signaturalgorithmus Ed25519 (RFC 8032), Prüfung mit `verify_strict`.
+const SIGNATURE_ED25519: u8 = 1;
 const DOMAIN: &[u8; 16] = b"CTX-DEL-PROOF-V4";
+const WITNESS_ROOT_DOMAIN: &[u8; 19] = b"CTX-WITNESS-ROOT-V4";
 /// Live-Sperre gesetzt.
 pub const GUARANTEE_GATED: u32 = 1 << 0;
 /// Physisch gelöscht.
@@ -36,6 +43,39 @@ pub struct ProofException {
     pub code: u8,
     /// Hash des Details, nie Klartext.
     pub detail_hash: [u8; 32],
+}
+
+/// Einzelner Schicht-Zeuge zur Berechnung der `witness_merkle_root` (`D-216`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WitnessLeaf {
+    /// Kennung der geprüften Speicherschicht.
+    pub layer_tag: u8,
+    /// Eingesetztes Prüf- oder Löschverfahren.
+    pub technique: u8,
+    /// Verbliebene Einträge nach dem Schritt.
+    pub remaining: u64,
+    /// Hash-Digest der Schicht (ohne Klartext-PII).
+    pub digest: [u8; 32],
+}
+
+/// Berechnet die kanonische `witness_merkle_root` über alle Schicht-Zeugen (`D-216`).
+///
+/// Sortiert eine Kopie von `leaves` deterministisch nach `(layer_tag, technique, remaining, digest)`
+/// und hasht `b"CTX-WITNESS-ROOT-V4" ‖ count(u32le)` gefolgt von allen Feldern jedes Eintrags
+/// in Little-Endian mittels BLAKE3.
+pub fn compute_witness_merkle_root(leaves: &[WitnessLeaf]) -> [u8; 32] {
+    let mut sorted = leaves.to_vec();
+    sorted.sort_unstable();
+    let count = u32::try_from(sorted.len()).unwrap_or(u32::MAX);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(WITNESS_ROOT_DOMAIN);
+    hasher.update(&count.to_le_bytes());
+    for leaf in &sorted {
+        hasher.update(&[leaf.layer_tag, leaf.technique]);
+        hasher.update(&leaf.remaining.to_le_bytes());
+        hasher.update(&leaf.digest);
+    }
+    *hasher.finalize().as_bytes()
 }
 
 /// Unterschriebener Sachverhalt. Enthält nur Kennungen und Hashes.
@@ -90,15 +130,22 @@ fn validate(input: &DeletionProofInput) -> Result<()> {
     if flags & !KNOWN_FLAGS != 0 {
         return bad("unbekannte Flags");
     }
-    let required = GUARANTEE_GATED | GUARANTEE_PURGED;
-    if flags & required != required {
-        return bad("GATED und PURGED fehlen");
+    if flags & GUARANTEE_GATED == 0 {
+        return bad("GATED fehlt");
+    }
+    let purged = flags & GUARANTEE_PURGED != 0;
+    let restricted = flags & GUARANTEE_RESTRICTED_LEGAL_HOLD != 0;
+    if !purged && !restricted {
+        return bad("weder PURGED noch RESTRICTED_LEGAL_HOLD gesetzt");
+    }
+    if !purged && (flags & (GUARANTEE_CRYPTO_ERASED | GUARANTEE_HW_ROOT_BACKED) != 0) {
+        return bad("CRYPTO_ERASED oder HW_ROOT_BACKED ohne PURGED");
     }
     if flags & GUARANTEE_HW_ROOT_BACKED != 0 && flags & GUARANTEE_CRYPTO_ERASED == 0 {
         return bad("HW_ROOT_BACKED ohne CRYPTO_ERASED");
     }
     let has_hold = input.exceptions.iter().any(|e| e.code == CODE_LEGAL_HOLD);
-    if has_hold != (flags & GUARANTEE_RESTRICTED_LEGAL_HOLD != 0) {
+    if has_hold != restricted {
         return bad("LegalHold-Flag widerspricht den Ausnahmen");
     }
     if input.gated_seq > input.purged_seq {
@@ -126,7 +173,7 @@ fn encode_body(input: &DeletionProofInput, verifying_key: &[u8; 32]) -> Result<V
         blob.extend_from_slice(&e.detail_hash);
     }
     let mut out = Vec::new();
-    push_tlv(&mut out, 0x01, &[DELETION_PROOF_VERSION])?;
+    push_tlv(&mut out, 0x01, &[DELETION_PROOF_VERSION, SIGNATURE_ED25519])?;
     push_tlv(&mut out, 0x02, &input.erasure_id)?;
     push_tlv(&mut out, 0x03, &input.store_id)?;
     push_tlv(&mut out, 0x04, &input.subject_hash)?;
@@ -210,7 +257,7 @@ impl DeletionProofV4 {
     /// `store_id`. Der Schlüssel im Beleg (Tag `0x0C`) dient nur dem Vergleich.
     ///
     /// # Errors
-    /// `InvalidInput` bei Formatfehlern, `IntegrityViolation` bei abweichendem Store,
+    /// `InvalidInput` bei Formatfehlern und unbekanntem Signaturalgorithmus, `IntegrityViolation` bei abweichendem Store,
     /// abweichendem Schlüssel oder ungültiger Signatur.
     pub fn decode_and_verify(
         bytes: &[u8],
@@ -218,7 +265,15 @@ impl DeletionProofV4 {
         expected_store_id: &[u8; 16],
     ) -> Result<Self> {
         let mut rest = bytes;
-        let [version] = fixed::<1>(&mut rest, 0x01)?;
+        let [version, algorithm] = fixed::<2>(&mut rest, 0x01)?;
+        if version != DELETION_PROOF_VERSION {
+            return Err(malformed());
+        }
+        if algorithm != SIGNATURE_ED25519 {
+            return Err(CryptoError::InvalidInput(
+                "Löschnachweis: unbekannter Signaturalgorithmus".to_string(),
+            ));
+        }
         let erasure_id = fixed(&mut rest, 0x02)?;
         let store_id: [u8; 16] = fixed(&mut rest, 0x03)?;
         let subject_hash = fixed(&mut rest, 0x04)?;
@@ -232,7 +287,7 @@ impl DeletionProofV4 {
         let claimed_key: [u8; 32] = fixed(&mut rest, 0x0C)?;
         let signed_len = bytes.len() - rest.len();
         let signature: [u8; 64] = fixed(&mut rest, 0x0D)?;
-        if !rest.is_empty() || version != DELETION_PROOF_VERSION {
+        if !rest.is_empty() {
             return Err(malformed());
         }
         let input = DeletionProofInput {
@@ -271,8 +326,57 @@ impl DeletionProofV4 {
         &self.input
     }
 
-    /// Kanonische Bytes (270 ohne Ausnahmen).
+    /// Kanonische Bytes (271 ohne Ausnahmen).
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn leaf(layer_tag: u8, technique: u8, remaining: u64, fill: u8) -> WitnessLeaf {
+        WitnessLeaf {
+            layer_tag,
+            technique,
+            remaining,
+            digest: [fill; 32],
+        }
+    }
+
+    #[test]
+    fn witness_merkle_root_ist_reihenfolgeunabhaengig() {
+        let a = leaf(1, 2, 0, 0x11);
+        let b = leaf(2, 1, 0, 0x22);
+        let c = leaf(2, 1, 3, 0x33);
+        let r1 = compute_witness_merkle_root(&[a, b, c]);
+        let r2 = compute_witness_merkle_root(&[c, a, b]);
+        let r3 = compute_witness_merkle_root(&[b, c, a]);
+        assert_eq!(r1, r2);
+        assert_eq!(r2, r3);
+        assert_ne!(r1, compute_witness_merkle_root(&[]));
+    }
+
+    #[test]
+    fn witness_merkle_root_reagiert_auf_ein_bit_aenderung() {
+        let base = leaf(3, 1, 0, 0xAA);
+        let root = compute_witness_merkle_root(&[base]);
+
+        let mut mod_layer = base;
+        mod_layer.layer_tag ^= 1;
+        assert_ne!(root, compute_witness_merkle_root(&[mod_layer]));
+
+        let mut mod_tech = base;
+        mod_tech.technique ^= 1;
+        assert_ne!(root, compute_witness_merkle_root(&[mod_tech]));
+
+        let mut mod_rem = base;
+        mod_rem.remaining ^= 1;
+        assert_ne!(root, compute_witness_merkle_root(&[mod_rem]));
+
+        let mut mod_digest = base;
+        mod_digest.digest[31] ^= 1;
+        assert_ne!(root, compute_witness_merkle_root(&[mod_digest]));
     }
 }

@@ -217,7 +217,7 @@ Temporäres Feature `exp1-sst-only-probe` (im Release-Binary via `tests/arch` ge
 ### 6.2 Ed25519-`DeletionProofV4` (`B-301`, `B-851`, `B-1002`)
 
 - **Abhängigkeiten:** `ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }` (`BSD-3-Clause`, ohne `"std"`) + `curve25519-dalek = ">=5.1.0"` (behebt `RUSTSEC-2026-0620`, AVX-512-Bug auf `rustc >= 1.89`). Verifier nutzt ausschließlich `VerifyingKey::verify_strict`.
-- **Kanonisches TLV (`270 B` bei 0 Ausnahmen, streng aufsteigende Tags `0x01..=0x0D`, unbekannte/fehlende/umsortierte Tags fail-closed):** `0x01` `version=4`, `0x02` `erasure_id(16)`, `0x03` `store_id(16)`, `0x04` `subject_hash(32)` (0 PII), `0x05` `gated_seq`, `0x06` `purged_seq`, `0x07` `key_epoch`, `0x08` `guarantee_flags`, `0x09` `timestamp_utc_ms`, `0x0A` `witness_merkle_root(32)`, `0x0B` `exceptions_blob`, `0x0C` `verifying_key(32)`, `0x0D` `signature(64)` über `b"CTX-DEL-PROOF-V4"` + TLVs `0x01..=0x0C`.
+- **Kanonisches TLV (`271 B` bei 0 Ausnahmen, streng aufsteigende Tags `0x01..=0x0D`, unbekannte/fehlende/umsortierte Tags fail-closed):** `0x01` `version=4` + `algorithm=1` (Ed25519, `D-216`/`B-313`), `0x02` `erasure_id(16)`, `0x03` `store_id(16)`, `0x04` `subject_hash(32)` (0 PII), `0x05` `gated_seq`, `0x06` `purged_seq`, `0x07` `key_epoch`, `0x08` `guarantee_flags`, `0x09` `timestamp_utc_ms`, `0x0A` `witness_merkle_root(32)`, `0x0B` `exceptions_blob`, `0x0C` `verifying_key(32)`, `0x0D` `signature(64)` über `b"CTX-DEL-PROOF-V4"` + TLVs `0x01..=0x0C`.
 
 ### 6.3 Krypto-Härtung (`B-302`, `B-303`, `B-500`) & `mlock`-Vault (`B-202`)
 

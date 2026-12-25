@@ -365,10 +365,11 @@ impl KeyManager {
     /// # Errors
     /// `InvalidInput` bei leerem oder gesperrtem `info`.
     pub fn derive_subkey(&self, info: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
-        const RESERVED: [&[u8]; 4] = [
+        const RESERVED: [&[u8]; 5] = [
             FILE_KEY_INFO,
             crate::aead::DOMAIN_KEY_INFO,
             crate::record_crypto::SUBKEY_INFO,
+            crate::record_crypto::CONTENT_HASH_INFO,
             PASSPHRASE_KEY_INFO,
         ];
         if info.is_empty() || RESERVED.iter().any(|prefix| info.starts_with(prefix)) {
@@ -567,6 +568,7 @@ mod tests {
             b"contextra-file-key-v1:\x04\0\0\0file",
             b"contextra-domain-key-v1:wal",
             b"CTX-REC-SUBKEY-V1",
+            b"CTX-CONTENT-HASH-V1",
             b"contextra-aes-256-gcm-key",
         ] {
             assert!(

@@ -46,9 +46,9 @@ pub use aead::{Aad, Domain, MAX_SEALS_PER_KEY};
 pub use contextra_sys::vault::VaultLockStatus;
 pub use crypto::{hkdf_expand, KdfParams, KeyManager, KeysHeader, SecretString};
 pub use deletion_proof::{
-    DeletionProofInput, DeletionProofV4, ProofException, DELETION_PROOF_VERSION,
-    GUARANTEE_CRYPTO_ERASED, GUARANTEE_GATED, GUARANTEE_HW_ROOT_BACKED, GUARANTEE_PURGED,
-    GUARANTEE_RESTRICTED_LEGAL_HOLD,
+    compute_witness_merkle_root, DeletionProofInput, DeletionProofV4, ProofException, WitnessLeaf,
+    DELETION_PROOF_VERSION, GUARANTEE_CRYPTO_ERASED, GUARANTEE_GATED, GUARANTEE_HW_ROOT_BACKED,
+    GUARANTEE_PURGED, GUARANTEE_RESTRICTED_LEGAL_HOLD,
 };
 pub use error::{CryptoError, Result};
 pub use install::InstallKey;

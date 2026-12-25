@@ -924,6 +924,14 @@ impl SubjectKeyStore {
             .and_then(|at| NonZeroU32::new(at.dek_id))
     }
 
+    /// Ob mindestens einer der Einträge `(kind, id_hash)` im Verzeichnis vorhanden ist; reine
+    /// RAM-Prüfung ohne I/O.
+    pub fn contains_any(&self, targets: &[(KeyKind, [u8; 16])]) -> bool {
+        targets
+            .iter()
+            .any(|(kind, id_hash)| self.directory.locate(kind.code(), id_hash).is_some())
+    }
+
     /// `id_hash` des DEK `dek_id`, wenn er von der Art `kind` ist; ohne I/O. Ein Leser nimmt
     /// damit die Kennung zum Umschlagkopf.
     pub fn id_of(&self, kind: KeyKind, dek_id: NonZeroU32) -> Option<[u8; 16]> {
@@ -1070,33 +1078,92 @@ impl SubjectKeyStore {
     /// # Errors
     /// `InvalidInput` bei offener Rotation; `Storage` bei I/O.
     pub fn revoke(&mut self, kind: KeyKind, id_hash: &[u8; 16]) -> Result<Rotation<'_>> {
+        self.revoke_many(&[(kind, *id_hash)])
+    }
+
+    /// Entfernt alle vorhandenen DEKs aus `targets` über Wurzel und alle betroffenen Blätter in
+    /// genau einer Epochen-Rotation (`epoch + 1`). Rotiert auch, wenn kein Ziel vorhanden ist.
+    ///
+    /// Jedes betroffene Blatt wird einzeln geöffnet, gefiltert, geschrieben und wieder freigegeben,
+    /// sodass immer höchstens ein Blatt zusätzlich zur Wurzel im Tresor liegt.
+    ///
+    /// # Errors
+    /// `InvalidInput` bei offener Rotation; `Storage` bei I/O.
+    pub fn revoke_many(&mut self, targets: &[(KeyKind, [u8; 16])]) -> Result<Rotation<'_>> {
         self.ensure_anchored()?;
         let policy = self.ctx.policy();
-        let located = self.directory.locate(kind.code(), id_hash);
-        let mut change = Change::default();
-        match located {
-            None => {}
-            Some(Location { leaf: None, .. }) => {
-                change.root = Some(self.table.without(kind.code(), id_hash, policy)?);
+
+        let mut root_targets: BTreeSet<(u8, [u8; 16])> = BTreeSet::new();
+        let mut leaf_targets: BTreeMap<u16, BTreeSet<(u8, [u8; 16])>> = BTreeMap::new();
+        let mut removed: Vec<(u8, [u8; 16], u32)> = Vec::new();
+        let mut seen: BTreeSet<(u8, [u8; 16])> = BTreeSet::new();
+
+        for &(kind, id_hash) in targets {
+            let code = kind.code();
+            if !seen.insert((code, id_hash)) {
+                continue;
             }
-            Some(Location { leaf: Some(nr), .. }) => {
-                let epoch = next_epoch(&self.header)?;
-                let old = self.open_leaf(nr)?;
-                let table = old.without(kind.code(), id_hash, policy)?;
-                drop(old);
-                self.stage_leaf(&mut change, nr, &table, epoch, &mut BTreeSet::new())?;
+            if let Some(at) = self.directory.locate(code, &id_hash) {
+                match at.leaf {
+                    None => {
+                        root_targets.insert((code, id_hash));
+                    }
+                    Some(nr) => {
+                        leaf_targets.entry(nr).or_default().insert((code, id_hash));
+                    }
+                }
+                removed.push((code, id_hash, at.dek_id));
             }
         }
+
+        let mut change = Change::default();
+        if !root_targets.is_empty() {
+            change.root = Some(self.table.without_many(&root_targets, policy)?);
+        }
+        if !leaf_targets.is_empty() {
+            let epoch = next_epoch(&self.header)?;
+            let mut reserved = BTreeSet::new();
+            for (nr, leaf_set) in leaf_targets {
+                let old = self.open_leaf(nr)?;
+                let table = old.without_many(&leaf_set, policy)?;
+                drop(old);
+                self.stage_leaf(&mut change, nr, &table, epoch, &mut reserved)?;
+            }
+        }
+
         let kek_pass = Zeroizing::new(*self.keks.pass()?);
         self.rotate(change, self.header.clone(), &kek_pass)?;
-        if let Some(at) = located {
-            self.directory.remove(kind.code(), id_hash);
-            self.ciphers
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&at.dek_id);
+        let ciphers = self
+            .ciphers
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        for (code, id_hash, dek_id) in removed {
+            self.directory.remove(code, &id_hash);
+            ciphers.remove(&dek_id);
         }
         Ok(Rotation { store: self })
+    }
+
+    /// Wie [`Self::revoke_many`] für mehrere Kennungen derselben Art; rotiert aber nur, wenn
+    /// mindestens ein Eintrag im Verzeichnis vorhanden ist. Fehlt jeder Eintrag, wird ohne I/O
+    /// `Ok(None)` geliefert.
+    ///
+    /// # Errors
+    /// Wie [`Self::revoke_many`], sofern mindestens ein Eintrag vorhanden ist.
+    pub fn revoke_many_if_present(
+        &mut self,
+        kind: KeyKind,
+        id_hashes: &[[u8; 16]],
+    ) -> Result<Option<Rotation<'_>>> {
+        let present: Vec<(KeyKind, [u8; 16])> = id_hashes
+            .iter()
+            .filter(|id_hash| self.directory.locate(kind.code(), id_hash).is_some())
+            .map(|&id_hash| (kind, id_hash))
+            .collect();
+        if present.is_empty() {
+            return Ok(None);
+        }
+        self.revoke_many(&present).map(Some)
     }
 
     /// Prüft, ob `passphrase` die aktuelle ist. [`Self::change_passphrase`] prüft das nicht.
@@ -1331,3 +1398,12 @@ impl SubjectKeyStore {
         header.and(root).and(header_rest).and(leaves)
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+mod negativprobe_tests;

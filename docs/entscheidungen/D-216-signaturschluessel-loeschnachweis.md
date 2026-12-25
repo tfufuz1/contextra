@@ -37,15 +37,23 @@ Die Signatur wird mit `expected_key` geprüft, nie mit dem Schlüssel aus dem Be
 
 ### Prüfreihenfolge, jeder Verstoß ist ein Fehler
 
-1. TLV (`tag u8 | len u16 LE | value`): genau die Tags `0x01..=0x0D` in dieser Reihenfolge, feste Längen laut §6.4, kein Byte danach.
-2. `version == 4`.
+1. TLV (`tag u8 | len u16 LE | value`): genau die Tags `0x01..=0x0D` in dieser Reihenfolge, feste Längen laut §6.4 (Tag `0x01`: 2 Byte), kein Byte danach.
+2. `version == 4`, Signaturalgorithmus `== 1` (siehe unten).
 3. `exceptions_blob`: `count u16`, je Eintrag `code u8` in `1..=4`, `len u16 = 32`, `detail_hash`; Länge exakt `2 + 35 * count`; Einträge nach `(code, detail_hash)` **streng** aufsteigend (keine Duplikate); höchstens 1 872.
-4. `guarantee_flags`: nur Bits `0..=4`; `GATED` und `PURGED` immer gesetzt (ein Beleg entsteht erst nach dem physischen Löschen); `HW_ROOT_BACKED` nur mit `CRYPTO_ERASED`; `RESTRICTED_LEGAL_HOLD` genau dann, wenn eine Ausnahme mit `code = 2` vorliegt.
+4. `guarantee_flags`: nur Bits `0..=4`; `GATED` immer gesetzt; zusätzlich muss `PURGED` oder `RESTRICTED_LEGAL_HOLD` gesetzt sein (reiner `LegalHold` ergibt `Restricted` statt `Purged`, `SPEC §9.2.1 L-8`); ohne `PURGED` sind `CRYPTO_ERASED` und `HW_ROOT_BACKED` verboten (`InvalidInput`); `HW_ROOT_BACKED` nur mit `CRYPTO_ERASED`; `RESTRICTED_LEGAL_HOLD` genau dann, wenn eine Ausnahme mit `code = 2` vorliegt.
 5. `gated_seq <= purged_seq`.
 6. `store_id == expected_store_id`, `verifying_key == expected_key`.
 7. `expected_key` ist ein gültiger Punkt und `!is_weak()`, dann `verify_strict`.
 
 Schritte 1 bis 5 gelten ebenso für `sign`: Was der Prüfer ablehnt, wird nie unterschrieben (dort `InvalidInput`). Der Prüfer meldet Formatfehler (1 bis 5) als `InvalidInput`, Abweichungen in 6 und 7 als `IntegrityViolation`.
+
+## Signaturalgorithmus (`B-313`, Nachtrag 2026-12-25)
+
+Tag `0x01` ist `version u8 ‖ algorithm u8`; der Beleg ohne Ausnahmen hat damit 271 statt 270 Byte, alle Offsets ab Tag `0x02` liegen ein Byte weiter als in §6.4 ursprünglich. `1` steht für Ed25519 mit `verify_strict`, jede andere Kennung wird als `InvalidInput` abgelehnt, bevor ein weiteres Feld gedeutet wird. Die Kennung steht mit unter der Signatur. Grund: Ein Format ohne Kennung ließe einen Verfahrenswechsel nur über Längenraten zu. Geändert wurde vor dem Einfrieren; es gibt keine ausgestellten Belege, weil kein Löschweg v4 erzeugt (`SPEC §9.2`). Verworfen: eigenes Tag (verschöbe alle Tag-Nummern), Kennung in `0x0C` (stünde hinter den Feldern, deren Deutung sie bestimmt).
+
+## Kanonische `witness_merkle_root` (`#A6`, Nachtrag 2026-12-25)
+
+Tag `0x0A` (`witness_merkle_root`) wird kanonisch über `compute_witness_merkle_root(&[WitnessLeaf])` berechnet: Eine Kopie der `WitnessLeaf { layer_tag: u8, technique: u8, remaining: u64, digest: [u8; 32] }` wird deterministisch nach `(layer_tag, technique, remaining, digest)` sortiert und mit BLAKE3 über `b"CTX-WITNESS-ROOT-V4" ‖ count(u32le)` gefolgt von je `layer_tag ‖ technique ‖ remaining(u64le) ‖ digest` gehasht. Damit ergibt derselbe Satz Schicht-Zeugen unabhängig von der Sammelreihenfolge denselben 32-Byte-Digest.
 
 ## Grenzen der Zusage
 

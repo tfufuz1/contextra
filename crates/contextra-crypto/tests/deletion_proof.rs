@@ -55,9 +55,11 @@ fn invalid_format(bytes: &[u8]) -> bool {
 }
 
 #[test]
-fn beleg_ist_270_byte_und_pruefbar() {
+fn beleg_ist_271_byte_und_pruefbar() {
     let proof = DeletionProofV4::sign(&SEED, input()).expect("sign");
-    assert_eq!(proof.as_bytes().len(), 270);
+    assert_eq!(proof.as_bytes().len(), 271);
+    // Tag 0x01: Version 4, Signaturalgorithmus 1 (Ed25519).
+    assert_eq!(proof.as_bytes().get(..5), Some(&[0x01, 2, 0, 4, 1][..]));
     assert_eq!(verify(proof.as_bytes()).expect("verify"), proof);
     assert_eq!(resign(proof.as_bytes().to_vec()), proof.as_bytes());
 }
@@ -87,7 +89,7 @@ fn fremder_schluessel_und_fremder_store_werden_abgelehnt() {
     ));
     // Fremd unterschrieben, aber mit dem erwarteten Schlüssel im Tag 0x0C.
     let mut forged = foreign.as_bytes().to_vec();
-    forged[171..203].copy_from_slice(&public(&SEED));
+    forged[172..204].copy_from_slice(&public(&SEED));
     assert!(matches!(
         verify(&forged),
         Err(CryptoError::IntegrityViolation)
@@ -112,17 +114,38 @@ fn vertauschte_tags_unbekanntes_tag_und_ein_byte_zu_viel() {
         .expect("sign")
         .as_bytes()
         .to_vec();
-    // Tags 0x02 und 0x03 (je 19 Byte, ab Offset 4) tauschen.
+    // Tags 0x02 und 0x03 (je 19 Byte, ab Offset 5) tauschen.
     let mut swapped = bytes.clone();
-    swapped[4..23].copy_from_slice(&bytes[23..42]);
-    swapped[23..42].copy_from_slice(&bytes[4..23]);
+    swapped[5..24].copy_from_slice(&bytes[24..43]);
+    swapped[24..43].copy_from_slice(&bytes[5..24]);
     assert!(invalid_format(&resign(swapped)));
     let mut unknown = bytes.clone();
-    unknown[4] = 0x7F;
+    unknown[5] = 0x7F;
     assert!(invalid_format(&resign(unknown)));
     let mut longer = bytes;
     longer.push(0);
     assert!(invalid_format(&longer));
+}
+
+#[test]
+fn unbekannter_signaturalgorithmus_wird_trotz_gueltiger_unterschrift_abgelehnt() {
+    let valid = DeletionProofV4::sign(&SEED, input()).expect("sign");
+    for algorithm in [0, 2, 0xFF] {
+        let mut bytes = valid.as_bytes().to_vec();
+        bytes[4] = algorithm;
+        assert!(
+            matches!(
+                verify(&resign(bytes)),
+                Err(CryptoError::InvalidInput(m)) if m.contains("Signaturalgorithmus")
+            ),
+            "Kennung {algorithm}"
+        );
+    }
+    // Ohne Kennung (Tag 0x01 nur mit der Version) gilt der Beleg nicht.
+    let mut without = valid.as_bytes().to_vec();
+    without.remove(4);
+    without[1] = 1;
+    assert!(invalid_format(&resign(without)));
 }
 
 #[test]
@@ -144,8 +167,8 @@ fn unzulaessige_flags_und_reihenfolge_werden_weder_unterschrieben_noch_angenomme
             "sign {flags:#x}"
         );
         let mut bytes = valid.as_bytes().to_vec();
-        // Wert von Tag 0x08: Offset 113..117.
-        bytes[113..117].copy_from_slice(&flags.to_le_bytes());
+        // Wert von Tag 0x08: Offset 114..118.
+        bytes[114..118].copy_from_slice(&flags.to_le_bytes());
         assert!(invalid_format(&resign(bytes)), "verify {flags:#x}");
     }
     let mut hold_without_flag = input();
@@ -163,4 +186,43 @@ fn unzulaessige_flags_und_reihenfolge_werden_weder_unterschrieben_noch_angenomme
     full.exceptions = vec![exception(2, 1)];
     let full = DeletionProofV4::sign(&SEED, full).expect("zulässig");
     assert_eq!(verify(full.as_bytes()).expect("verify"), full);
+}
+
+#[test]
+fn beleg_fuer_reinen_legal_hold_ohne_purged_gelingt() {
+    let mut hold_only = input();
+    hold_only.guarantee_flags = GUARANTEE_GATED | GUARANTEE_RESTRICTED_LEGAL_HOLD;
+    hold_only.exceptions = vec![exception(2, 0x42)];
+    let proof = DeletionProofV4::sign(&SEED, hold_only).expect("reiner LegalHold zulässig");
+    assert_eq!(verify(proof.as_bytes()).expect("verify"), proof);
+}
+
+#[test]
+fn reiner_legal_hold_mit_crypto_erased_wird_abgelehnt() {
+    let mut base_hold = input();
+    base_hold.guarantee_flags = GUARANTEE_GATED | GUARANTEE_RESTRICTED_LEGAL_HOLD;
+    base_hold.exceptions = vec![exception(2, 0x42)];
+    let valid = DeletionProofV4::sign(&SEED, base_hold.clone()).expect("sign");
+
+    for extra in [
+        GUARANTEE_CRYPTO_ERASED,
+        GUARANTEE_HW_ROOT_BACKED,
+        GUARANTEE_CRYPTO_ERASED | GUARANTEE_HW_ROOT_BACKED,
+    ] {
+        let bad_flags = GUARANTEE_GATED | GUARANTEE_RESTRICTED_LEGAL_HOLD | extra;
+        let mut bad = base_hold.clone();
+        bad.guarantee_flags = bad_flags;
+        assert!(
+            matches!(
+                DeletionProofV4::sign(&SEED, bad),
+                Err(CryptoError::InvalidInput(_))
+            ),
+            "sign {bad_flags:#x}"
+        );
+
+        let mut bytes = valid.as_bytes().to_vec();
+        // Wert von Tag 0x08: Offset 114..118.
+        bytes[114..118].copy_from_slice(&bad_flags.to_le_bytes());
+        assert!(invalid_format(&resign(bytes)), "verify {bad_flags:#x}");
+    }
 }

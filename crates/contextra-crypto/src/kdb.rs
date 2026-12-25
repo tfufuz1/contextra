@@ -5,6 +5,7 @@
 //! `header[64] ‖ nonce[12] ‖ cmt4[32] ‖ reserved[4] ‖ Chiffrat ‖ Nullen ‖ tag[16] (bei 65 488) ‖
 //! blake3[32] (bei 65 504)`. Der Klartext liegt ausschließlich in einer `LockedRegion`.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 use aes_gcm_siv::aead::{AeadInPlace, KeyInit};
@@ -300,15 +301,19 @@ impl KeyTable {
         Ok(table)
     }
 
-    /// Neue Tabelle ohne den Eintrag `(kind, id_hash)`.
-    pub(crate) fn without(
+    /// Neue Tabelle ohne alle Einträge aus `targets` (eine `LockedRegion`-Allokation).
+    pub(crate) fn without_many(
         &self,
-        kind: u8,
-        id_hash: &[u8; 16],
+        targets: &BTreeSet<(u8, [u8; 16])>,
         policy: VaultPinPolicy,
     ) -> Result<Self> {
-        let is_removed = |e: &Entry<'_>| e.kind == kind && &e.id_hash == id_hash;
-        let removed = usize::from(self.find(is_removed)?.is_some());
+        let is_removed = |e: &Entry<'_>| targets.contains(&(e.kind, e.id_hash));
+        let mut removed = 0usize;
+        for entry in self.entries() {
+            if is_removed(&entry?) {
+                removed = removed.saturating_add(1);
+            }
+        }
         let mut table = Self::zeroed(self.len().saturating_sub(removed), policy)?;
         let mut kept = table.bytes_mut().chunks_exact_mut(ENTRY_LEN);
         for raw in self.bytes().chunks_exact(ENTRY_LEN) {
@@ -319,6 +324,18 @@ impl KeyTable {
             }
         }
         Ok(table)
+    }
+
+    /// Neue Tabelle ohne den Eintrag `(kind, id_hash)` (delegiert an [`Self::without_many`]).
+    #[cfg(test)]
+    pub(crate) fn without(
+        &self,
+        kind: u8,
+        id_hash: &[u8; 16],
+        policy: VaultPinPolicy,
+    ) -> Result<Self> {
+        let targets = BTreeSet::from([(kind, *id_hash)]);
+        self.without_many(&targets, policy)
     }
 
     /// Neue Wurzel, in der das vorhandene Blatt `nr` den KEK `kek` hat. Der alte KEK fehlt darin.
@@ -600,5 +617,36 @@ mod tests {
             bad[1] |= 1 << bit;
             assert!(parse_entry(&bad).is_err(), "Bit {bit}");
         }
+    }
+
+    #[test]
+    fn without_many_und_without_entfernen_nur_ziel_eintraege() {
+        let policy = VaultPinPolicy::DegradeIfDenied;
+        let names = [
+            ([1u8; 16], NonZeroU32::new(10).unwrap()),
+            ([2u8; 16], NonZeroU32::new(11).unwrap()),
+            ([3u8; 16], NonZeroU32::new(12).unwrap()),
+        ];
+        let table = KeyTable::empty()
+            .with_new_deks(KIND_SUBJECT, &names, 1, policy)
+            .unwrap();
+        assert_eq!(table.len(), 3);
+
+        let one_less = table.without(KIND_SUBJECT, &[2u8; 16], policy).unwrap();
+        assert_eq!(one_less.len(), 2);
+        assert!(one_less.find(|e| e.id_hash == [2u8; 16]).unwrap().is_none());
+        assert!(one_less.find(|e| e.id_hash == [1u8; 16]).unwrap().is_some());
+        assert!(one_less.find(|e| e.id_hash == [3u8; 16]).unwrap().is_some());
+
+        let targets = BTreeSet::from([
+            (KIND_SUBJECT, [1u8; 16]),
+            (KIND_SUBJECT, [3u8; 16]),
+            (KIND_DOCUMENT, [2u8; 16]),
+        ]);
+        let filtered = table.without_many(&targets, policy).unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert!(filtered.find(|e| e.id_hash == [2u8; 16]).unwrap().is_some());
+        assert!(filtered.find(|e| e.id_hash == [1u8; 16]).unwrap().is_none());
+        assert!(filtered.find(|e| e.id_hash == [3u8; 16]).unwrap().is_none());
     }
 }

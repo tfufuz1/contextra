@@ -38,6 +38,7 @@ pub const RECORD_OVERHEAD: usize = RECORD_HEADER_LEN + 12 + 32 + 16;
 
 const AAD_MAGIC: &[u8; 14] = b"CTX-REC-AAD-V1";
 pub(crate) const SUBKEY_INFO: &[u8] = b"CTX-REC-SUBKEY-V1";
+pub(crate) const CONTENT_HASH_INFO: &[u8] = b"CTX-CONTENT-HASH-V1";
 const COMMIT_INFO: &[u8] = b"CTX-COMMIT-V1";
 
 /// Im Klartext vorangestellter Kopf; der Leser wählt damit den DEK.
@@ -251,6 +252,37 @@ impl RecordCipher {
             .map_err(|_| CryptoError::IntegrityViolation)?;
         Ok(buf)
     }
+
+    /// Berechnet einen schlüsselgebundenen Inhalts-Hash über `chunks` (für `UpsertPlan::NoOp`).
+    ///
+    /// Der 32-Byte-Teilschlüssel wird via HKDF-SHA256 aus dem DEK mit `store_id` und `dek_id`
+    /// abgeleitet — bewusst ohne `boot_epoch`, damit der Hash über Neustarts stabil bleibt.
+    /// Chunk-Anzahl und einzelne Chunk-Längen werden Little-Endian vorangestellt.
+    ///
+    /// # Errors
+    /// `Crypto` bei HKDF-Fehlern, `InvalidLength` bei nicht in `u64` darstellbaren Längen.
+    pub fn keyed_content_hash(&self, chunks: &[&[u8]]) -> Result<[u8; 32]> {
+        let mut info = Vec::with_capacity(CONTENT_HASH_INFO.len() + 16 + 4);
+        info.extend_from_slice(CONTENT_HASH_INFO);
+        info.extend_from_slice(&self.store_id);
+        info.extend_from_slice(&self.header.dek_id.get().to_le_bytes());
+        let mut subkey = Zeroizing::new([0u8; 32]);
+        hkdf_expand(&*self.dek, &info, &mut *subkey)?;
+
+        let chunk_count = u64::try_from(chunks.len())
+            .map_err(|_| CryptoError::InvalidLength("Chunk-Anzahl zu groß".to_string()))?;
+        let mut hasher = Zeroizing::new(blake3::Hasher::new_keyed(&subkey));
+        hasher.update(&chunk_count.to_le_bytes());
+        for chunk in chunks {
+            let chunk_len = u64::try_from(chunk.len())
+                .map_err(|_| CryptoError::InvalidLength("Chunk-Länge zu groß".to_string()))?;
+            hasher.update(&chunk_len.to_le_bytes());
+            hasher.update(chunk);
+        }
+        let out = *hasher.finalize().as_bytes();
+        // Sowohl `hasher` als auch `subkey` stecken in `Zeroizing` und werden beim Drop genullt.
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -401,5 +433,35 @@ mod tests {
         );
         let soll = [&head[..], nonce, commit.as_bytes(), tag, body].concat();
         assert_eq!(env, soll);
+    }
+
+    #[test]
+    fn keyed_content_hash_stabil_ueber_boot_epoch_und_trennt_dek_und_grenzen() {
+        let c1 = cipher(&DEK, 1);
+        let c2 = cipher(&DEK, 99);
+        let h1 = c1.keyed_content_hash(&[b"ab", b"c"]).unwrap();
+        let h2 = c2.keyed_content_hash(&[b"ab", b"c"]).unwrap();
+        assert_eq!(h1, h2, "boot_epoch darf den Inhalts-Hash nicht ändern");
+
+        // Andere Chunk-Grenze bei identischer Konkatenation muss anderen Hash ergeben.
+        let h_split = c1.keyed_content_hash(&[b"a", b"bc"]).unwrap();
+        assert_ne!(h1, h_split);
+        assert_ne!(h1, c1.keyed_content_hash(&[b"abc"]).unwrap());
+
+        // Anderer DEK, andere dek_id und anderer Store trennen den Hash.
+        let anderer_dek = cipher(&[0x22; 32], 1);
+        assert_ne!(h1, anderer_dek.keyed_content_hash(&[b"ab", b"c"]).unwrap());
+
+        let andere_dek_id = RecordCipher::new(&DEK, STORE, id(8), 3, 1).unwrap();
+        assert_ne!(
+            h1,
+            andere_dek_id.keyed_content_hash(&[b"ab", b"c"]).unwrap()
+        );
+
+        let anderer_store = RecordCipher::new(&DEK, [0x99; 16], id(7), 3, 1).unwrap();
+        assert_ne!(
+            h1,
+            anderer_store.keyed_content_hash(&[b"ab", b"c"]).unwrap()
+        );
     }
 }

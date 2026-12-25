@@ -2544,25 +2544,25 @@ Standard-Ed25519-Verifikation divergiert zwischen Bibliotheken bei Public Keys k
 
   
 
-Das kanonische TLV-Format (`tag: u8 | len: u16le | value[len]`, exakt `270 B` bei `0` Ausnahmen) verlangt streng aufsteigende Tags `0x01..=0x0D` ohne Lücken, Duplikate, unbekannte Tags oder überhängende Bytes [V][D]:
+Das kanonische TLV-Format (`tag: u8 | len: u16le | value[len]`, exakt `271 B` bei `0` Ausnahmen) verlangt streng aufsteigende Tags `0x01..=0x0D` ohne Lücken, Duplikate, unbekannte Tags oder überhängende Bytes [V][D]:
 
   
 
 |**Tag**|**Offset (0 Ausn.)**|**Feldname & Typ**|**Wert-Länge**|**Gesamt**|**PII-Freiheit & Bedeutung**|
 |---|---|---|---|---|---|
-|`0x01`|`0..4`|`version: u8`|1|4|Konstant `4`|
-|`0x02`|`4..23`|`erasure_id: [u8; 16]`|16|19|Opake UUID des Löschauftrags|
-|`0x03`|`23..42`|`store_id: [u8; 16]`|16|19|Store-UUID aus `MANIFEST` v3|
-|`0x04`|`42..77`|`subject_hash: [u8; 32]`|32|35|Gesalzener `BLAKE3`-Hash des Löschziels (0 Klartext-PII)|
-|`0x05`|`77..88`|`gated_seq: u64le`|8|11|`CommitSeq` der Live-Sperrung (`ReadGate`)|
-|`0x06`|`88..99`|`purged_seq: u64le`|8|11|`CommitSeq` des `EraseComplete`-Commits (`>= gated_seq`)|
-|`0x07`|`99..110`|`key_epoch: u64le`|8|11|Aktive Schlüssel-Epoche nach `keys/subjects.kdb`-Rotation|
-|`0x08`|`110..117`|`guarantee_flags: u32le`|4|7|Bit `0`: `GATED`, Bit `1`: `PURGED`, Bit `2`: `CRYPTO_ERASED`, Bit `3`: `HW_ROOT_BACKED`, Bit `4`: `RESTRICTED_LEGAL_HOLD`; Bits `5..31` = `0`|
-|`0x09`|`117..128`|`timestamp_utc_ms: u64le`|8|11|UTC-Zeitstempel der Signatur in Millisekunden|
-|`0x0A`|`128..163`|`witness_merkle_root: [u8; 32]`|32|35|`BLAKE3`-Wurzel aller `LayerWitness`-Digests + zweistufigem `verify-erased`|
-|`0x0B`|`163..168`|`exceptions_blob`|`2 + var`|`5 + var`|`count: u16le` gefolgt von `count` kanonisch sortierten Einträgen `(code: u8 in 1..=4, len: u16le = 32, detail_hash[32])`; bei `count == 0` exakt `2 B`|
-|`0x0C`|`168..203`|`verifying_key: [u8; 32]`|32|35|Öffentlicher Ed25519-Schlüssel (`!is_weak()`)|
-|`0x0D`|`203..270`|`signature: [u8; 64]`|64|67|Ed25519-Signatur über `b"CTX-DEL-PROOF-V4" \| raw_tlvs(0x01..=0x0C)`|
+|`0x01`|`0..5`|`version: u8`, `algorithm: u8`|2|5|Konstant `4`, `1` (Ed25519); unbekannte Kennung fail-closed (`D-216`, `B-313`)|
+|`0x02`|`5..24`|`erasure_id: [u8; 16]`|16|19|Opake UUID des Löschauftrags|
+|`0x03`|`24..43`|`store_id: [u8; 16]`|16|19|Store-UUID aus `MANIFEST` v3|
+|`0x04`|`43..78`|`subject_hash: [u8; 32]`|32|35|Gesalzener `BLAKE3`-Hash des Löschziels (0 Klartext-PII)|
+|`0x05`|`78..89`|`gated_seq: u64le`|8|11|`CommitSeq` der Live-Sperrung (`ReadGate`)|
+|`0x06`|`89..100`|`purged_seq: u64le`|8|11|`CommitSeq` des `EraseComplete`-Commits (`>= gated_seq`)|
+|`0x07`|`100..111`|`key_epoch: u64le`|8|11|Aktive Schlüssel-Epoche nach `keys/subjects.kdb`-Rotation|
+|`0x08`|`111..118`|`guarantee_flags: u32le`|4|7|Bit `0`: `GATED`, Bit `1`: `PURGED`, Bit `2`: `CRYPTO_ERASED`, Bit `3`: `HW_ROOT_BACKED`, Bit `4`: `RESTRICTED_LEGAL_HOLD`; Bits `5..31` = `0`|
+|`0x09`|`118..129`|`timestamp_utc_ms: u64le`|8|11|UTC-Zeitstempel der Signatur in Millisekunden|
+|`0x0A`|`129..164`|`witness_merkle_root: [u8; 32]`|32|35|`BLAKE3`-Wurzel aller `LayerWitness`-Digests + zweistufigem `verify-erased`|
+|`0x0B`|`164..169`|`exceptions_blob`|`2 + var`|`5 + var`|`count: u16le` gefolgt von `count` kanonisch sortierten Einträgen `(code: u8 in 1..=4, len: u16le = 32, detail_hash[32])`; bei `count == 0` exakt `2 B`|
+|`0x0C`|`169..204`|`verifying_key: [u8; 32]`|32|35|Öffentlicher Ed25519-Schlüssel (`!is_weak()`)|
+|`0x0D`|`204..271`|`signature: [u8; 64]`|64|67|Ed25519-Signatur über `b"CTX-DEL-PROOF-V4" \| raw_tlvs(0x01..=0x0C)`|
 
 ```rust
 // crates/contextra-crypto/src/deletion_proof.rs
@@ -2726,7 +2726,7 @@ impl DeletionProofV4 {
         Ok(msg)
     }
 
-    /// Kanonische Byte-Serialisierung (exakt `270 B` bei `exceptions.is_empty()`).
+    /// Kanonische Byte-Serialisierung (exakt `271 B` bei `exceptions.is_empty()`).
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut out = self.encode_tlvs_01_to_0c()?;
         push_tlv(&mut out, 0x0D, &self.signature)?;
