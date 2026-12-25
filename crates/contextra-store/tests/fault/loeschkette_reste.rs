@@ -143,7 +143,6 @@ fn config(disk: &Disk, encrypted: bool) -> LsmConfig {
 async fn open(disk: &Disk, encrypted: bool) -> Result<LsmStorage, contextra_types::ContextraError> {
     let mut applier = DeltaApplier::default();
     applier.index_snapshot = true;
-    crate::bestand::uebernommen(config(disk, encrypted)).await;
     LsmStorage::open_with_applier(config(disk, encrypted), Arc::new(applier)).await
 }
 
@@ -308,6 +307,7 @@ async fn source(store: &LsmStorage) -> Option<contextra_store::lsm::SourceRecord
 /// - Kopien davon in `quarantine/`, `wal.quarantine/` und `orphan/` samt nicht prüfbarer Datei,
 /// - Nachbarn vor, zwischen und nach den Fassungen; ein unbetroffenes Segment in `orphan/`.
 async fn filled(disk: &Disk, encrypted: bool) -> LsmStorage {
+    crate::bestand::uebernommen(config(disk, encrypted)).await;
     let store = open(disk, encrypted).await.expect("open");
     setup(&store).await;
     put_chunks(&store, 0, OLD_SLOT).await;

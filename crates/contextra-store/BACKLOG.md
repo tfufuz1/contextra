@@ -335,8 +335,9 @@ Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand 
 ## Windows (`B-771`, Stand 2026-12-25)
 
 - Ursachen im CI-Log: `CrashVfs` ohne Windows-Wurzeln (`contextra-testkit`), Test-Scans über die gesperrten `.dirlock`/`LOCK`, `\` in `tests/fault/loeschkette_reste.rs`, `/proc` in `tests/proc_resource_leaks.rs` (Replay-RSS jetzt nur Linux). Im Store-Code selbst wurde kein Windows-Fehler gefunden.
-- Unter Linux rot und nicht Teil von `B-771`: `b599_*` (`tests/core/loeschfrist.rs`, Verdrahtung offen), `crash_prefix_enumeration::p6_ci_aead`, `erase_purges_encrypted_text_segments_with_analyzer_fingerprint`, `t_enc_1_*`; in der Engine `matrix_verschluesselt_selber_prozess_und_neustart` (Positivkontrolle). Ohne Vergleichslauf am unveränderten Stand.
-- Ebenfalls unter Linux rot: 9 verschlüsselte Fälle in `tests/fault/loeschkette_reste.rs`; `tests/support/delta_applier.rs:232` bekommt beim Indexaufbau `Crypto("integrity check failed: authentication tag mismatch")`. Ursache nicht untersucht.
+- Die unter Linux roten Tests (`b599_*`, `p6_ci_aead`, `erase_purges_encrypted_text_segments_…`, `t_enc_1_*`, Engine `matrix_verschluesselt_…`, 9 Fälle in `tests/fault/loeschkette_reste.rs`) sind mit `B-772` behoben und lokal grün. Ursachen: unverdrahteter Generationsstand (`B-599`) und Tests, die auf einem neuen verschlüsselten Store Klartext schrieben (`SEALED_SINCE_GENESIS`, `D-229`).
+- **Testbestände (`B-772`):** Wer auf Store-Ebene Klartext in einen verschlüsselten Store schreibt, legt ihn vorher mit `tests/support/bestand.rs::uebernommen` an, und zwar einmal je neuem Verzeichnis, nicht vor jedem `open` (der Helfer zählt sonst als I/O-Operation in Absturzläufen).
+- **Gemeinsames `target/`:** Nach Läufen aus anderen Worktrees lieferte Cargo veraltete Artefakte und damit falsche rote Tests; vor einem Gate `git ls-files '*.rs' | xargs touch`.
 - Ungeprüft auf Windows: nur `cargo check --target x86_64-pc-windows-gnu`. Erst der nächste CI-Lauf zeigt, ob Absturztests hinter dem `CrashVfs`-Fehler weitere Befunde verdeckt hatten.
 
 ## Wissen für Änderungen

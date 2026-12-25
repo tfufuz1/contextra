@@ -1,6 +1,6 @@
 # D-229 — Ein DEK je Dokument im Schreibpfad (`AP3`)
 
-**Status:** Angenommen 2026-12-24. Umgesetzt sind die Teilschritte 1 bis 3 (Teilschritte 2 und 3 mit den Abweichungen unten), ab Teilschritt 4 Entwurf. Die Reichweite von `crypto_erased` (Abschnitt „Offen für den Besitzer“) ist nicht bestätigt; bis dahin gilt die enge Fassung aus Nr. 2. · **Ergänzt:** `D-203`, `D-215`, `D-216`, `D-222`, `D-225` · **SPEC:** §9.1, §9.2, §9.2.1 (`L-7`) · **Backlog:** `AP3`, `B-304`, `B-308`, `B-573`, `B-596`
+**Status:** Angenommen 2026-12-24. Umgesetzt sind die Teilschritte 1 bis 8 (2 und 3 mit den Abweichungen unten, 8 mit Stand unten; 4 bis 7 sind nicht einzeln abgenommen). Die Reichweite von `crypto_erased` (Abschnitt „Offen für den Besitzer“) ist nicht bestätigt; bis dahin gilt die enge Fassung aus Nr. 2. · **Ergänzt:** `D-203`, `D-215`, `D-216`, `D-222`, `D-225` · **SPEC:** §9.1, §9.2, §9.2.1 (`L-7`) · **Backlog:** `AP3`, `B-304`, `B-308`, `B-573`, `B-596`
 
 Ist-Angaben sind am Stand `7bd7f0cd1` statisch geprüft, ohne Testlauf. Pfade ohne Präfix liegen unter `crates/`.
 
@@ -135,6 +135,10 @@ Je Teilschritt ein Auftrag. Alle zahlen auf `L-7` ein; kein Schritt allein erfü
 Format: Kennung `BLAKE3("CTX-DOC-DEK-V1" ‖ store_id ‖ tenant:u64le ‖ col:u32le ‖ doc_key)[..16]`; in der AAD ist sie das Feld der Subjektkennung, der logische Schlüssel ist `tenant:u64le ‖ col:u32le`, die Record-Art 1 = Chunk, 2 = Vektor, 3 = URI und MIME (`len:u16 ‖ uri ‖ len:u16 ‖ mime`). `pages` bleibt unversiegelt.
 
 **Offen für Teilschritt 5:** Das vorbereitete Manifest mit versiegelter Quelle braucht ein drittes Versionsbyte samt Auflösung im Aktor; der geschlüsselte `content_hash` ist noch nicht gebaut. **Für Teilschritt 4:** `DocumentCrypto` öffnet je Record einzeln; der Indexaufbau über mehr Dokumente, als der Cipher-Cache fasst (1.024), braucht Sammelöffnen je Blatt (`with_ciphers`).
+
+### Teilschritt 8: Stand (2026-12-25, `B-772`)
+
+Neue verschlüsselte Stores tragen `DOC_DEK` und `SEALED_SINCE_GENESIS`, übernommene nur `DOC_DEK`; ein neuer Store lehnt unversiegelte Schreibvorgänge ab (`record_versiegelt.rs`). Die Fassade leitet `doc_key` aus der URI über `CollectionHandle::derive_uri_doc_key` ab (MAC); vom Aufrufer gewählte Schlüssel bleiben (`B-763`), `erase` und `verify_erased` suchen beide Formen (`ps_loeschen.rs`). **Offen:** Ingest-Messung; die Rot-Probe „Flag auch beim Migrieren“ wurde nicht gefahren.
 
 ## Offene Risiken
 

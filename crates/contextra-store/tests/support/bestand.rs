@@ -22,7 +22,8 @@ pub(crate) async fn uebernommen(config: LsmConfig) {
         vfs.as_ref(),
         &config.path,
         &passphrase,
-        &contextra_crypto::KdfParams::DEFAULT,
+        // Günstigste zulässige Kosten: Absturz-Läufe legen hunderte Bestände an.
+        &contextra_crypto::KdfParams::MICRO,
     )
     .expect("keys.hdr v1");
     let store = LsmStorage::open(config.clone()).await.expect("open v1");
