@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -26,6 +27,9 @@ def _load(name: str, file: str):
 
 runner = _load("contextra_bench_all_mf", "bench_all.py")
 import bench_lib  # noqa: E402
+
+micro = _load("bench_micro_mf", "bench_micro.py")
+scale = _load("bench_scale_mf", "bench_scale.py")
 
 
 def step(name="bench__store__wal", status="PASS", group="bench"):
@@ -231,6 +235,123 @@ class VergleichTest(unittest.TestCase):
             text = (b / "vergleich.md").read_text(encoding="utf-8")
             self.assertIn("store/weg", text)
             self.assertIn("store/neu", text)
+
+
+def fake_env(mod, **extra):
+    """Ersetzt Toolchain, cargo metadata und Geraeteproben: kein Test startet einen Messlauf."""
+    patches = dict(
+        ensure_local_toolchain=lambda *a, **k: (True, "rustc 1.89.0"),
+        load_workspace_metadata=lambda root, env: ({"pkgs": {}, "target_dir": Path(root) / "target"}, ""),
+        fsync_probe=lambda *a, **k: {"append": {"median_us": 100.0}},
+        fsync_is_effective=lambda *a, **k: (True, ""),
+        thermal_cooldown=lambda *a, **k: {},
+    )
+    patches.update(extra)
+    return mock.patch.multiple(mod, **patches)
+
+
+def abbruch(*a, **k):
+    raise KeyboardInterrupt
+
+
+def run_main(mod, argv):
+    with mock.patch.object(sys, "argv", ["x"] + argv), mock.patch("builtins.print"):
+        return mod.main()
+
+
+TARGET = dict(short="store", bench="wal_bench", crate="contextra-store", req=[], budget={}, kind="criterion",
+              needs_patch=False)
+MICRO_STEP = "bench__store__wal_bench"
+
+
+class MicroLaeufeTest(unittest.TestCase):
+    def _env(self, proc):
+        return fake_env(micro, discover_targets=lambda *a, **k: [TARGET], run_proc_monitored=proc,
+                        load_budgets=lambda root: {"_default": {"timeout_min": 1}})
+
+    def test_abbruch_endet_nicht_mit_null(self):
+        with tempfile.TemporaryDirectory() as td, self._env(abbruch):
+            self.assertEqual(run_main(micro, ["--root", td, "--out-dir", td + "/o"]), 1)
+
+    def test_fortsetzung_behaelt_die_messwerte_uebernommener_schritte(self):
+        with tempfile.TemporaryDirectory() as td, self._env(abbruch):
+            out = Path(td) / "o"
+            out.mkdir()
+            (out / "results.json").write_text(json.dumps({"meta": {"commit": "nogit", "profil": "laptop"}, "steps": [
+                {"schritt": MICRO_STEP, "status": "PASS", "quality": "CLEAN", "sekunden": 1, "rss_mb": 1,
+                 "detail": "", "log": ""}]}))
+            rows = [criterion_row(MICRO_STEP, r) for r in (1, 2, 3)]
+            with open(out / "bench_runs.csv", "w", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["step", "benchmark", "lauf"] + list(micro.RUN_VALUE_COLUMNS))
+                w.writerows([[r["step"], r["benchmark"], r["run"]] + [r[c] for c in micro.RUN_VALUE_COLUMNS]
+                             for r in rows])
+            run_main(micro, ["--root", td, "--resume", str(out)])
+            with open(out / "bench_results.csv") as fh:
+                got = list(csv.DictReader(fh))
+            self.assertEqual([(r["benchmark"], r["laeufe"], r["belastbar"]) for r in got], [("append", "3", "ja")])
+
+    def test_fortsetzung_auf_anderem_commit_wird_abgelehnt(self):
+        with tempfile.TemporaryDirectory() as td, self._env(abbruch):
+            out = Path(td) / "o"
+            out.mkdir()
+            (out / "results.json").write_text(json.dumps({"meta": {"commit": "alt1234"}, "steps": []}))
+            self.assertEqual(run_main(micro, ["--root", td, "--resume", str(out)]), 1)
+            self.assertFalse((out / "env.txt").exists())
+
+    def test_rote_und_smoke_zeilen_sind_nicht_belastbar(self):
+        x = {"step": MICRO_STEP, "flags": []}
+        ok = [{"schritt": MICRO_STEP, "status": "PASS", "quality": "CLEAN"}]
+        self.assertEqual(micro.row_belastbar(x, ok, "laptop"), "ja")
+        self.assertEqual(micro.row_belastbar(x, ok, "smoke"), "nein")
+        for status in ("PARTIAL", "FAIL", "TIMEOUT"):
+            bad = [dict(ok[0], status=status)]
+            self.assertEqual(micro.row_belastbar(x, bad, "laptop"), "nein", status)
+
+
+class ScaleAuswertungTest(unittest.TestCase):
+    def _ev(self, kind, td, doc=None, text=""):
+        out = Path(td) / "s.json"
+        if doc is not None:
+            out.write_text(json.dumps(doc))
+        return scale.evaluate_run(kind, "harness_x", "PASS", "", Path(td), 0.0, text, out, 200, 0.9)
+
+    def test_leere_ergebnisse_sind_rot(self):
+        for kind in ("syn", "ann", "scale"):
+            with tempfile.TemporaryDirectory() as td:
+                self.assertEqual(self._ev(kind, td)[0], "FAIL", kind)
+
+    def test_scale_befunde_machen_rot(self):
+        doc = {"intervals": [{"docs_inserted": 100, "insert_rate_docs_per_sec": 1.0, "search_p50_ns": 1,
+                              "search_p95_ns": 2, "search_p99_ns": 3, "rss_bytes": 1048576,
+                              "recall_at_10": 0.1, "settled": True, "hybrid_p50_ns": 1, "hybrid_p99_ns": 1}],
+               "reopen": {"hits": 1, "recall_at_10": 0.99}}
+        with tempfile.TemporaryDirectory() as td:
+            status, detail, rows = self._ev("scale", td, doc)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("Recall@10", detail)
+        self.assertEqual(len(rows), 1)
+
+    def test_alte_ausgabe_wird_vor_dem_lauf_entfernt_und_abbruch_ist_rot(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "o"
+            stale = out / "harness" / "work_syn" / "benchmarks" / "results" / "alt.json"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("{}")
+            calls = []
+
+            def proc(cmd, *a, **k):
+                calls.append(cmd)
+                if len(calls) == 1:  # Build
+                    return SimpleNamespace(rc=0, timeout=False, rss_mb=1.0)
+                raise KeyboardInterrupt
+
+            with fake_env(scale, run_proc_monitored=proc):
+                rc = run_main(scale, ["--root", td, "--out-dir", str(out), "--only", "synthetic"])
+            self.assertEqual(rc, 1)
+            self.assertFalse(stale.exists())
+            meta = json.loads((out / "results.json").read_text())["meta"]
+            self.assertIn("dirty", meta)
 
 
 if __name__ == "__main__":

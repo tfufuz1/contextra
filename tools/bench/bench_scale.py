@@ -16,13 +16,13 @@ import os
 import platform
 import re
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib.stats import git_state, scale_findings  # noqa: E402
 from bench_lib import (  # noqa: E402
     FSYNC_MIN_US,
     SignalAbort,
@@ -117,6 +117,42 @@ def _validate_synthetic(work_dir: Path, step_t0: float, min_queries: int) -> tup
     return probs, rows
 
 
+def evaluate_run(kind: str, name: str, status: str, detail: str, cwd: Path, t_step: float, text: str,
+                 out_json: Optional[Path], min_queries: int, min_recall: float) -> tuple[str, str, list[list]]:
+    """Bewertet die Ausgabe eines Harness-Laufs. rc=0 ohne Messwerte ist rot, nie gruen."""
+    problems: list[str] = []
+    scale_rows: list[list] = []
+    if kind == "syn":
+        probs, r_rows = _validate_synthetic(cwd, t_step, min_queries)
+        detail = f"{len(r_rows)} Metriken" + (f" | {'; '.join(probs[:3])}" if probs else "")
+        if not any(r.get("n") for r in r_rows):
+            problems.append("keine Metrik mit ausgefuehrten Abfragen")
+    elif kind == "ann":
+        kv = _parse_kv(text)
+        detail = " ".join(f"{k}={v}" for k, v in list(kv.items())[:5]) or detail
+        if not kv:
+            problems.append("keine Kennzahlen in der Ausgabe")
+    elif kind == "scale":
+        try:
+            sd = json.loads(out_json.read_text(encoding="utf-8"))
+            for x in sd.get("intervals") or []:
+                scale_rows.append([name, x["docs_inserted"], round(x["insert_rate_docs_per_sec"], 1),
+                                   x["search_p50_ns"], x["search_p95_ns"], x["search_p99_ns"],
+                                   round(x["rss_bytes"] / 1048576.0, 1)])
+            _metrics, found = scale_findings(sd, min_recall)
+            problems += found
+            last_docs = scale_rows[-1][1] if scale_rows else 0
+            detail = f"{len(scale_rows)} Intervalle (erreicht={last_docs})" + (f" | {detail}" if detail else "")
+            if scale_rows and status != "PASS":
+                status = "PARTIAL"
+        except (AttributeError, OSError, ValueError, KeyError, TypeError) as exc:
+            problems.append(f"keine lesbare Ausgabe ({type(exc).__name__})")
+    if problems:
+        status = "FAIL" if status == "PASS" else status
+        detail = " | ".join(([detail] if detail else []) + problems)
+    return status, detail, scale_rows
+
+
 def _write_outputs(
     outdir: Path,
     root: Path,
@@ -156,7 +192,7 @@ def _write_outputs(
     lines = [
         "# Contextra Skalierungs- & Harness-Bericht (`bench_scale.py`)",
         "",
-        f"- Commit: `{meta['commit']}` | Preset: `{meta['preset']}` | Dauer: `{meta['duration_min']} min`",
+        f"- Commit: `{meta['commit']}` | ungespeicherte Aenderungen: {meta.get('dirty')} | Preset: `{meta['preset']}` | Dauer: `{meta['duration_min']} min`",
         f"- Host: {meta['host']} | Mem-Limit: `{meta['mem_limit_gib']} GiB`",
         "",
         "## Schritte",
@@ -177,7 +213,10 @@ def _write_outputs(
             "| Schritt | Dokumente | Einfuegen Docs/s | p50 | p95 | p99 | RSS MiB |",
             "|---|---:|---:|---:|---:|---:|---:|",
         ]
-        for r in scale_rows:
+        red = {s["schritt"] for s in steps if s["status"] in RED_STATUSES}
+        if red & {r[0] for r in scale_rows}:
+            lines.insert(-2, f"Rote Schritte ohne gueltige Werte (nur in `scale_curve.csv`): {', '.join(sorted(red))}")
+        for r in (r for r in scale_rows if r[0] not in red):
             lines.append(
                 f"| `{r[0]}` | {r[1]} | {r[2]} | {fmt_ns(r[3])} | {fmt_ns(r[4])} | {fmt_ns(r[5])} | {r[6]} |"
             )
@@ -203,6 +242,7 @@ def main() -> int:
     ap.add_argument("--dim", type=int, default=128, help="Dimension bei --preset custom")
     ap.add_argument("--queries", type=int, default=200, help="Suchanfragen je Intervall")
     ap.add_argument("--min-queries", type=int, default=200)
+    ap.add_argument("--min-recall", type=float, default=0.90)
     ap.add_argument("--data-dir", help="Messverzeichnis auf Blockgeraet")
     ap.add_argument("--mem-limit-gib", type=float)
     ap.add_argument("--cool-target-c", type=float, default=82.0)
@@ -235,10 +275,8 @@ def main() -> int:
 
     target_dir = ws["target_dir"]
     start_dt = dt.datetime.now(dt.timezone.utc)
-    try:
-        commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root, text=True).strip()
-    except Exception:
-        commit = "nogit"
+    state = git_state(root)
+    commit = state["commit"]
 
     outdir = Path(args.out_dir).resolve() if args.out_dir else root / "evidence" / f"scale-{start_dt.strftime('%Y%m%dT%H%M%SZ')}-{commit}"
     (outdir / "logs").mkdir(parents=True, exist_ok=True)
@@ -264,7 +302,7 @@ def main() -> int:
         fprobe, durability_valid, fwhy = {"error": str(exc)}, False, str(exc)
 
     meta = {
-        "commit": commit,
+        **state,
         "preset": args.preset,
         "host": f"{platform.platform()} | {ncpu} CPUs | {mem_info['mem_total_mb'] / 1024:.1f} GiB RAM",
         "rustc": tc_info,
@@ -357,6 +395,10 @@ def main() -> int:
                 run_list.append((nm, cmd, hroot / f"work_{nm}", max(1800, docs // 20), "scale", out_json))
 
         for idx, (name, cmd, cwd, base_to, kind, out_json) in enumerate(run_list, start=2):
+            # Ausgaben eines frueheren Laufs im selben --out-dir zaehlen nie als Ergebnis
+            shutil.rmtree(cwd, ignore_errors=True)
+            if out_json is not None:
+                out_json.unlink(missing_ok=True)
             cwd.mkdir(parents=True, exist_ok=True)
             log_rel = f"logs/{idx:03d}_{name}.log"
             log_path = outdir / log_rel
@@ -397,34 +439,9 @@ def main() -> int:
             elif rr.rc != 0:
                 detail = f"rc={rr.rc}"
 
-            if kind == "syn":
-                probs, r_rows = _validate_synthetic(cwd, t_step, args.min_queries)
-                detail = f"{len(r_rows)} Metriken" + (f" | {'; '.join(probs[:3])}" if probs else "")
-            elif kind == "ann":
-                kv = _parse_kv(text)
-                detail = " ".join(f"{k}={v}" for k, v in list(kv.items())[:5]) or detail
-            elif kind == "scale" and out_json is not None and out_json.is_file():
-                try:
-                    sd = json.loads(out_json.read_text(encoding="utf-8"))
-                    iv = sd.get("intervals", [])
-                    for x in iv:
-                        scale_rows.append(
-                            [
-                                name,
-                                x["docs_inserted"],
-                                round(x["insert_rate_docs_per_sec"], 1),
-                                x["search_p50_ns"],
-                                x["search_p95_ns"],
-                                x["search_p99_ns"],
-                                round(x["rss_bytes"] / 1048576.0, 1),
-                            ]
-                        )
-                    if iv and status != "PASS":
-                        status = "PARTIAL"
-                    last_docs = iv[-1]["docs_inserted"] if iv else 0
-                    detail = f"{len(iv)} Intervalle (erreicht={last_docs})" + (f" | {detail}" if detail else "")
-                except (OSError, ValueError):
-                    pass
+            status, detail, rows = evaluate_run(kind, name, status, detail, cwd, t_step, text, out_json,
+                                                args.min_queries, args.min_recall)
+            scale_rows.extend(rows)
 
             quality, q_reasons, q_notes = grade_quality(
                 tel,
@@ -479,7 +496,7 @@ def main() -> int:
     _write_outputs(outdir, root, meta, steps, scale_rows, telemetry_rows)
     bad = [s for s in steps if s["status"] in RED_STATUSES]
     print(f"\nFertig in {meta['duration_min']} min. Schritte={len(steps)}, rot={len(bad)} -> {outdir}/summary.md")
-    return 1 if bad else 0
+    return 1 if (bad or meta.get("abbruchgrund")) else 0
 
 
 if __name__ == "__main__":

@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 import re
 import statistics
+import subprocess
 from collections import defaultdict
 from pathlib import Path
 from typing import Optional
+
+from .hardware import FAST_FS_TYPES
 
 NOISY_CV = 30.0
 FSYNC_MIN_US = 20.0
@@ -180,6 +184,69 @@ def _load_telemetry_summary(run_dir: Path) -> dict[str, dict]:
     except OSError:
         return {}
     return out
+
+
+def scale_findings(d: dict, min_recall: float) -> tuple[dict, list[str]]:
+    """Reine Auswertung der scale-100k-Ausgabe: (Metriken, Probleme). Jedes Problem macht den Schritt rot."""
+    metrics: dict = {}
+    problems: list[str] = []
+    iv = d.get("intervals") or []
+    if iv:
+        last = iv[-1]
+        metrics.update(docs_reached=last["docs_inserted"], insert_rate_last=last["insert_rate_docs_per_sec"],
+                       search_p50_ns_last=last["search_p50_ns"], search_p99_ns_last=last["search_p99_ns"],
+                       rss_mb_last=round(last["rss_bytes"] / 1048576, 1),
+                       recall_at_10_last=last.get("recall_at_10"), settle_secs_last=last.get("settle_secs"),
+                       hybrid_p50_ns_last=last.get("hybrid_p50_ns"), hybrid_p99_ns_last=last.get("hybrid_p99_ns"))
+        if last.get("pss_anon_bytes"):
+            metrics["pss_anon_mb_last"] = round(last["pss_anon_bytes"] / 1048576, 1)
+        if isinstance(last.get("write_amplification"), (int, float)) and last["write_amplification"] > 0:
+            metrics["write_amplification_last"] = round(float(last["write_amplification"]), 3)
+    if d.get("data_fs_type") in FAST_FS_TYPES:
+        problems.append(f"UNGUELTIG: scale-100k lief auf {d.get('data_fs_type')} statt Blockgeraet")
+    # Exaktheit (D-38): eine Latenz vor dem Einschwingen des HNSW-Aufbaus ist keine Messung.
+    unstable = [x["docs_inserted"] for x in iv if x.get("settled") is not True]
+    if unstable:
+        problems.append(f"Index nicht eingeschwungen bei {unstable}: Latenzen nicht belastbar")
+    low = [(x["docs_inserted"], x.get("recall_at_10")) for x in iv
+           if not isinstance(x.get("recall_at_10"), (int, float)) or x["recall_at_10"] < min_recall]
+    if low:
+        problems.append(f"Recall@10 fehlt oder unter {min_recall} bei {low}")
+    nohyb = [x["docs_inserted"] for x in iv
+             if not x.get("hybrid_p50_ns") or not x.get("hybrid_p99_ns")]
+    if nohyb:
+        problems.append(f"Hybrid-Messung fehlt bei {nohyb}")
+    ro = d.get("reopen")
+    if not ro:
+        problems.append("Reopen-Messung fehlt")
+    else:
+        metrics.update(reopen_open_ms=ro.get("open_ms"), reopen_first_query_ms=ro.get("first_query_ms"),
+                       reopen_hits=ro.get("hits"), reopen_recall_at_10=ro.get("recall_at_10"))
+        if not ro.get("hits"):
+            problems.append("Reopen: 0 Treffer")
+        rr = ro.get("recall_at_10")
+        if not isinstance(rr, (int, float)) or rr < min_recall:
+            problems.append(f"Reopen: Recall@10 {rr} unter {min_recall}")
+    if d.get("aborted_at_docs") or d.get("error"):
+        problems.append(f"ABBRUCH bei {d.get('aborted_at_docs')}: {d.get('error')}")
+    if not iv:
+        problems.append("keine Intervalle")
+    return metrics, problems
+
+
+def git_state(root: Path) -> dict:
+    """Commit, Dirty-Status und Pruefsumme der ungespeicherten Aenderungen eines Baums."""
+    def git(*args: str) -> str:
+        try:
+            return subprocess.check_output(["git", *args], cwd=root, text=True, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    commit = git("rev-parse", "--short", "HEAD").strip() or "nogit"
+    status = git("status", "--porcelain", "--", ".", ":(exclude)evidence")
+    diff = status + git("diff", "HEAD", "--", ".", ":(exclude)evidence") if status else ""
+    return {"commit": commit, "dirty": bool(status),
+            "diff_sha256": hashlib.sha256(diff.encode("utf-8", "replace")).hexdigest()[:16] if diff else ""}
 
 
 def comparability_conflict(dir_a: Path, dir_b: Path) -> str:

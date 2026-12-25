@@ -14,6 +14,7 @@ Misst gezielt einzelne Crates, Bench-Ziele oder Criterion-Filter mit:
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import json
 import os
@@ -33,6 +34,7 @@ except ImportError:
     tomllib = None  # type: ignore[assignment]
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib.stats import git_state  # noqa: E402
 from bench_lib import (  # noqa: E402
     FSYNC_MIN_US,
     SignalAbort,
@@ -82,15 +84,14 @@ PROFILES = {
 def load_budgets(root: Path) -> dict:
     out: dict = {"_default": {"timeout_min": 20}}
     bf = root / "benchmarks" / "budget.toml"
-    if bf.is_file() and tomllib is not None:
-        try:
-            data = tomllib.loads(read_text(bf))
-            for k, v in data.items():
-                if isinstance(v, dict):
-                    key = "_default" if k == "default" else k
-                    out.setdefault(key, {}).update(v)
-        except (ValueError, AttributeError):
-            pass
+    if bf.is_file() and tomllib is None:
+        print(f"WARNUNG: {bf} nicht gelesen (Python < 3.11); es gelten die Vorgabe-Zeitgrenzen.", file=sys.stderr)
+    elif bf.is_file():
+        data = tomllib.loads(read_text(bf))  # unlesbar: Abbruch statt still anderer Zeitgrenzen
+        for k, v in data.items():
+            if isinstance(v, dict):
+                key = "_default" if k == "default" else k
+                out.setdefault(key, {}).update(v)
     return out
 
 
@@ -155,6 +156,33 @@ def _noisy_fraction(rows: list[dict]) -> float:
     return sum(1 for c in cvs if c > 25.0) / len(cvs) if cvs else 0.0
 
 
+RUN_VALUE_COLUMNS = ("mean_ns", "median_ns", "std_ns", "mad_ns", "ci_low_ns", "ci_high_ns", "tp_elems", "tp_bytes")
+
+
+def load_previous_runs(outdir: Path, step_names: set) -> list[dict]:
+    """Messzeilen uebernommener Schritte aus `bench_runs.csv`, damit sie beim Fortsetzen nicht verschwinden."""
+    f = outdir / "bench_runs.csv"
+    if not f.is_file():
+        return []
+    rows = []
+    with open(f, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            if r.get("step") in step_names:
+                row = {"step": r["step"], "benchmark": r["benchmark"], "run": int(r["lauf"])}
+                for c in RUN_VALUE_COLUMNS:
+                    row[c] = float(r[c]) if r.get(c) else None
+                rows.append(row)
+    return rows
+
+
+def row_belastbar(x: dict, steps: list[dict], profil: str) -> str:
+    """Nur gruene, gueltige Schritte ausserhalb von smoke liefern belastbare Werte."""
+    step = next((s for s in steps if s["schritt"] == x["step"]), None)
+    green = step is not None and step["status"] == "PASS" and step.get("quality") != "INVALID"
+    noisy = any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"])
+    return "nein" if noisy or not green or profil == "smoke" else "ja"
+
+
 def _write_outputs(
     outdir: Path,
     root: Path,
@@ -170,27 +198,15 @@ def _write_outputs(
     if raw_runs:
         write_csv_atomic(
             outdir / "bench_runs.csv",
-            ["step", "benchmark", "lauf", "mean_ns", "median_ns", "std_ns", "ci_low_ns", "ci_high_ns", "tp_elems", "tp_bytes"],
+            ["step", "benchmark", "lauf", *RUN_VALUE_COLUMNS],
             [
-                [
-                    r["step"],
-                    r["benchmark"],
-                    r["run"],
-                    r["mean_ns"],
-                    r["median_ns"],
-                    r["std_ns"],
-                    r["ci_low_ns"],
-                    r["ci_high_ns"],
-                    r["tp_elems"],
-                    r["tp_bytes"],
-                ]
+                [r["step"], r["benchmark"], r["run"], *(r.get(c) for c in RUN_VALUE_COLUMNS)]
                 for r in sorted(raw_runs, key=lambda x: (x["step"], x["benchmark"], x["run"]))
             ],
             root=root,
         )
 
     agg = aggregate_criterion_rows(raw_runs)
-    invalid_steps = {s["schritt"] for s in steps if s.get("quality") == "INVALID"}
     if agg:
         write_csv_atomic(
             outdir / "bench_results.csv",
@@ -224,9 +240,7 @@ def _write_outputs(
                     "" if x["skew"] is None else f"{x['skew']:.2f}",
                     "" if x["tp_elems_s"] is None else f"{x['tp_elems_s']:.1f}",
                     "" if x["tp_bytes_s"] is None else f"{x['tp_bytes_s']:.1f}",
-                    "nein"
-                    if x["step"] in invalid_steps or any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"])
-                    else "ja",
+                    row_belastbar(x, steps, meta["profil"]),
                     " | ".join(x["flags"]),
                 ]
                 for x in agg
@@ -257,7 +271,7 @@ def _write_outputs(
     lines = [
         "# Contextra Microbenchmark-Bericht (`bench_micro.py`)",
         "",
-        f"- Commit: `{meta['commit']}` | Profil: `{meta['profil']}` | Dauer: `{meta['duration_min']} min`",
+        f"- Commit: `{meta['commit']}` | ungespeicherte Aenderungen: {meta.get('dirty')} | Profil: `{meta['profil']}` | Dauer: `{meta['duration_min']} min`",
         f"- Host: {meta['host']} | fsync wirksam: `{durability_valid}` (median={fsync_info.get('append', {}).get('median_us', '?')} us)",
         "",
         "## Schritte",
@@ -279,7 +293,7 @@ def _write_outputs(
             "|---|---|---:|---:|---:|---|---|",
         ]
         for x in sorted(agg, key=lambda r: -r["median_ns"])[:40]:
-            ok = "nein" if any(f.startswith(("NICHT", "EINZEL")) for f in x["flags"]) else "ja"
+            ok = row_belastbar(x, steps, meta["profil"])
             lines.append(
                 f"| {md_cell(x['crate'])} | `{md_cell(x['benchmark'])}` | {fmt_ns(x['median_ns'])} | {fmt_ns(x['mad_ns'])} | "
                 f"{'-' if x['cv_pct'] is None else f'{x['cv_pct']:.1f}'} | {ok} | {md_cell('; '.join(x['flags'])[:80])} |"
@@ -362,12 +376,8 @@ def main() -> int:
         return 1
 
     start_dt = dt.datetime.now(dt.timezone.utc)
-    try:
-        import subprocess
-
-        commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root, text=True).strip()
-    except Exception:
-        commit = "nogit"
+    state = git_state(root)
+    commit = state["commit"]
 
     if args.resume:
         outdir = Path(args.resume).resolve()
@@ -375,6 +385,12 @@ def main() -> int:
         outdir = Path(args.out_dir).resolve()
     else:
         outdir = root / "evidence" / f"micro-{start_dt.strftime('%Y%m%dT%H%M%SZ')}-{commit}"
+    if args.resume and (outdir / "results.json").is_file():
+        old = json.loads((outdir / "results.json").read_text(encoding="utf-8")).get("meta") or {}
+        if old.get("commit") != commit or old.get("diff_sha256", "") != state["diff_sha256"]:
+            print(f"Fehler: {outdir} stammt von einem anderen Stand (Commit {old.get('commit')}, jetzt {commit} "
+                  "oder andere ungespeicherte Aenderungen); Werte werden nicht gemischt.", file=sys.stderr)
+            return 1
     (outdir / "logs").mkdir(parents=True, exist_ok=True)
 
     base_data = Path(args.data_dir).resolve() if args.data_dir else root / "target" / "bench-data"
@@ -398,7 +414,7 @@ def main() -> int:
         fprobe, durability_valid, fwhy = {"error": str(exc)}, False, str(exc)
 
     meta = {
-        "commit": commit,
+        **state,
         "profil": args.profil,
         "host": f"{platform.platform()} | {ncpu} CPUs | {mem_info['mem_total_mb'] / 1024:.1f} GiB RAM",
         "rustc": tc_info,
@@ -423,7 +439,8 @@ def main() -> int:
 
     prof = PROFILES[args.profil]
     steps: list[dict] = []
-    raw_runs: list[dict] = []
+    adopted = {n for n, v in previous_steps.items() if v.get("status") == "PASS" and v.get("quality") != "INVALID"}
+    raw_runs: list[dict] = load_previous_runs(outdir, adopted)
     telemetry_rows: list[list] = []
     t_start = time.time()
     saved_sigs = install_signal_handlers()
@@ -510,6 +527,7 @@ def main() -> int:
                 timed_out = False
                 mem_hit = False
                 crit_base = outdir / "criterion" / step_name
+                shutil.rmtree(crit_base, ignore_errors=True)  # nie Werte eines frueheren Versuchs einsammeln
 
                 while run_idx < repeat:
                     run_env = dict(build_env)
@@ -637,7 +655,7 @@ def main() -> int:
 
     bad = [s for s in steps if s["status"] in RED_STATUSES]
     print(f"\nFertig in {meta['duration_min']} min. Schritte={len(steps)}, rot={len(bad)} -> {outdir}/summary.md")
-    return 1 if (bad or rc_cmp != 0) else 0
+    return 1 if (bad or rc_cmp != 0 or meta.get("abbruchgrund")) else 0
 
 
 if __name__ == "__main__":
