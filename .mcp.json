@@ -2,7 +2,7 @@
   "mcpServers": {
     "colab-mcp": {
       "type": "stdio",
-      "command": "/home/freddy/.local/bin/colab-mcp",
+      "command": "${HOME}/.local/bin/colab-mcp",
       "args": [],
       "timeout": 600000
     }

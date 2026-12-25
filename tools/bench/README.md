@@ -18,7 +18,7 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 
 Vollständige Messung und Kompatibilitätsprüfung auf einer Colab-VM. `bench_all.py` läuft dort unverändert; `colab_bench.py` klont das Repo, entkoppelt den Lauf vom Notebook und spiegelt die Ergebnisse nach Drive.
 
-**Gemeinsame Einrichtung für Antigravity CLI und Claude Code:** Beide Agenten nutzen exakt dasselbe Binary `/home/freddy/.local/bin/colab-mcp` (installiert via `uv tool install git+https://github.com/googlecolab/colab-mcp`):
+**Gemeinsame Einrichtung für Antigravity CLI und Claude Code:** Beide Agenten nutzen exakt dasselbe Binary `~/.local/bin/colab-mcp` (installiert via `uv tool install git+https://github.com/googlecolab/colab-mcp`):
 - Claude Code: [`.mcp.json`](../../.mcp.json) + `enabledMcpjsonServers: ["colab-mcp"]` und freigegebene `mcp__colab-mcp__*`-Tools in [`.claude/settings.json`](../../.claude/settings.json) / `.claude/settings.local.json`.
 - Antigravity CLI: `~/.gemini/config/mcp_config.json`.
 - Wiederverwendbares Notebook im Repo: [`tools/bench/contextra_colab.ipynb`](contextra_colab.ipynb) (in Colab über *Datei → Notebook öffnen → GitHub* laden).

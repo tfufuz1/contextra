@@ -209,6 +209,8 @@ def warten(args):
 
 
 def paket(_args):
+    if laeuft():
+        sys.exit("colab_bench: Lauf noch aktiv, erst nach dem Ende packen (status / warten).")
     if not LAEUFE.is_dir():
         sys.exit("colab_bench: keine Ergebnisse vorhanden.")
     ziel = BASIS / "ergebnisse.tar.gz"
