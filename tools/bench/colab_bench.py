@@ -48,7 +48,7 @@ def spiegeln():
     if not DRIVE.is_dir() or not LAEUFE.is_dir():
         return
     try:
-        shutil.copytree(LAEUFE, SPIEGEL, dirs_exist_ok=True, ignore=shutil.ignore_patterns("target", "data"))
+        shutil.copytree(LAEUFE, SPIEGEL, dirs_exist_ok=True, ignore=shutil.ignore_patterns("target"))
     except (OSError, shutil.Error) as fehler:
         print(f"colab_bench: Spiegeln nach Drive fehlgeschlagen: {fehler}", flush=True)
 
@@ -163,8 +163,9 @@ def start(args):
     if unbekannt:
         sys.exit(f"colab_bench: unbekannte Teile {unbekannt}, möglich: kompat, bench")
     plan = BASIS / "plan.json"
-    plan.write_text(json.dumps([schritte[x] for x in teile]))
+    plan.write_text(json.dumps([[x, schritte[x]] for x in teile]))
     ENDE.unlink(missing_ok=True)
+    teil_datei().unlink(missing_ok=True)
     with LOG.open("w") as log:
         prozess = subprocess.Popen([sys.executable, ich, "_lauf", str(plan)],
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -173,17 +174,24 @@ def start(args):
     print("Drive-Spiegel aktiv." if DRIVE.is_dir() else "WARNUNG: Drive nicht eingebunden, Ergebnisse sind flüchtig.")
 
 
+def teil_datei():
+    return ENDE.with_suffix(".teile")
+
+
 def lauf(args):
     gesamt = 0
-    for befehl in json.loads(Path(args.plan).read_text()):
+    for teil, befehl in json.loads(Path(args.plan).read_text()):
         print("$ " + shlex.join(befehl), flush=True)
         prozess = subprocess.Popen(befehl, cwd=REPO)
         while True:
             try:
-                gesamt = max(gesamt, abs(prozess.wait(timeout=300)))
+                code = abs(prozess.wait(timeout=300))
                 break
             except subprocess.TimeoutExpired:
                 spiegeln()
+        gesamt = max(gesamt, code)
+        with teil_datei().open("a") as teile:
+            teile.write(f"{teil}: Exit {code}\n")
         spiegeln()
     ENDE.write_text(str(gesamt))
 
@@ -192,7 +200,9 @@ def status(_args):
     if laeuft():
         print("Zustand: LÄUFT")
     elif ENDE.is_file():
-        print(f"Zustand: BEENDET, Exit {ENDE.read_text()} (1 = rote Schritte oder Lücken)")
+        print(f"Zustand: BEENDET, Exit {ENDE.read_text()} (0 = grün, sonst rot oder Lücken)")
+        if teil_datei().is_file():
+            print(teil_datei().read_text().rstrip())
     elif LOG.is_file():
         print("Zustand: ABGEBROCHEN (kein Prozess, kein Exit-Code)")
     else:

@@ -27,7 +27,7 @@ Ablauf:
 
 1. `open_colab_browser_connection` öffnet das Notebook. Der Mensch meldet sich im Browser bei Colab an, wählt **Laufzeit → Laufzeittyp ändern** (CPU-Kerne und RAM zählen, die GPU wird nicht genutzt) und verbindet. Beides kann der MCP-Server nicht.
 2. Für flüchtigkeitsfeste Ergebnisse in einer Zelle `from google.colab import drive; drive.mount('/content/drive')` ausführen (Zustimmung im Browser).
-3. Nach erneutem `open_colab_browser_connection` (Antwort `true`) in Code-Zellen:
+3. Nach erneutem `open_colab_browser_connection` (Antwort `true`): „Alle ausführen“ im Notebook fährt die vollständige Messung (`--profil max --teile kompat,bench`), wartet auf das Ende, lädt die Ergebnisse herunter und wird bei einem nicht grünen Lauf rot. Von Hand in Code-Zellen:
 
 ```sh
 !curl -sSfL https://raw.githubusercontent.com/tfufuz1/contextra/main/tools/bench/colab_bench.py -o /content/colab_bench.py
@@ -39,6 +39,8 @@ Ablauf:
 - **Stand:** gemessen wird, was auf GitHub liegt (`--ref` wählt Branch oder Commit). Lokale Commits vorher pushen.
 - **Teile:** `--teile kompat` (Gates, jedes Feature einzeln, aarch64 samt Tests unter QEMU, musl, stabiler Compiler) oder `--teile bench`. Optionen nach `--` gehen an `bench_all.py`, z. B. `-- --profil smoke` für einen Funktionstest.
 - **Abbruch:** `start --fortsetzen` setzt bei gleichem Commit fort; grüne Matrix-Schritte werden übersprungen. Nach einem Zurücksetzen der Laufzeit geht das nur mit Drive.
+- **Was als Messwert zählt:** nur Zeilen mit `belastbar` ungleich `nein` in `bench_results.csv`. Zeilen aus nicht grünen Schritten und aus dem Profil `smoke` sind `nein`; ein roter Build steht als **BUILD ROT** oben in `summary.md`. `bench_all.py --compare` und `bench_micro.py --compare` lehnen Läufe von anderer Maschine, anderem Compiler oder anderem Profil mit Exit 2 ab.
+- **Exit-Codes:** `status` nennt je Teil (`kompat`, `bench`) den Exit-Code; 0 heißt ohne rote Schritte und ohne Lücken.
 - **Aussagekraft:** QEMU prüft aarch64 funktional, nicht die Geschwindigkeit und nicht den Jetson-Kernel. Messwerte einer VM sind keine Baseline für den Entwicklungsrechner.
 - Nach dem Lauf die Laufzeit trennen und löschen, sie verbraucht sonst weiter Compute Units.
 

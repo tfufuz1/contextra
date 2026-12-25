@@ -31,6 +31,7 @@ import bench_lib  # noqa: E402
 micro = _load("bench_micro_mf", "bench_micro.py")
 scale = _load("bench_scale_mf", "bench_scale.py")
 verify = _load("bench_verify_mf", "bench_verify.py")
+colab = _load("colab_bench_mf", "colab_bench.py")
 
 
 def step(name="bench__store__wal", status="PASS", group="bench"):
@@ -366,6 +367,43 @@ class VerifyTest(unittest.TestCase):
             (out / "results.json").write_text(json.dumps({"meta": {"commit": "alt1234"}, "steps": []}))
             self.assertEqual(run_main(verify, ["--root", td, "--resume", str(out)]), 1)
             self.assertFalse((out / "env.txt").exists())
+
+
+class ColabTest(unittest.TestCase):
+    def test_spiegel_enthaelt_die_messdaten_fuer_das_fortsetzen(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            data = base / "evidence" / "lauf-1" / "bench" / "data" / "bench__x.json"
+            data.parent.mkdir(parents=True)
+            data.write_text("[]")
+            with mock.patch.multiple(colab, DRIVE=base, LAEUFE=base / "evidence", SPIEGEL=base / "spiegel"):
+                colab.spiegeln()
+            self.assertTrue((base / "spiegel" / "lauf-1" / "bench" / "data" / "bench__x.json").is_file())
+
+    def test_status_nennt_den_exit_code_je_teil(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            plan = base / "plan.json"
+            plan.write_text(json.dumps([["kompat", [sys.executable, "-c", "raise SystemExit(0)"]],
+                                        ["bench", [sys.executable, "-c", "raise SystemExit(1)"]]]))
+            with mock.patch.multiple(colab, BASIS=base, REPO=base, LAEUFE=base / "e", LOG=base / "l.log",
+                                     PID=base / "l.pid", ENDE=base / "l.exit", DRIVE=base / "kein"), \
+                 mock.patch("builtins.print") as out:
+                colab.lauf(SimpleNamespace(plan=str(plan)))
+                colab.status(None)
+            text = "\n".join(str(c.args[0]) for c in out.call_args_list)
+            self.assertIn("kompat: Exit 0", text)
+            self.assertIn("bench: Exit 1", text)
+
+    def test_notebook_faehrt_die_vollstaendige_messung(self):
+        nb = json.loads((_BENCH / "contextra_colab.ipynb").read_text(encoding="utf-8"))
+        cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+        for src in cells:
+            compile("\n".join("pass" if ln.startswith("!") else ln for ln in src.splitlines()), "zelle", "exec")
+        code = "\n".join(ln for src in cells for ln in src.splitlines() if not ln.lstrip().startswith("#"))
+        self.assertNotIn("smoke", code)
+        for needed in ("'--profil', 'max'", "'--teile', 'kompat,bench'", "'warten'", "check_returncode"):
+            self.assertIn(needed, code)
 
 
 if __name__ == "__main__":
