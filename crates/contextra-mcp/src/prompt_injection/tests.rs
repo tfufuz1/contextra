@@ -500,3 +500,24 @@ fn b802_flag_only_veraendert_nichts_ausser_flags() {
     assert_eq!(obj["source"], ANGRIFF);
     assert_eq!(obj["suspicious_injection_detected"], true);
 }
+
+/// Dokumentinhalt darf den Speicher eines lange laufenden Servers nicht füllen.
+#[test]
+fn audit_puffer_haelt_nur_die_juengsten_eintraege() {
+    let logger = SecurityAuditLogger::default();
+    let max = super::audit::MAX_RECORDS_IN_MEMORY;
+    for i in 0..max + 10 {
+        logger.log_event(super::audit::SecurityAuditRecord {
+            timestamp: String::new(),
+            event_type: String::new(),
+            doc_id: i.to_string(),
+            collection: String::new(),
+            pattern_matched: String::new(),
+            action_taken: String::new(),
+        });
+    }
+    let events = logger.get_recorded_events();
+    assert_eq!(events.len(), max);
+    assert_eq!(events.first().unwrap().doc_id, "10");
+    assert_eq!(events.last().unwrap().doc_id, (max + 9).to_string());
+}
