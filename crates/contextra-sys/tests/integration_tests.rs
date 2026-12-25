@@ -107,5 +107,12 @@ fn fsclass_cloud_muster_ist_zweite_stufe() {
     let cwd = std::env::current_dir().expect("Arbeitsverzeichnis lesbar");
     let dir = tempfile::tempdir_in(cwd).expect("Testverzeichnis anlegbar");
     let p = dir.path().join("Dropbox").join("daten");
-    assert_eq!(classify_filesystem(&p), SysFsClass::CloudSync);
+    let erwartet = match classify_filesystem(dir.path()) {
+        os @ (SysFsClass::Network
+        | SysFsClass::Fuse
+        | SysFsClass::FatExfat
+        | SysFsClass::VirtioFs) => os,
+        _ => SysFsClass::CloudSync,
+    };
+    assert_eq!(classify_filesystem(&p), erwartet);
 }

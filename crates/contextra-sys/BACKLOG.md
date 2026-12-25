@@ -34,6 +34,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- `classify_filesystem`: Der Cloud-Sync-Ordnername schlägt auch `overlayfs` und `tmpfs`; bis 2026-12-25 galt ein `Dropbox`-Pfad im Container als `OverlayFs` und wurde nur gewarnt.
+
 - `counting_alloc` hat zwei Zähler: `CountingAlloc` prozessweit (lebende Bytes, Spitze, Anzahl; Nutzer `contextra-vector/tests/{flat,hnsw}_alloc.rs`) und `ThreadCountingAlloc` je Thread (`thread_snapshot() -> ThreadAllocSnapshot { allocs, deallocs, bytes }`, Differenz über `since`; Nutzer `contextra-text/tests/alloc_profiler.rs`). `realloc` zählt dort als eine Anforderung mit voller neuer Größe plus eine Freigabe. Die Thread-Zähler sind für alle Instanzen gemeinsam; der Zugriff aus dem Allokator darf nie allokieren oder panicken (`const`-`thread_local` ohne Destruktor, `try_with`). Miri: `cargo +nightly miri test -p contextra-sys --lib counting_alloc`.
 - `open` mit `O_DIRECT` beweist nichts: `tmpfs` (ab Linux 6.6) und `ext4 data=journal` nehmen es an und puffern. Maßgeblich ist `KernelCapabilities::dio_supported`.
 - `/proc/mounts` lässt `data=` weg, wenn es dem Superblock-Standard entspricht; `mounts.rs` liest deshalb auch `/proc/fs/ext4/<gerät>/options`. `None` heißt unbekannt, nicht unbedenklich.

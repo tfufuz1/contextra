@@ -64,6 +64,8 @@ Alle statisch am Code geprüft, ohne Angriffstest.
 
 ## Wissen für Änderungen
 
+- `overlayfs` ohne `xino` meldet für Dateien das `st_dev` der Schicht, für Verzeichnisse das des Overlays. Die Gerätetrennung der Credential-Datei prüft dort deshalb auch das Elternverzeichnis (2026-12-25, vorher griff `SameDevicePolicy::Reject` im Container nicht).
+
 - Registratur (`B-300`, `B-307`): Schreibfolge im Modulkopf von `src/subject_keys.rs`. Jede Blattänderung erzeugt einen neuen Blatt-KEK, sonst öffnete eine alte Kopie der Wurzel spätere Einträge und zwei Plätze derselben Epoche wären nicht unterscheidbar. `wipe_medium` braucht keine Schlüssel und ist wiederholbar. Höchstens 1.024 `RecordCipher` liegen im Cache.
 - Erledigt `B-313`, `B-314`, `#A4`, `#A6` sowie Fundament für `AP3-5..8`/`AP5` (2026-12-25):
   - `DeletionProofV4` (`D-216`): Tag `0x01` trägt `[version=4, algorithm=1]` (271 B ohne Ausnahmen, unbekannter Algorithmus fail-closed `InvalidInput`); `#A4` (`L-8`): `GUARANTEE_GATED` immer Pflicht, dazu `GUARANTEE_PURGED` oder `GUARANTEE_RESTRICTED_LEGAL_HOLD`, ohne `PURGED` sind `CRYPTO_ERASED`/`HW_ROOT_BACKED` verboten; `#A6`: `WitnessLeaf` + `compute_witness_merkle_root` (`b"CTX-WITNESS-ROOT-V4"`, kanonisch sortiert, BLAKE3).

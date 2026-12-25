@@ -139,6 +139,16 @@ impl KeyProvider for CredentialFileProvider {
     }
 }
 
+/// `true`, wenn Credential-Datei und `data_dir` auf demselben Gerät liegen.
+///
+/// `overlayfs` ohne `xino` meldet für Dateien das Gerät der darunterliegenden Schicht, für
+/// Verzeichnisse das des Overlays; `data_dev` stammt von einem Verzeichnis, deshalb zählt dort
+/// auch das Elternverzeichnis der Datei.
+#[cfg(unix)]
+fn auf_gleichem_geraet(file_dev: u64, parent_dev: u64, data_dev: u64, on_overlay: bool) -> bool {
+    file_dev == data_dev || (on_overlay && parent_dev == data_dev)
+}
+
 #[cfg(unix)]
 fn read_credential_unix(
     cred_path: &Path,
@@ -183,7 +193,13 @@ fn read_credential_unix(
         ));
     }
 
-    if meta.dev() == data_dev {
+    let parent_dev = match canon_file.parent() {
+        Some(parent) => std::fs::metadata(parent)?.dev(),
+        None => meta.dev(),
+    };
+    let on_overlay =
+        contextra_sys::classify_filesystem(&canon_file) == contextra_sys::SysFsClass::OverlayFs;
+    if auf_gleichem_geraet(meta.dev(), parent_dev, data_dev, on_overlay) {
         match ctx.same_device {
             SameDevicePolicy::Allow => {}
             SameDevicePolicy::Warn => {
@@ -252,6 +268,18 @@ mod tests {
             self.0 -= n;
             Ok(n)
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn overlayfs_dateigeraet_taeuscht_kein_zweites_geraet_vor() {
+        // overlayfs ohne `xino`: Dateien melden das Gerät der Schicht, Verzeichnisse das Overlay.
+        assert!(super::auf_gleichem_geraet(144, 143, 143, true));
+        // Einzeln eingehängte Datei eines anderen Dateisystems bleibt ein zweites Gerät.
+        assert!(!super::auf_gleichem_geraet(50, 143, 143, false));
+        // Eigenes Medium auch unter overlayfs.
+        assert!(!super::auf_gleichem_geraet(60, 61, 143, true));
+        assert!(super::auf_gleichem_geraet(143, 143, 143, false));
     }
 
     #[test]

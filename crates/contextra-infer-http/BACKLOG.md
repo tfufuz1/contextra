@@ -14,6 +14,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- `test_generate_text_returns_string` läuft gegen einen Testserver (kein `#[ignore]` mehr); Tests dürfen keinen laufenden Ollama-Dienst voraussetzen, weil der Stresslauf `--include-ignored` fährt.
+
 - **Egress (`B-650`, erledigt).** `client/transport.rs` besitzt den einzigen `reqwest::Client` (`.no_proxy()`, keine Weiterleitungen, Adressprüfung in `client/dns_guard.rs`, begrenzte Antworten); `tests/egress_single_path.rs` verhindert einen zweiten Weg. Ablehnungen sind `OllamaError::EgressViolation`, ohne Wiederholung, Rückfall oder Breaker-Zählung; eine gescheiterte Auflösung ist `Network`. Fehler und Audit nennen nur Schema, Host und Port.
 - **Regel des Resolvers.** `localhost` nur auf Loopback. Freigegebene entfernte Namen: private und öffentliche Adressen, nie Loopback, link-lokal, `fd00:ec2::254`, unspezifiziert, Multicast, Broadcast. Ein freigegebener Name, der auf Loopback zeigt, wird abgelehnt.
 - **Restrisiko NAT64.** Nur das bekannte Präfix `64:ff9b::/96` wird auf eingebettete IPv4-Adressen geprüft, netzspezifische Präfixe nicht.

@@ -35,15 +35,28 @@ pub enum SysFsClass {
 /// technisch auf einem lokalen Dateisystem. Ist die Klasse unbekannt, wird gewarnt.
 pub fn classify_filesystem(path: &Path) -> SysFsClass {
     let os = classify_os_fs(crate::probe::nearest_existing(path));
-    if matches!(
-        os,
-        SysFsClass::Local | SysFsClass::CowWithHint | SysFsClass::Unknown
-    ) && has_cloud_sync_component(path)
-    {
+    if zweite_stufe(os, path) == SysFsClass::CloudSync {
         return SysFsClass::CloudSync;
     }
     if os == SysFsClass::Unknown {
         tracing::warn!(path = %path.display(), "Dateisystem nicht erkannt, Klasse Unknown");
+    }
+    os
+}
+
+/// Stufe 2: Ein Cloud-Sync-Ordnername schlägt die Betriebssystemklasse.
+fn zweite_stufe(os: SysFsClass, path: &Path) -> SysFsClass {
+    // Netzwerk, FUSE, FAT und virtiofs werden ohnehin abgelehnt und behalten ihren Grund.
+    if matches!(
+        os,
+        SysFsClass::Local
+            | SysFsClass::CowWithHint
+            | SysFsClass::Unknown
+            | SysFsClass::OverlayFs
+            | SysFsClass::Tmpfs
+    ) && has_cloud_sync_component(path)
+    {
+        return SysFsClass::CloudSync;
     }
     os
 }
@@ -181,4 +194,34 @@ fn classify_os_fs(path: &Path) -> SysFsClass {
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn classify_os_fs(_path: &Path) -> SysFsClass {
     SysFsClass::Unknown
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{zweite_stufe, SysFsClass};
+    use std::path::Path;
+
+    #[test]
+    fn cloud_ordner_wird_auf_jeder_zugelassenen_klasse_erkannt() {
+        let p = Path::new("/w/Dropbox/daten");
+        for os in [
+            SysFsClass::Local,
+            SysFsClass::CowWithHint,
+            SysFsClass::Unknown,
+            SysFsClass::OverlayFs,
+            SysFsClass::Tmpfs,
+        ] {
+            assert_eq!(zweite_stufe(os, p), SysFsClass::CloudSync, "{os:?}");
+            assert_eq!(zweite_stufe(os, Path::new("/w/daten")), os);
+        }
+        // Ohnehin abgelehnte Klassen behalten ihren genaueren Grund.
+        for os in [
+            SysFsClass::Network,
+            SysFsClass::Fuse,
+            SysFsClass::FatExfat,
+            SysFsClass::VirtioFs,
+        ] {
+            assert_eq!(zweite_stufe(os, p), os);
+        }
+    }
 }

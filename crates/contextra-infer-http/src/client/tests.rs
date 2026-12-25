@@ -38,11 +38,30 @@ async fn lies_anfrage(socket: &mut tokio::net::TcpStream) {
 }
 
 #[tokio::test]
-#[ignore = "requires running Ollama instance"]
 async fn test_generate_text_returns_string() {
-    let client = OllamaClient::new("http://localhost:11434");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server_url = format!("http://{}", listener.local_addr().unwrap());
+
+    tokio::spawn(async move {
+        if let Ok((mut socket, _)) = listener.accept().await {
+            use tokio::io::AsyncWriteExt;
+            lies_anfrage(&mut socket).await;
+            let body = serde_json::json!({
+                "message": { "role": "assistant", "content": "  Antwort  " }
+            })
+            .to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(response.as_bytes()).await.ok();
+        }
+    });
+
+    let client = OllamaClient::new(server_url);
     let res = client.generate_text("llama3.2", "Hello").await;
-    assert!(res.is_ok());
+    assert_eq!(res.unwrap(), "Antwort");
 }
 
 #[tokio::test]
