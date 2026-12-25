@@ -16,6 +16,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-811` | P3 | `src/bin/contextra-mcp-server.rs` öffnet über die Fassade ohne `with_erase_reserve(true)`, anders als `contextra mcp`; das Vorgabeverzeichnis `./contextra_data` weicht von der CLI ab. | — | Audit F4 | Statisch geprüft |
 | `B-812` | P2 | Der Bereinigungslauf (`server.rs:run_purge_schedule`) nutzt fest `PurgeDeadline::Base` (7 Tage); `Regulated` (24 h, `INV-DELETE-5`) ist an keinem Binary wählbar, solange es keine Profilwahl gibt. | `INV-CFG-2` (Profile) | `SPEC §5.6` | Statisch geprüft |
 | `B-813` | P2 | `src/tools_erase.rs` an die Fassade aus AP2 anschließen: `exceptions_unknown` (`B-742`) statt leerer Liste, `unchecked_own_keys` im Löschstatus (`B-763`) | — | `L-5` | Statisch geprüft |
+| `B-814` | P2 | `server.rs:run_purge_schedule` (Bereinigungslauf, Löschfrist im MCP-Server) hat keinen Test: weder dass fällige Altfassungen beim ersten Aufruf und nach Fristablauf bereinigt werden, noch dass ein gescheiterter Lauf sichtbar bleibt. | — | `L-4`, `L-5` | Statisch geprüft |
 
 ## Spezifikationen
 

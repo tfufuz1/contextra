@@ -171,7 +171,6 @@ BUDGET_DEFAULT_MIN = 20
 BUDGETS = {
     "competitive_kv": dict(timeout_min=90, args=["--warm-up-time", "1", "--measurement-time", "2", "--sample-size", "10"]),
     "lsm_concurrency_bench": dict(timeout_min=25),
-    "binary_edge_regression": dict(timeout_min=90),
     "harness_scale": dict(timeout_min=120, mem_limit_gib=6),
 }
 # Crate-Kurznamen laut Workspace (Stand: default-members plus Nicht-default-Crates). contextra-checkpoint ist seit B-27
