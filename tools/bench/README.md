@@ -18,16 +18,16 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 
 Vollständige Messung und Kompatibilitätsprüfung auf einer Colab-VM. `bench_all.py` läuft dort unverändert; `colab_bench.py` klont das Repo, entkoppelt den Lauf vom Notebook und spiegelt die Ergebnisse nach Drive.
 
-**Gemeinsame Einrichtung für Antigravity CLI und Claude Code:** Beide Agenten nutzen exakt dasselbe Binary `~/.local/bin/colab-mcp` (installiert via `uv tool install git+https://github.com/googlecolab/colab-mcp`):
-- Claude Code: [`.mcp.json`](../../.mcp.json) + `enabledMcpjsonServers: ["colab-mcp"]` und freigegebene `mcp__colab-mcp__*`-Tools in [`.claude/settings.json`](../../.claude/settings.json) / `.claude/settings.local.json`.
+**Einrichtung (einmal je Rechner):** `uv tool install git+https://github.com/googlecolab/colab-mcp`. Gestartet wird über [`colab_mcp_start.py`](colab_mcp_start.py): Er öffnet statt des leeren Notebooks direkt `contextra_colab.ipynb` (eigene Drive-Kopie: `CONTEXTRA_COLAB_NOTEBOOK=/drive/<id>`) und nutzt Firefox, falls `BROWSER` nicht gesetzt ist.
+- Claude Code: [`.mcp.json`](../../.mcp.json) + `enabledMcpjsonServers: ["colab-mcp"]` und freigegebene `mcp__colab-mcp__*`-Tools in [`.claude/settings.json`](../../.claude/settings.json). Für Sitzungen außerhalb des Repos: `claude mcp add -s user colab-mcp -- python3 <Repo>/tools/bench/colab_mcp_start.py`.
 - Antigravity CLI: `~/.gemini/config/mcp_config.json`.
 - Wiederverwendbares Notebook im Repo: [`tools/bench/contextra_colab.ipynb`](contextra_colab.ipynb) (in Colab über *Datei → Notebook öffnen → GitHub* laden).
 
 Ablauf:
 
-1. Der Mensch meldet sich im Browser bei Colab an, wählt **Laufzeit → Laufzeittyp ändern** (CPU-Kerne und RAM zählen, die GPU wird nicht genutzt) und verbindet. Beides kann der MCP-Server nicht.
+1. `open_colab_browser_connection` öffnet das Notebook. Der Mensch meldet sich im Browser bei Colab an, wählt **Laufzeit → Laufzeittyp ändern** (CPU-Kerne und RAM zählen, die GPU wird nicht genutzt) und verbindet. Beides kann der MCP-Server nicht.
 2. Für flüchtigkeitsfeste Ergebnisse in einer Zelle `from google.colab import drive; drive.mount('/content/drive')` ausführen (Zustimmung im Browser).
-3. `open_colab_browser_connection`, dann in Code-Zellen:
+3. Nach erneutem `open_colab_browser_connection` (Antwort `true`) in Code-Zellen:
 
 ```sh
 !curl -sSfL https://raw.githubusercontent.com/tfufuz1/contextra/main/tools/bench/colab_bench.py -o /content/colab_bench.py

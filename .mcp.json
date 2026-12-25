@@ -2,8 +2,8 @@
   "mcpServers": {
     "colab-mcp": {
       "type": "stdio",
-      "command": "${HOME}/.local/bin/colab-mcp",
-      "args": [],
+      "command": "python3",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/tools/bench/colab_mcp_start.py"],
       "timeout": 600000
     }
   }
