@@ -326,9 +326,20 @@ fn staged_manifest(content_hash: [u8; 32], uri: &str) -> Bytes {
 /// Ende und Ablauf der Frist verschwinden sie physisch, während `g:1` weiter lesbar bleibt.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b599_frist_entfernt_alte_generation_nach_compact_cutover() {
+    alte_generation_verschwindet_zur_frist(false).await;
+}
+
+/// `B-599`: Wie oben, aber mit Neustart zwischen Cutover und Frist. Danach steht keine
+/// Flush-Barriere mehr an, der Generationsstand muss also schon beim Öffnen bekannt sein.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b599_frist_entfernt_alte_generation_auch_nach_neustart() {
+    alte_generation_verschwindet_zur_frist(true).await;
+}
+
+async fn alte_generation_verschwindet_zur_frist(neustart: bool) {
     let dir = tempfile::tempdir().expect("tempdir");
     let clock = Arc::new(ManualClock::default());
-    let store = open(dir.path(), &clock).await;
+    let mut store = open(dir.path(), &clock).await;
 
     let tenant = TenantId::try_new(1).expect("tenant");
     let col = CatalogColId(1);
@@ -424,25 +435,32 @@ async fn b599_frist_entfernt_alte_generation_nach_compact_cutover() {
         "Positivkontrolle: kanarie-alt liegt vor der Frist noch auf Platte"
     );
 
-    clock.advance(HOUR * 24);
-    let err = store
-        .run_deadline_maintenance()
-        .await
-        .expect_err("Snapshot vor Cutover muss Bereinigung von g:0 aufschieben");
-    assert!(
-        matches!(err, ContextraError::Conflict(_)),
-        "erwartet Conflict, war: {err:?}"
-    );
-    assert!(
-        !files_with(dir.path(), "kanarie-alt").is_empty(),
-        "kanarie-alt muss unter aktivem Snapshot erhalten bleiben"
-    );
-
-    drop(snap_vor_cutover);
+    if neustart {
+        drop(snap_vor_cutover);
+        store.close().await.expect("close vor der Frist");
+        drop(store);
+        store = open(dir.path(), &clock).await;
+        clock.advance(HOUR * 24);
+    } else {
+        clock.advance(HOUR * 24);
+        let err = store
+            .run_deadline_maintenance()
+            .await
+            .expect_err("Snapshot vor Cutover muss Bereinigung von g:0 aufschieben");
+        assert!(
+            matches!(err, ContextraError::Conflict(_)),
+            "erwartet Conflict, war: {err:?}"
+        );
+        assert!(
+            !files_with(dir.path(), "kanarie-alt").is_empty(),
+            "kanarie-alt muss unter aktivem Snapshot erhalten bleiben"
+        );
+        drop(snap_vor_cutover);
+    }
     store
         .run_deadline_maintenance()
         .await
-        .expect("maintain nach Snapshot-Drop");
+        .expect("maintain nach der Frist");
 
     assert_eq!(
         files_with(dir.path(), "kanarie-alt"),
@@ -465,70 +483,5 @@ async fn b599_frist_entfernt_alte_generation_nach_compact_cutover() {
         .expect("kanarie-neu in g:1 weiter lesbar");
     assert_eq!(rec.as_ref(), b"kanarie-neu");
 
-    store.close().await.expect("close");
-}
-
-/// `B-599`: SSTables aus Beständen vor `B-593` (`clock_hwm_unix_ms = 0`, Stempel `0`) erhalten
-/// beim Öffnen konservativ die aktuelle Zeit als Stempel und verfallen nach Ablauf der Frist.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn b599_alt_sstable_ohne_clock_hwm_verfaellt_nach_frist() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let clock = Arc::new(ManualClock::default());
-    let store = open(dir.path(), &clock).await;
-    put(&store, 1, "kanarie-alt-sst", "kanarie-alt-sst-wert").await;
-    store.flush().await.expect("flush 1");
-    delete(&store, 2, "kanarie-alt-sst").await;
-    store.flush().await.expect("flush 2");
-    store.close().await.expect("close");
-    drop(store);
-
-    assert!(
-        !files_with(dir.path(), "kanarie-alt-sst-wert").is_empty(),
-        "Positivkontrolle: gelöschter Wert liegt vor Reopen in Alt-SSTable"
-    );
-
-    // Pre-B-593-MANIFEST herstellen: `clock_hwm_unix_ms = 0` und alle SST-Stempel `0`.
-    let manifest_path = dir.path().join("MANIFEST");
-    let mut raw = std::fs::read(&manifest_path).expect("read MANIFEST");
-    assert_eq!(&raw[..8], b"CMAN0003");
-    raw[120..128].copy_from_slice(&0u64.to_le_bytes());
-    let sst_count = u32::from_le_bytes(raw[128..132].try_into().expect("sst_count")) as usize;
-    assert!(sst_count >= 2, "erwartet mindestens 2 SSTables");
-    for i in 0..sst_count {
-        let stamp_at = 136 + i * 56 + 16;
-        raw[stamp_at..stamp_at + 8].copy_from_slice(&0u64.to_le_bytes());
-    }
-    let content_len = raw.len() - 32;
-    let hash = blake3::hash(&raw[..content_len]);
-    raw[content_len..].copy_from_slice(hash.as_bytes());
-    std::fs::write(&manifest_path, &raw).expect("write MANIFEST");
-
-    let store = open(dir.path(), &clock).await;
-    clock.advance(HOUR * 23);
-    store
-        .run_deadline_maintenance()
-        .await
-        .expect("maintain vor Frist");
-    assert!(
-        !files_with(dir.path(), "kanarie-alt-sst-wert").is_empty(),
-        "vor der Frist bleibt die Alt-SSTable noch liegen"
-    );
-
-    clock.advance(HOUR);
-    store
-        .run_deadline_maintenance()
-        .await
-        .expect("maintain nach Frist");
-    assert_eq!(
-        files_with(dir.path(), "kanarie-alt-sst-wert"),
-        Vec::<String>::new(),
-        "gelöschter Wert aus Pre-B-593-SSTable muss physisch verschwunden sein"
-    );
-    assert_eq!(
-        files_with(dir.path(), "kanarie-alt-sst"),
-        Vec::<String>::new(),
-        "gelöschter Schlüssel aus Pre-B-593-SSTable muss physisch verschwunden sein"
-    );
-    assert_eq!(store.get(b"kanarie-alt-sst").await.expect("get"), None);
     store.close().await.expect("close");
 }

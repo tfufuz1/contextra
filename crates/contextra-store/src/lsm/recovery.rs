@@ -477,8 +477,11 @@ impl LsmStorage {
         let sealed_since_genesis = manifest.state().sealed_since_genesis();
         // `AP3-8`: Strict-Mode bei `INCOMPAT_SEALED_SINCE_GENESIS` verbietet ein v1-Klartextjournal.
         if sealed_since_genesis
-            && crate::erasure::journal::is_legacy_v1_on_disk(&store_io, &config.path.join("erasure"))
-                .await?
+            && crate::erasure::journal::is_legacy_v1_on_disk(
+                &store_io,
+                &config.path.join("erasure"),
+            )
+            .await?
         {
             return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
         }
@@ -904,7 +907,9 @@ impl LsmStorage {
                 let mut head = [0u8; crate::wal::mfw5::MFW5_HEADER_LEN];
                 let mut filled = 0usize;
                 while let Some(rest) = head.get_mut(filled..).filter(|rest| !rest.is_empty()) {
-                    let n = file.read_at(rest, filled as u64).map_err(ContextraError::Io)?;
+                    let n = file
+                        .read_at(rest, filled as u64)
+                        .map_err(ContextraError::Io)?;
                     if n == 0 {
                         break;
                     }
@@ -952,13 +957,11 @@ impl LsmStorage {
                     if sealed_since_genesis {
                         let unsealed = batch.ops.iter().any(|op| match op {
                             WalOp::PutRecord { record_bytes, .. } => {
-                                record_bytes.first()
-                                    != Some(&crate::record::SEALED_VALUE_VERSION)
+                                record_bytes.first() != Some(&crate::record::SEALED_VALUE_VERSION)
                             }
                             WalOp::PutVector { .. } => true,
                             WalOp::PutSealedVector { sealed_bytes, .. } => {
-                                sealed_bytes.first()
-                                    != Some(&crate::record::SEALED_VALUE_VERSION)
+                                sealed_bytes.first() != Some(&crate::record::SEALED_VALUE_VERSION)
                             }
                             WalOp::PutManifest { manifest_bytes, .. } => {
                                 manifest_bytes.first()
@@ -1216,6 +1219,10 @@ impl LsmStorage {
                 .await?;
         }
 
+        // `B-599`: Aus den Katalogzeilen geladene Generationswechsel ohne eigene `cutover_seq`
+        // gelten konservativ als beim letzten bekannten Stand geschehen.
+        initial_state.init_loaded_cutover_seqs(highest_seq);
+
         let remaining_mem_bytes = replay_memtable.size() as u64;
         if remaining_mem_bytes > 0 {
             budget_ledger.add_memtable_bytes(remaining_mem_bytes);
@@ -1297,6 +1304,12 @@ impl LsmStorage {
             compaction_engine_builder = compaction_engine_builder.with_merge_operator(mo);
         }
         let compaction_engine = Arc::new(compaction_engine_builder);
+        // Vor dem Start der Verdichtung: Ohne den Stand bliebe eine abgelöste Generation in
+        // einer ungestempelten Ausgabe liegen (`B-599`).
+        crate::lsm::catalog_state::sync_active_generations(
+            compaction_engine.active_generations(),
+            initial_state.active_generations(),
+        );
 
         let compaction_engine_for_loop = Arc::clone(&compaction_engine);
         let compaction_sstables = Arc::clone(&sstables);
@@ -1382,6 +1395,7 @@ impl LsmStorage {
             initial_prev_tag,
             confirmed_wal: manifest.confirmed_wal(),
             initial_catalog_state: initial_state,
+            active_generations: Arc::clone(compaction_engine.active_generations()),
             write_deadline: WRITE_DEADLINE,
             spawner: lifetime.spawner(),
             gate: Arc::clone(erasure.gate_ref()),

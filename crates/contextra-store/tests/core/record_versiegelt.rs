@@ -515,7 +515,11 @@ async fn wal_altsegment_0x01_bleibt_versiegelt_und_folge_segment_nutzt_0x03() {
     };
     let batch1 = DurableBatch {
         commit_seq: CommitSeq::from_wire(1),
-        commit_unix_ms: 1_700_000_000_000,
+        // Aktuelle Zeit: Aus ihr folgt das Alter der eingespielten MemTable. Ein alter Stempel
+        // wäre überfällig, der Fristtakt flushte sofort und entfernte das Altsegment (`B-593`).
+        commit_unix_ms: contextra_ports::Clock::now_unix_nanos(
+            contextra_store::io_seam::StoreEnv::system().clock.as_ref(),
+        ) / 1_000_000,
         ops: vec![WalOp::KvPut {
             key: Bytes::from_static(b"alt-key"),
             value: Bytes::from_static(b"alt-val"),

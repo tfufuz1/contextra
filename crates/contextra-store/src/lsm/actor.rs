@@ -12,7 +12,8 @@ use crate::erasure::gate::StoreGate;
 use crate::lsm::catalog_kv::ChangedRow;
 use crate::lsm::catalog_state::{
     catalog_put, fingerprint_key, generation_key, generation_value, is_system_key, manifest_delete,
-    CatalogState, CatalogTxn, ColMeta, DocState,
+    sync_active_generations, ActiveGenerations, CatalogState, CatalogTxn, ColMeta, DocState,
+    GenerationSnapshot,
 };
 use crate::lsm::guard::LsmState;
 use crate::lsm::lock_order::OrderedRwLock;
@@ -156,6 +157,8 @@ pub struct ActorInit {
     pub(crate) confirmed_wal: Arc<ConfirmedWal>,
     /// Katalogzustand aus Snapshot und Replay (ST-05).
     pub initial_catalog_state: CatalogState,
+    /// Generationsstand der Compaction (`B-599`); der Applier schreibt ihn je Flush-Barriere fort.
+    pub(crate) active_generations: ActiveGenerations,
     /// Wie lange [`Mfw5PipelineHandle::submit`] auf freies Schreibbudget wartet (SPEC §9.1).
     pub write_deadline: std::time::Duration,
     /// Einziger Weg für Hintergrund-Tasks (Writer, Applier, Reaper); hält die Verzeichnissperre.
@@ -253,6 +256,8 @@ enum ApplierMsg {
         views: ViewFreeze,
         /// Geänderte Katalogzeilen (`B-585`).
         catalog_rows: Vec<ChangedRow>,
+        /// Generationsstand zu `cut_seq` (`B-599`).
+        generations: GenerationSnapshot,
         wal_checkpoint: WalCheckpoint,
         sealed_wal_path: Option<PathBuf>,
         reply: oneshot::Sender<Result<FlushBarrierSnapshot>>,
@@ -385,6 +390,7 @@ impl Mfw5PipelineHandle {
             state: Arc::clone(&init.state),
             time_index: Arc::clone(&time_index),
             applier: Arc::clone(&init.applier),
+            active_generations: init.active_generations,
             visible_seq: Arc::clone(&visible_seq),
             visible_watch_tx,
             poisoned_code: Arc::clone(&poisoned_code),
@@ -1083,7 +1089,7 @@ impl WalWriterActorCtx {
                         } => {
                             if self.sealed_since_genesis {
                                 return Err(
-                                    contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                    contextra_crypto::CryptoError::IntegrityViolation.into()
                                 );
                             }
                             let meta = txn
@@ -1130,7 +1136,7 @@ impl WalWriterActorCtx {
                                     != Some(&crate::record::SEALED_VALUE_VERSION)
                             {
                                 return Err(
-                                    contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                    contextra_crypto::CryptoError::IntegrityViolation.into()
                                 );
                             }
                             let meta = txn
@@ -1144,7 +1150,7 @@ impl WalWriterActorCtx {
                                         != Some(&crate::record::SEALED_VALUE_VERSION)
                                 {
                                     return Err(
-                                        contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                        contextra_crypto::CryptoError::IntegrityViolation.into()
                                     );
                                 }
                                 let Some((bound_dim, _)) = &meta.fingerprint else {
@@ -1219,7 +1225,7 @@ impl WalWriterActorCtx {
                                 )
                             {
                                 return Err(
-                                    contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                    contextra_crypto::CryptoError::IntegrityViolation.into()
                                 );
                             }
                             let resolved_bytes = match manifest_bytes.first().copied() {
@@ -2193,12 +2199,16 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                     anchor_tag: ctx.prev_tag,
                     retired_hwm_seq: cut_seq,
                 };
+                // Erst hier ist jeder Cutover bis `cut_seq` in jedem Dauerhaftigkeitsmodus
+                // gesichert (die Rotation hat in `Buffered` gesynct).
+                let generations = ctx.catalog.active_generations();
                 if ctx
                     .apply_tx
                     .send(ApplierMsg::FlushBarrier {
                         cut_seq,
                         views,
                         catalog_rows,
+                        generations,
                         wal_checkpoint,
                         sealed_wal_path: sealed,
                         reply,
@@ -2638,6 +2648,7 @@ struct ApplierTaskCtx {
     state: Arc<OrderedRwLock<LsmState>>,
     time_index: Arc<parking_lot::RwLock<TimeIndex>>,
     applier: Arc<dyn CommitApplier>,
+    active_generations: ActiveGenerations,
     visible_seq: Arc<AtomicU64>,
     visible_watch_tx: watch::Sender<CommitSeq>,
     poisoned_code: Arc<AtomicU8>,
@@ -2666,6 +2677,7 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, mut ctx: ApplierTa
                 cut_seq,
                 views,
                 mut catalog_rows,
+                generations,
                 wal_checkpoint,
                 sealed_wal_path,
                 reply,
@@ -2714,6 +2726,9 @@ async fn run_applier_task(mut rx: mpsc::Receiver<ApplierMsg>, mut ctx: ApplierTa
                     ViewFreeze::Full => ctx.applier.freeze_at(cut_seq),
                     ViewFreeze::DeltaSince(since) => ctx.applier.freeze_delta(since, cut_seq),
                 };
+                // `B-599`: Alle Batches bis `cut_seq` sind sichtbar; ab jetzt darf die Compaction
+                // abgelöste Generationen verwerfen.
+                sync_active_generations(&ctx.active_generations, generations);
                 let res = frozen.map(|frozen_views| FlushBarrierSnapshot {
                     cut_seq,
                     memtable: frozen_mem,
@@ -2903,6 +2918,7 @@ mod tests {
             active_header_written: false,
             initial_prev_tag: [0u8; 16],
             initial_catalog_state: CatalogState::default(),
+            active_generations: ActiveGenerations::default(),
             write_deadline: std::time::Duration::from_millis(50),
             spawner: lifetime.spawner(),
             gate: Arc::new(StoreGate::new()),

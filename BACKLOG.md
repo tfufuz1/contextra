@@ -36,7 +36,7 @@ Befunde aus der CI zu `2b8b1bdb8` (Lauf `51743666288`, 2026-12-25), die in die L
 | `B-769` | P1 | **Windows: `erase` und `verify-erased` scheitern bei geöffneter Datenbank.** Der Byte-Scan (`crates/contextra/src/erase.rs`, `for_each_file`/`scan_needles`) öffnet und liest auch die gesperrten Dateien `.dirlock` und `LOCK`; Windows sperrt verbindlich (`os error 33`). Betroffen u. a. `ps_loeschen` (18 rot), `erase_batch`, CLI `verify_erased`, MCP `contextra_erase` und Fristlauf. | Verifiziert (CI), Ursache statisch geprüft |
 | `B-770` | P1 | **Store-Differentialtest rot (Linux, blockierend):** `differential_redb_under_memory_pressure_large_values` meldet `I/O error: No such file or directory`; Proptest-Saat `cc 68584e822884ba000a85577d93416190776a217650de3f00da8cb8ee2a6031de`. Lokal nicht nachgestellt, Zusammenhang mit `b442712a6` ungeprüft. | Verifiziert (CI) |
 | `B-771` | P2 | **Weitere rote Store- und Engine-Tests auf Windows** (`contextra-store --lib`, `--test core`, `--test fault`, `contextra-engine --test erase*`, `commit_*`, `contextra-crypto --test key_provider`), nur teilweise durch `B-769` erklärt. Miri im Sanitizer-Lauf vom 2026-12-21 scheiterte außerdem an `parking_lot_core 0.9.12`. | Verifiziert (CI), nicht analysiert |
-| `B-772` | P0 | **`main` baut in der CI nicht (`e2119e242`):** `-D warnings` bricht an unverdrahtetem Code im Store ab: `compaction/engine.rs:369` `active_generations`, `lsm/catalog_state.rs:203` `sync_active_generations`, `:312` `cutover_seq`/`init_loaded_cutover_seqs`/`active_generations`. Außerdem scheitert `cargo fmt --check` (`erasure/journal.rs`, `lsm/actor.rs`, `lsm/recovery.rs`). Am Stand davor (`f2eb79696`) rot: `core::record_versiegelt::wal_altsegment_0x01_bleibt_versiegelt_und_folge_segment_nutzt_0x03` (Linux, macOS), auf macOS zusätzlich `proc_resource_leaks` und `apply::views::tests::hnsw_build_runs_without_tokio_runtime`. `B-770` war dort unter Linux grün (flatterhaft). | Verifiziert (CI, `cargo check` lokal) |
+| `B-772` | P0 | **Bau von `main` (`e2119e242`) repariert 2026-12-25:** `B-599` fertig verdrahtet, `cargo fmt` und der flatternde Test `wal_altsegment_0x01_…` behoben (Ursache: fester Commit-Zeitstempel von 2023 machte die eingespielte MemTable überfällig, der Fristtakt entfernte das Altsegment vor der Prüfung). Offen aus dem CI-Lauf, nur macOS: `proc_resource_leaks` und `apply::views::tests::hnsw_build_runs_without_tokio_runtime`. `B-770` war unter Linux grün (flatterhaft). | Verifiziert (Linux, lokal); CI ungeprüft |
 
 ## Aufträge des Besitzers: Stand und offene Arbeit (2026-12-25)
 
@@ -95,7 +95,7 @@ Vorgaben, die für alles gelten: Implementierung läuft ohne Rückfragen weiter;
 8. **Welle 1 abschließen:** Workspace-Gate, `fault`, Loom, `deny`, E2E; Rot-Proben der alten `DR`-Commits (Rest von Welle 0).
 9. **Wellen 2 bis 6** laut Wellen-Protokoll.
 
-Weitere offene Löschpunkte außerhalb dieser Reihe: `B-599` (alte Generation nach `CompactCutover`, vor `AP6` prüfen), `B-748` (Engine-Reste), `B-760` (Plattenscan bleibt Stichprobe), `B-766` (keine Personensuche, in der Betriebsanleitung benennen).
+Weitere offene Löschpunkte außerhalb dieser Reihe: `B-748` (Engine-Reste), `B-760` (Plattenscan bleibt Stichprobe), `B-766` (keine Personensuche, in der Betriebsanleitung benennen).
 
 ### Aus dem Prüfbericht, über die `AP` hinaus
 
@@ -207,7 +207,7 @@ Ohne eigene Datei geprüft: HNSW (nur im RAM) und `IndexCache` (noch nicht anges
 
 **`AP2` (`475a9ce07`, 2026-12-24).** Store: Grabsteine und Altfassungen verfallen nach 7 Tagen, mit `Regulated` nach 24 h, auch ruhend und über Neustarts (`B-593`); `B-575` geschlossen. Engine und Fassade: Ausnahmen überstehen einen Abbruch, die Wiederaufnahme prüft die Platte, `verify_erased` sagt, was es nicht prüfen kann (`B-742`, `B-762`, `B-763`); `B-760` bleibt Stichprobe (`sample_clean`, `SPEC §9.2` Nr. 4). V auf dem rebasierten Stand: `cargo check --workspace --all-targets`, Tests von `store`, `engine`, `contextra` (54 Testziele); CLI-Tests grün vor dem Store-Rebase (`fd31ccb7c`). U: volle `fault`-Suite, Loom, Workspace-Lauf, E2E, Schreibkosten (`AB-5`).
 
-Damit `AP2` nicht erfüllt: `Regulated` ist in CLI und MCP nicht wählbar (`B-598`, `B-812`, in `AP7`), MCP zeigt die neuen Felder nicht (`B-813`; CLI erledigt mit `6ac74e690`), die alte Generation nach `CompactCutover` erfasst die Frist nicht (`B-599`, U, vor `AP6` prüfen), Fristreste `B-761`, Engine-Reste `B-748`.
+Damit `AP2` nicht erfüllt: `Regulated` ist in CLI und MCP nicht wählbar (`B-598`, `B-812`, in `AP7`), MCP zeigt die neuen Felder nicht (`B-813`; CLI erledigt mit `6ac74e690`), Fristreste `B-761`, Engine-Reste `B-748`.
 
 **`AP3`, Fragen an den Besitzer (`D-229`, vor `AP5`).** (1) Reichweite von `crypto_erased`: Die `AP5`-Zusage für vorher kopierte Datendateien ist nur für die Inhalte unter dem Dokument-DEK erfüllbar. (2) Sicherungs- und Wiederherstellweg für `keys/subjects*.kdb`. (3) Reichen 519.178 Dokumente je Store? Bis (2) entschieden ist, wird kein Bestandsstore beim Öffnen automatisch auf `keys.hdr` v2 migriert.
 
@@ -226,7 +226,7 @@ Quelle: [`docs/research/2026-12-24-pruefung-loeschkette.md`](docs/research/2026-
 | A1 Kryptolöschung je Dokument, signierter Beleg | `B-308`, `B-573`, `D-229` | `AP3`, `AP5` |
 | A2 Legal Hold in Rust-API, CLI, MCP | `D-222` Nr. 12 | `AP4`, `AP7` |
 | A3 Collection-Löschung | — | `AP6`, `AP7` |
-| A4 `SIGKILL`, CLI/MCP, Frist, Exit-Codes | `B-1003`, `B-1004`, `B-761`, `B-812`, `B-598`, `B-599`; Exit-Codes erledigt (`e487f0790`, `D-230`); neu `B-862` | `AP7`, `AP8` |
+| A4 `SIGKILL`, CLI/MCP, Frist, Exit-Codes | `B-1003`, `B-1004`, `B-761`, `B-812`, `B-598`; Exit-Codes erledigt (`e487f0790`, `D-230`); neu `B-862` | `AP7`, `AP8` |
 | A5 externes Code- und Kryptografie-Audit | — | Aufgabe des Besitzers, nicht durch Agenten ersetzbar |
 | B1 Signaturalgorithmus-Kennung im `DeletionProofV4`, **vor** dem Einfrieren des Formats | `B-313` | `AP5` |
 | B2 Verifikation: Scan-Abdeckung, `verify-proof`, Entschlüsselungs-Negativprobe | `B-760`, `B-314` | `AP5`, `AP7` |

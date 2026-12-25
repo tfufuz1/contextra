@@ -1322,9 +1322,7 @@ impl Journal {
         };
 
         let parsed_version = match (magic_ok, file_version, expected_v2_check) {
-            (true, Some(JOURNAL_VERSION_PLAIN), _)
-                if !(reject_legacy_v1 && file_key.is_some()) =>
-            {
+            (true, Some(JOURNAL_VERSION_PLAIN), _) if !(reject_legacy_v1 && file_key.is_some()) => {
                 JOURNAL_VERSION_PLAIN
             }
             (true, Some(JOURNAL_VERSION_ENC), Some(expected_check))

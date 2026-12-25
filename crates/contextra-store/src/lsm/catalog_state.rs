@@ -193,15 +193,17 @@ pub(crate) fn is_generation_key(key: &[u8]) -> bool {
     matches!(decode_col_meta_key(key), Some((_, ColMetaKey::Generation)))
 }
 
-/// Geteilter Stand der aktiven Generation und letzten `cutover_seq` je Collection (`B-599`).
+/// Aktive Generation und letzte `cutover_seq` je Collection (`B-599`).
+pub(crate) type GenerationSnapshot = BTreeMap<(TenantId, CatalogColId), (GenerationId, CommitSeq)>;
+
+/// Mit der Compaction geteilter [`GenerationSnapshot`].
 ///
 /// Reine Blattsperre (`parking_lot::RwLock`), nie über `.await` gehalten.
-pub(crate) type ActiveGenerations =
-    Arc<parking_lot::RwLock<BTreeMap<(TenantId, CatalogColId), (GenerationId, CommitSeq)>>>;
+pub(crate) type ActiveGenerations = Arc<parking_lot::RwLock<GenerationSnapshot>>;
 
-/// Übernimmt den aktuellen Generationsstand aus `state` unter kurzer Blattsperre (`B-599`).
-pub(crate) fn sync_active_generations(target: &ActiveGenerations, state: &CatalogState) {
-    let snapshot = state.active_generations();
+/// Ersetzt den geteilten Stand unter kurzer Blattsperre (`B-599`). Der Aufrufer liefert nur
+/// dauerhafte und sichtbare Cutover: Die Compaction verwirft danach die alte Generation.
+pub(crate) fn sync_active_generations(target: &ActiveGenerations, snapshot: GenerationSnapshot) {
     *target.write() = snapshot;
 }
 
@@ -328,19 +330,12 @@ impl CatalogState {
     }
 
     /// Liefert je Collection ihre aktive Generation und die zugehörige `cutover_seq` (`B-599`).
-    pub(crate) fn active_generations(
-        &self,
-    ) -> BTreeMap<(TenantId, CatalogColId), (GenerationId, CommitSeq)> {
+    pub(crate) fn active_generations(&self) -> GenerationSnapshot {
         self.cols
             .iter()
-            .map(|(&col_key, meta)| {
-                let cutover_seq = self
-                    .cutover_seqs
-                    .0
-                    .get(&col_key)
-                    .copied()
-                    .unwrap_or(CommitSeq::ZERO);
-                (col_key, (meta.generation, cutover_seq))
+            .map(|(&(tenant, col), meta)| {
+                let cutover_seq = self.cutover_seq(tenant, col);
+                ((tenant, col), (meta.generation, cutover_seq))
             })
             .collect()
     }
@@ -1310,7 +1305,7 @@ mod tests {
         );
 
         let shared: ActiveGenerations = Arc::new(parking_lot::RwLock::new(BTreeMap::new()));
-        sync_active_generations(&shared, &s);
+        sync_active_generations(&shared, s.active_generations());
         assert_eq!(
             shared.read().get(&(t(), col)),
             Some(&(GenerationId(1), cutover_seq))
