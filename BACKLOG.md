@@ -133,7 +133,7 @@ Damit `AP2` nicht erfüllt: `Regulated` ist in CLI und MCP nicht wählbar (`B-59
 
 **Ausgangsstand (am HEAD `ee6071576`, S):** `record_crypto.rs` und `SubjectKeyStore` haben in `store`, `engine` und Fassade keinen Aufrufer, ein `revoke` allein macht also keine Nutzdaten unlesbar. `MANIFEST` v3 führt `store_id`, `epoch_kek_id`, `clock_hwm_unix_ms`, `oldest_tombstone_unix_ms`; letzteres setzt außerhalb von `manifest/v3.rs` niemand (`B-593`). `Rotation::manifest_written` → `overwrite_previous` steht. `revoke(Subject)` lässt Dokument-DEKs stehen (crypto, „Lücken der Registratur“). `B-573` wartet laut Store-Backlog auf `B-534` und die Hardware-Messung `B-1060`; die Messung blockiert die Umsetzung nicht (`D-223` hat den Bau entschieden).
 
-**Belegfehler (2026-12-25).** `B-767` (`237c010f7`), `B-564` (`2d0eefca6`), `B-746` (`3612b2b39`) und `B-862` (`913661731`) sind erledigt. Offen und als Nächstes: der flackernde Fristtest `frist_entfernt_geloeschte_manifeste_ohne_erase` (Store-Backlog; möglicher Rest nach `L-4`), davor beginnt `AP3` Teilschritt 4 nicht.
+**Belegfehler (2026-12-25).** `B-767` (`237c010f7`), `B-564` (`2d0eefca6`), `B-746` (`3612b2b39`) und `B-862` (`913661731`) sind erledigt. Der flackernde Fristtest war ein echter Rest nach `L-4` (zwei gleichzeitige Verdichtungen, `close` brach ab) und ist behoben (`store (B-593)`, 2026-12-25; Engine-, Fassaden- und CLI-Tests grün). Als Nächstes: Der Fristlauf meldet noch `Ok`, wenn eine alte Datei nur vorgemerkt ist oder das Löschen scheitert (Store-Backlog); davor beginnt `AP3` Teilschritt 4 nicht.
 
 ### Maßnahmen aus dem Prüfbericht vom 2026-12-24
 
