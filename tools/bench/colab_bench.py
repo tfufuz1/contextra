@@ -167,7 +167,7 @@ def start(args):
     ENDE.unlink(missing_ok=True)
     with LOG.open("w") as log:
         prozess = subprocess.Popen([sys.executable, ich, "_lauf", str(plan)],
-                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     PID.write_text(str(prozess.pid))
     print(f"Gestartet: Commit {commit}, PID {prozess.pid}, Log {LOG}")
     print("Drive-Spiegel aktiv." if DRIVE.is_dir() else "WARNUNG: Drive nicht eingebunden, Ergebnisse sind flüchtig.")
