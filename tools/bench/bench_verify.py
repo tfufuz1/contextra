@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_lib.stats import git_state  # noqa: E402
 from bench_lib import hygiene  # noqa: E402
 from bench_lib import (  # noqa: E402
     E2E_BIN_CMD,
@@ -268,10 +269,8 @@ def main() -> int:
         return 0
 
     start_dt = dt.datetime.now(dt.timezone.utc)
-    try:
-        commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root, text=True).strip()
-    except Exception:
-        commit = "nogit"
+    state = git_state(root)
+    commit = state["commit"]
 
     if args.resume:
         outdir = Path(args.resume).resolve()
@@ -279,6 +278,12 @@ def main() -> int:
         outdir = Path(args.out_dir).resolve()
     else:
         outdir = root / "evidence" / f"verify-{start_dt.strftime('%Y%m%dT%H%M%SZ')}-{commit}"
+    if args.resume and (outdir / "results.json").is_file():
+        old = json.loads((outdir / "results.json").read_text(encoding="utf-8")).get("meta") or {}
+        if old.get("commit") != commit or old.get("diff_sha256", "") != state["diff_sha256"]:
+            print(f"Fehler: {outdir} stammt von einem anderen Stand (Commit {old.get('commit')}, jetzt {commit} "
+                  "oder andere ungespeicherte Aenderungen); Ergebnisse werden nicht gemischt.", file=sys.stderr)
+            return 1
     (outdir / "logs").mkdir(parents=True, exist_ok=True)
 
     base_data = Path(args.data_dir).resolve() if args.data_dir else root / "target" / "bench-data"
@@ -293,7 +298,7 @@ def main() -> int:
     nightly = read_text(root / "tools" / "nightly-version").strip() or "nightly"
 
     meta = {
-        "commit": commit,
+        **state,
         "profil": args.profil,
         "suites": suites,
         "host": f"{platform.platform()} | {ncpu} CPUs | {mem_info['mem_total_mb'] / 1024:.1f} GiB RAM",
@@ -627,7 +632,7 @@ def main() -> int:
     _write_outputs(outdir, root, meta, steps, clippy_rows)
     bad = [s for s in steps if s["status"] in ("FAIL", "TIMEOUT", "UNGUELTIG", "ABGEBROCHEN")]
     print(f"\nFertig in {meta['duration_min']} min. Schritte={len(steps)}, rot={len(bad)} -> {outdir}/summary.md")
-    return 1 if bad else 0
+    return 1 if (bad or meta.get("abbruchgrund")) else 0
 
 
 if __name__ == "__main__":

@@ -49,7 +49,7 @@ from bench_lib import (  # noqa: E402
 )
 
 ALL_PHASES = ["preflight", "static", "micro", "scale", "stress", "deep"]
-DONE_STATUSES = {"PASS", "COMPLETED_WITH_FINDINGS"}
+DONE_STATUSES = {"PASS"}  # Befunde und Luecken laufen beim Fortsetzen erneut
 
 
 def _git_short_head(root: Path) -> str:
@@ -415,6 +415,10 @@ def run_overnight(args) -> int:
     if args.resume and (outdir / "status.json").is_file():
         try:
             prev_data = json.loads((outdir / "status.json").read_text(encoding="utf-8"))
+            old_commit = (prev_data.get("meta") or {}).get("commit")
+            if old_commit and old_commit != commit:
+                _release_lock(lock_path)
+                raise SystemExit(f"{outdir} stammt von Commit {old_commit}, jetzt {commit}: Werte werden nicht gemischt.")
             for pr in prev_data.get("phases", []):
                 previous[pr["phase"]] = pr
         except (OSError, ValueError):
@@ -441,6 +445,7 @@ def run_overnight(args) -> int:
     deadline = t_start + args.max_hours * 3600.0 if args.max_hours >= 0 else None
     phase_results: list[dict] = []
     compare_summary: Optional[dict] = None
+    rc_cmp = 0
     saved_sigs = install_signal_handlers()
 
     try:
@@ -503,7 +508,7 @@ def run_overnight(args) -> int:
             rep_file = outdir / sp["report"]
             if rc == 0:
                 st, detail = "PASS", "ok"
-            elif rep_file.is_file():
+            elif rep_file.is_file() and rep_file.stat().st_mtime >= t0 - 2:
                 st, detail = "COMPLETED_WITH_FINDINGS", f"rc={rc} (Teil-/Befundbericht erzeugt)"
             else:
                 st, detail = "FAIL", f"rc={rc} (kein Unterbericht erzeugt)"
@@ -532,7 +537,7 @@ def run_overnight(args) -> int:
             prev_run = _find_latest_overnight(root / "evidence", exclude=outdir)
 
         if prev_run is not None and (prev_run / "02_micro" / "bench_results.csv").is_file() and (outdir / "02_micro" / "bench_results.csv").is_file():
-            _rc_cmp, _md, compare_summary = compare_bench_runs(
+            rc_cmp, _md, compare_summary = compare_bench_runs(
                 prev_run / "02_micro",
                 outdir / "02_micro",
                 out_md=outdir / "06_vergleich.md",
@@ -553,8 +558,8 @@ def run_overnight(args) -> int:
     _write_consolidated_report(outdir, root, meta, phase_results, compare_summary)
     print(f"\nUeber-Nacht-Lauf beendet in {meta['duration_min']} min -> {outdir}/REPORT.md")
 
-    hard_fails = [p for p in phase_results if p["status"] == "FAIL"]
-    return 1 if hard_fails else 0
+    not_green = [p for p in phase_results if p["status"] != "PASS"]
+    return 1 if (not_green or rc_cmp or meta["abbruchgrund"]) else 0
 
 
 def build_arg_parser() -> argparse.ArgumentParser:

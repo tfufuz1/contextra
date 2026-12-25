@@ -1,6 +1,7 @@
 """Unit and integration tests for tools/bench/bench_overnight.py."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -84,7 +85,7 @@ class OvernightResilienceTest(unittest.TestCase):
                  mock.patch.object(overnight.subprocess, "Popen", side_effect=FakePopen):
                 rc = overnight.run_overnight(args)
 
-            self.assertEqual(rc, 0)  # kein harter Crash-FAIL, da summary.md erzeugt wurde
+            self.assertEqual(rc, 1)  # Befunde sind kein Erfolg, auch mit Unterbericht
             self.assertEqual(len(calls), 2)
             status = json.loads((base / "out" / "status.json").read_text(encoding="utf-8"))
             self.assertEqual(status["phases"][0]["status"], "PASS")
@@ -130,6 +131,66 @@ class OvernightResilienceTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(calls, ["bench_verify.py"])
 
+    def _resume(self, base, previous, popen_writes_report=True, rc_value=0):
+        (base / "repo").mkdir()
+        outdir = base / "out"
+        outdir.mkdir(parents=True)
+        (outdir / "status.json").write_text(json.dumps(previous), encoding="utf-8")
+        calls = []
+
+        class FakePopen:
+            def __init__(self, cmd, cwd=None, stdout=None, stderr=None):
+                calls.append(Path(cmd[1]).name)
+                if popen_writes_report:
+                    odir = Path(cmd[cmd.index("--out-dir") + 1])
+                    odir.mkdir(parents=True, exist_ok=True)
+                    (odir / "summary.md").write_text("# ok\n", encoding="utf-8")
+
+            def wait(self):
+                return rc_value
+
+        with mock.patch.object(overnight, "_git_short_head", return_value="abc1234"), \
+             mock.patch.object(overnight.subprocess, "Popen", side_effect=FakePopen):
+            rc = overnight.run_overnight(self._base_args(base, resume=str(outdir)))
+        return rc, calls
+
+    _PRE = {"phase": "preflight", "status": "PASS", "sekunden": 1.0, "rc": 0, "report": "x", "detail": "ok"}
+
+    def test_resume_repeats_phase_with_findings(self):
+        with tempfile.TemporaryDirectory() as td:
+            found = {"phase": "static", "status": "COMPLETED_WITH_FINDINGS", "sekunden": 1.0, "rc": 1,
+                     "report": "01_static/summary.md", "detail": "rc=1"}
+            _rc, calls = self._resume(Path(td), {"meta": {}, "phases": [self._PRE, found]})
+            self.assertEqual(calls, ["bench_verify.py"])
+
+    def test_stale_report_of_earlier_attempt_is_not_this_result(self):
+        with tempfile.TemporaryDirectory() as td:
+            stale = Path(td) / "out" / "01_static" / "summary.md"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("# alt\n", encoding="utf-8")
+            os.utime(stale, (1, 1))
+            (Path(td) / "repo").mkdir()
+            (Path(td) / "out" / "status.json").write_text(json.dumps({"meta": {}, "phases": [self._PRE]}))
+
+            class FakePopen:
+                def __init__(self, *a, **k):
+                    pass
+
+                def wait(self):
+                    return 1
+
+            with mock.patch.object(overnight, "_git_short_head", return_value="abc1234"), \
+                 mock.patch.object(overnight.subprocess, "Popen", side_effect=FakePopen):
+                rc = overnight.run_overnight(self._base_args(Path(td), resume=str(Path(td) / "out")))
+            status = json.loads((Path(td) / "out" / "status.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["phases"][1]["status"], "FAIL")
+            self.assertEqual(rc, 1)
+
+    def test_resume_on_other_commit_is_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(SystemExit):
+                self._resume(Path(td), {"meta": {"commit": "alt0000"}, "phases": [self._PRE]})
+
     def test_budget_and_disk_guards_skip_cleanly(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -137,13 +198,13 @@ class OvernightResilienceTest(unittest.TestCase):
             with mock.patch.object(overnight, "_git_short_head", return_value="abc1234"):
                 args_budget = self._base_args(base, out_dir=str(base / "out_b"), max_hours=0.0)
                 rc_b = overnight.run_overnight(args_budget)
-                self.assertEqual(rc_b, 0)
+                self.assertEqual(rc_b, 1)  # uebersprungene Phasen sind Luecken
                 st_b = json.loads((base / "out_b" / "status.json").read_text(encoding="utf-8"))
                 self.assertEqual([p["status"] for p in st_b["phases"]], ["SKIPPED_BUDGET", "SKIPPED_BUDGET"])
 
                 args_disk = self._base_args(base, out_dir=str(base / "out_d"), min_free_gb=999999.0)
                 rc_d = overnight.run_overnight(args_disk)
-                self.assertEqual(rc_d, 0)
+                self.assertEqual(rc_d, 1)
                 st_d = json.loads((base / "out_d" / "status.json").read_text(encoding="utf-8"))
                 self.assertEqual([p["status"] for p in st_d["phases"]], ["SKIPPED_DISK", "SKIPPED_DISK"])
 

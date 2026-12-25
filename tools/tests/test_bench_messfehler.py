@@ -30,6 +30,7 @@ import bench_lib  # noqa: E402
 
 micro = _load("bench_micro_mf", "bench_micro.py")
 scale = _load("bench_scale_mf", "bench_scale.py")
+verify = _load("bench_verify_mf", "bench_verify.py")
 
 
 def step(name="bench__store__wal", status="PASS", group="bench"):
@@ -247,7 +248,7 @@ def fake_env(mod, **extra):
         thermal_cooldown=lambda *a, **k: {},
     )
     patches.update(extra)
-    return mock.patch.multiple(mod, **patches)
+    return mock.patch.multiple(mod, **{k: v for k, v in patches.items() if v is not None})
 
 
 def abbruch(*a, **k):
@@ -352,6 +353,19 @@ class ScaleAuswertungTest(unittest.TestCase):
             self.assertFalse(stale.exists())
             meta = json.loads((out / "results.json").read_text())["meta"]
             self.assertIn("dirty", meta)
+
+
+class VerifyTest(unittest.TestCase):
+    def test_abbruch_endet_nicht_mit_null_und_anderer_stand_wird_abgelehnt(self):
+        with tempfile.TemporaryDirectory() as td, fake_env(
+                verify, load_workspace_metadata=lambda r, e: ({"pkgs": {}, "target_dir": Path(r) / "t"}, ""),
+                compute_safe_build_jobs=abbruch, fsync_probe=None, fsync_is_effective=None, thermal_cooldown=None):
+            self.assertEqual(run_main(verify, ["--root", td, "--out-dir", td + "/o"]), 1)
+            out = Path(td) / "alt"
+            out.mkdir()
+            (out / "results.json").write_text(json.dumps({"meta": {"commit": "alt1234"}, "steps": []}))
+            self.assertEqual(run_main(verify, ["--root", td, "--resume", str(out)]), 1)
+            self.assertFalse((out / "env.txt").exists())
 
 
 if __name__ == "__main__":
