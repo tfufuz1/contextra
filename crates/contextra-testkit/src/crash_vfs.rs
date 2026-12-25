@@ -314,8 +314,10 @@ fn join_rel(base: &Path, rel: &Path) -> PathBuf {
     }
 }
 
+/// Wurzel ist, was keinen Elternpfad hat (`""`, `/`, unter Windows auch `C:\` und
+/// `\\?\C:\`), sowie `.`. Ohne die Windows-Wurzeln überlebte dort keine Datei einen Neustart.
 fn is_root(p: &Path) -> bool {
-    p.as_os_str().is_empty() || p == Path::new("/") || p == Path::new(".")
+    p.parent().is_none() || p == Path::new(".")
 }
 
 fn parent_exists(dirs: &BTreeSet<PathBuf>, p: &Path) -> bool {
@@ -1475,4 +1477,22 @@ where
     F: Fn(&CrashVfs, CrashPoint) -> std::result::Result<(), String>,
 {
     for_each_crash_point_with(&CrashLoopConfig::default(), setup, policies, check)
+}
+
+#[cfg(all(test, windows))]
+mod windows_wurzel_tests {
+    use super::*;
+
+    #[test]
+    fn datei_unter_laufwerkspfad_ueberlebt_neustart() -> Result<()> {
+        let vfs = CrashVfs::new(CrashSeed(1));
+        let dir = Path::new(r"C:\daten\store");
+        let file = dir.join("a");
+        vfs.create_dir_all(dir)?;
+        vfs.sync_dir(Path::new(r"C:\daten"))?;
+        vfs.sync_dir(Path::new(r"C:\"))?;
+        vfs.write_atomic(&file, b"x")?;
+        assert_eq!(vfs.restart(CrashPolicy::DropUnsynced).read(&file)?, b"x");
+        Ok(())
+    }
 }

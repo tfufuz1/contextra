@@ -28,6 +28,13 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Abnahme.** `RUSTFLAGS="--cfg contextra_loom" cargo test -p contextra-store --locked --release --test loom_gate` bleibt grün; ein absichtlich eingebauter fehlender `Release`-Store lässt das Gate **rot** laufen (`R-12`), bevor der Eintrag als erledigt gilt.
 - **Nachrangig.** `Kani`-Codec-Proofs und `cargo-mutants ≥ 85 %` hängen an dieser Fassade und werden erst danach bewertet.
 
+## Windows (`B-771`, Stand 2026-12-25)
+
+- `CrashVfs` hielt nur `/` für eine Wurzel. Bei Pfaden aus `tempdir()` (`C:\…`) überlebte unter Windows keine Datei einen Neustart; das erklärt die Datenverluste in den Store- und Engine-Absturztests. Jetzt ist Wurzel, was keinen Elternpfad hat.
+- `canary::scan_tree` und `canary::read_file` lesen leere Dateien nicht. Die Sperrdateien einer offenen Datenbank sind leer und unter Windows verbindlich gesperrt. Verzeichnis-Scans in Tests nutzen `read_file`.
+- Der Plattenscan der Engine (`collection/purge.rs`), an dem die `erase*`-Tests unter Windows zusätzlich scheitern, ist Teil von `B-769` (Branch `wt/fix-win-scan`).
+- Ungeprüft auf Windows: nur `cargo check --target x86_64-pc-windows-gnu`; der Test `windows_wurzel_tests` lief noch nie.
+
 ## Wissen für Änderungen
 
 - **Toter Code (`B-905`, erledigt).** `ManualIoBudget` ist unbegrenzt und schreibt nur mit; `set_remaining`, `set_pressure`, `mock_fixture` und die Dev-Abhängigkeit `loom` sind entfernt. `src/contract/` bleibt: `tests/arch` verlangt das Modul, `check` prüft die Port-Signaturen beim Übersetzen (`SyncTextIndex` darin fällt mit `B-154`).
