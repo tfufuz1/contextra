@@ -14,11 +14,16 @@ Dieses Handbuch beschreibt die hardware-angepassten, fehlertoleranten Mess- und 
 
 ---
 
-## Google Colab (`colab_bench.py`)
+## Google Colab (`colab_bench.py` & `contextra_colab.ipynb`)
 
 Vollständige Messung und Kompatibilitätsprüfung auf einer Colab-VM. `bench_all.py` läuft dort unverändert; `colab_bench.py` klont das Repo, entkoppelt den Lauf vom Notebook und spiegelt die Ergebnisse nach Drive.
 
-Claude bedient Colab über den MCP-Server `colab-mcp` (`.mcp.json`):
+**Gemeinsame Einrichtung für Antigravity CLI und Claude Code:** Beide Agenten nutzen exakt dasselbe Binary `/home/freddy/.local/bin/colab-mcp` (installiert via `uv tool install git+https://github.com/googlecolab/colab-mcp`):
+- Claude Code: [`.mcp.json`](../../.mcp.json) + `enabledMcpjsonServers: ["colab-mcp"]` und freigegebene `mcp__colab-mcp__*`-Tools in [`.claude/settings.json`](../../.claude/settings.json) / `.claude/settings.local.json`.
+- Antigravity CLI: `~/.gemini/config/mcp_config.json`.
+- Wiederverwendbares Notebook im Repo: [`tools/bench/contextra_colab.ipynb`](contextra_colab.ipynb) (in Colab über *Datei → Notebook öffnen → GitHub* laden).
+
+Ablauf:
 
 1. Der Mensch meldet sich im Browser bei Colab an, wählt **Laufzeit → Laufzeittyp ändern** (CPU-Kerne und RAM zählen, die GPU wird nicht genutzt) und verbindet. Beides kann der MCP-Server nicht.
 2. Für flüchtigkeitsfeste Ergebnisse in einer Zelle `from google.colab import drive; drive.mount('/content/drive')` ausführen (Zustimmung im Browser).

@@ -31,6 +31,14 @@
       "Bash(tools/cc/*:*)",
       "mcp__contextra-local-dev__contextra_dev_status",
       "mcp__contextra-local-dev__contextra_dev_search",
+      "mcp__colab-mcp__open_colab_browser_connection",
+      "mcp__colab-mcp__get_cells",
+      "mcp__colab-mcp__add_code_cell",
+      "mcp__colab-mcp__add_text_cell",
+      "mcp__colab-mcp__update_cell",
+      "mcp__colab-mcp__run_code_cell",
+      "mcp__colab-mcp__delete_cell",
+      "mcp__colab-mcp__move_cell",
       "Bash(sed -n:*)",
       "Bash(tools/cc/lookup.sh:*)",
       "Bash(tools/cc/spec.sh:*)",
@@ -46,7 +54,9 @@
       "Read(./target-vec/**)"
     ]
   },
-  "enabledMcpjsonServers": [],
+  "enabledMcpjsonServers": [
+    "colab-mcp"
+  ],
   "hooks": {
     "PostToolUse": [
       {
