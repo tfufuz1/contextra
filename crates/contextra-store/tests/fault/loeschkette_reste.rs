@@ -143,6 +143,7 @@ fn config(disk: &Disk, encrypted: bool) -> LsmConfig {
 async fn open(disk: &Disk, encrypted: bool) -> Result<LsmStorage, contextra_types::ContextraError> {
     let mut applier = DeltaApplier::default();
     applier.index_snapshot = true;
+    crate::bestand::uebernommen(config(disk, encrypted)).await;
     LsmStorage::open_with_applier(config(disk, encrypted), Arc::new(applier)).await
 }
 

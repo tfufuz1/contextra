@@ -271,6 +271,7 @@ async fn erase_purges_encrypted_text_segments_with_analyzer_fingerprint() {
         let mut applier = DeltaApplier::default();
         applier.analyzer_fp = Some(0x1234_5678_9abc_def0);
         let applier = Arc::new(applier);
+        crate::bestand::uebernommen(cfg.clone()).await;
         let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
         setup(&store).await;
         put_chunks(&store, 0, VICTIM).await;

@@ -1048,3 +1048,45 @@ async fn nicht_pruefbarer_scan_meldet_nicht_purged() {
     }
     db.close().await.unwrap();
 }
+
+/// `D-229` Nr. 2: Im verschlüsselten neuen Store steht die URI in keinem Schlüssel; Löschen und
+/// Nachweis über die Quelle finden das Dokument auch nach dem logischen Löschen und Neustart.
+/// Ein `install.key` im Klartext entsteht nicht (`#A3`).
+#[tokio::test]
+async fn verschluesselter_store_fuehrt_die_quelle_unter_einem_mac() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("qwurikanarie4t1z.txt");
+    std::fs::write(&datei, format!("Notiz mit {CANARY} im Text.")).unwrap();
+    let quelle = datei.to_str().unwrap();
+    let open = || {
+        contextra::builder(data.path())
+            .with_encryption_passphrase("test-passphrase")
+            .build()
+    };
+
+    let db = open().await.unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let col = db.collection(&name()).await.unwrap();
+    let principal = contextra::Principal::for_tenant(col.tenant());
+    let sources = col.sources(&principal).unwrap();
+    assert_eq!(sources.len(), 1, "{sources:?}");
+    let (key, source) = &sources[0];
+    assert!(source.uri.ends_with("qwurikanarie4t1z.txt"), "{source:?}");
+    let key = std::str::from_utf8(key.as_bytes()).unwrap();
+    assert_eq!(key.len(), 64, "{key}");
+    assert!(!key.contains("qwurikanarie4t1z"), "{key}");
+    assert!(!data.path().join("install.key").exists());
+    drop(col);
+
+    let report = db.delete_source(&name(), quelle, true).await.unwrap();
+    assert_eq!(report.stage, Some(EraseStage::Retired), "{report:?}");
+    db.close().await.unwrap();
+
+    let db = open().await.unwrap();
+    let report = db.delete_source(&name(), quelle, false).await.unwrap();
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
+    let verify = db.verify_erased(None, quelle).await.unwrap();
+    assert_eq!(verify.stage, Some(EraseStage::Purged), "{verify:?}");
+    db.close().await.unwrap();
+}

@@ -3,7 +3,8 @@
 //! Aufbau: eine Quelle mit Kanarien je Schicht, ein Nachbar, eine Ableitung. Der Scanner liest
 //! jede Datei des Datenverzeichnisses über dieselbe `Vfs` wie der Store und entschlüsselt WAL,
 //! SSTables und CSG2-Textsegmente selbst. Im Klartextspeicher durchsucht er außerdem jede Datei
-//! roh; verschlüsselt belegt eine rohe Bytesuche nichts und zählt deshalb nicht.
+//! roh; verschlüsselt belegt eine rohe Bytesuche nichts und zählt deshalb nicht. Versiegelte
+//! Werte (`D-229`) öffnet er mit dem Dokument-DEK, solange dieser existiert.
 #![allow(clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,15 +12,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use contextra_crypto::{KeyContext, KeyManager, SecretString, SubjectKeyStore};
+use contextra_crypto::{
+    KeyContext, KeyKind, KeyManager, RecordContext, RecordHeader, SecretString, SubjectKeyStore,
+};
 use contextra_engine::relations::ChunkRelations;
 use contextra_engine::{
     CollectionHandle, DerivedPolicy, DocumentWrite, Engine, EngineConfig, EraseOptions, EraseStage,
     ErasureEvidence, ExpectedVersion, IngestChunk,
 };
-use contextra_ports::{Vfs, VfsOpenOptions};
+use contextra_ports::{Vfs, VfsOpenOptions, WalOp};
 use contextra_store::csg2::{decode_csg2_text, Csg2Reader};
-use contextra_store::record::{ManifestSource, MetadataScalar, RecordFlags};
+use contextra_store::record::{
+    decode_sealed_value, ManifestSource, MetadataScalar, RecordFlags, SealedDocumentManifest,
+    SEALED_MANIFEST_VERSION, SEALED_VALUE_VERSION,
+};
 use contextra_store::sstable::{BlockCache, SstableReader};
 use contextra_store::wal::mfw5::{encode_batch_payload, scan_segment_readonly};
 use contextra_store::{LsmConfig, StoreEnv, StoreIo};
@@ -301,8 +307,8 @@ fn lesen(vfs: &dyn Vfs, path: &Path) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Store-DEK aus der Registratur (`keys.hdr` v2), zum Entschlüsseln beim Durchsuchen.
-fn store_schluessel(vfs: &Arc<dyn Vfs>, dir: &Path) -> KeyManager {
+/// Schlüsselregistratur (`keys.hdr` v2), zum Entschlüsseln beim Durchsuchen.
+fn registratur(vfs: &Arc<dyn Vfs>, dir: &Path) -> SubjectKeyStore {
     // Kennung und Schlüssel-Epoche stehen im Kopf des `MANIFEST` v3 ab Byte 32 und 112.
     let manifest = lesen(vfs.as_ref(), &dir.join("MANIFEST")).unwrap();
     SubjectKeyStore::open(
@@ -317,8 +323,47 @@ fn store_schluessel(vfs: &Arc<dyn Vfs>, dir: &Path) -> KeyManager {
         u64::from_le_bytes(manifest[112..120].try_into().unwrap()),
     )
     .unwrap()
-    .store_key_manager()
-    .unwrap()
+}
+
+/// Klartext eines versiegelten Werts oder Manifests; `None`, wenn `wert` nicht versiegelt ist
+/// oder sein DEK nicht (mehr) öffnet. Art und Collection stehen nicht im Umschlag: probieren.
+fn oeffnen_versiegelt(registratur: &SubjectKeyStore, wert: &[u8]) -> Option<Vec<u8>> {
+    let manifest;
+    let umschlag = match wert.first().copied()? {
+        SEALED_VALUE_VERSION => match decode_sealed_value(wert) {
+            Ok(umschlag) => umschlag,
+            Err(_) => return None,
+        },
+        SEALED_MANIFEST_VERSION => {
+            let Ok(dekodiert) = SealedDocumentManifest::decode(wert) else {
+                return None;
+            };
+            manifest = dekodiert;
+            manifest.sealed_source.as_slice()
+        }
+        _ => return None,
+    };
+    let Ok(kopf) = RecordHeader::parse(umschlag) else {
+        return None;
+    };
+    let dek_id = kopf.dek_id;
+    let subject_id_hash = registratur.id_of(KeyKind::Document, dek_id)?;
+    for col in 1u32..=4 {
+        let mut logical_key = TenantId::SYSTEM.as_u64().to_le_bytes().to_vec();
+        logical_key.extend_from_slice(&col.to_le_bytes());
+        for record_kind in 1u8..=3 {
+            let ctx = RecordContext {
+                subject_id_hash,
+                record_kind,
+                logical_key: &logical_key,
+            };
+            let klartext = registratur.with_cipher(dek_id, |c| c.open(&ctx, umschlag));
+            if let Ok(klartext) = klartext {
+                return Some(klartext);
+            }
+        }
+    }
+    None
 }
 
 /// Durchsucht den Stand auf der Platte. Verschlüsselt zählt nur entschlüsselter Inhalt; die
@@ -326,9 +371,10 @@ fn store_schluessel(vfs: &Arc<dyn Vfs>, dir: &Path) -> KeyManager {
 pub async fn scannen(env: &Umgebung) -> Befund {
     let io = env.io();
     let vfs = Arc::clone(io.vfs());
-    let km: Option<Arc<KeyManager>> = env
-        .verschluesselt
-        .then(|| Arc::new(store_schluessel(&vfs, &env.dir)));
+    let deks = env.verschluesselt.then(|| registratur(&vfs, &env.dir));
+    let km: Option<Arc<KeyManager>> = deks
+        .as_ref()
+        .map(|r| Arc::new(r.store_key_manager().unwrap()));
     let mut befund = Befund::default();
     // `checkpoint.anchor_tag` im Kopf des `MANIFEST` v3.
     let anker: [u8; 16] = lesen(vfs.as_ref(), &env.dir.join("MANIFEST"))
@@ -370,6 +416,18 @@ pub async fn scannen(env: &Umgebung) -> Befund {
                 let mut klartext = Vec::new();
                 match scan_segment_readonly(&io, &path, km.as_ref(), anfang, |batch| {
                     klartext.extend(encode_batch_payload(batch)?);
+                    for op in &batch.ops {
+                        let wert: &[u8] = match op {
+                            WalOp::PutRecord { record_bytes, .. } => record_bytes,
+                            WalOp::PutSealedVector { sealed_bytes, .. } => sealed_bytes,
+                            WalOp::PutManifest { manifest_bytes, .. } => manifest_bytes,
+                            _ => continue,
+                        };
+                        if let Some(offen) = deks.as_ref().and_then(|r| oeffnen_versiegelt(r, wert))
+                        {
+                            klartext.extend(offen);
+                        }
+                    }
                     Ok(true)
                 }) {
                     Ok(ende) => {
@@ -406,6 +464,9 @@ pub async fn scannen(env: &Umgebung) -> Befund {
                     for (k, v, _) in eintraege {
                         befund.suche("sstable", &rel, &k);
                         befund.suche("sstable", &rel, &v);
+                        if let Some(offen) = deks.as_ref().and_then(|r| oeffnen_versiegelt(r, &v)) {
+                            befund.suche("sstable", &rel, &offen);
+                        }
                     }
                 }
                 Err(e) => {
@@ -419,7 +480,10 @@ pub async fn scannen(env: &Umgebung) -> Befund {
 
 /// Entschlüsselte logische Sicht: alle Schlüssel und Werte des geöffneten Stores, darunter
 /// Katalog, Löschbelege und Absichten.
-pub async fn logische_sicht(engine: &Engine) -> Befund {
+pub async fn logische_sicht(engine: &Engine, env: &Umgebung) -> Befund {
+    let deks = env
+        .verschluesselt
+        .then(|| registratur(env.io().vfs(), &env.dir));
     let mut befund = Befund::default();
     let mut cursor: Option<Vec<u8>> = None;
     loop {
@@ -434,6 +498,9 @@ pub async fn logische_sicht(engine: &Engine) -> Befund {
         for (k, v) in &seite {
             befund.suche("logisch", "kv", k);
             befund.suche("logisch", "kv", v);
+            if let Some(offen) = deks.as_ref().and_then(|r| oeffnen_versiegelt(r, v)) {
+                befund.suche("logisch", "kv", &offen);
+            }
         }
         match weiter {
             Some(w) => cursor = Some(w.to_vec()),
@@ -499,7 +566,7 @@ pub async fn pruefe_sauber(env: &Umgebung, ctx: &str) {
 }
 
 /// Metadaten und Bestand nach der Löschung: nichts sichtbar, kein Katalogeintrag, Nachbar da.
-pub async fn pruefe_bestand(engine: &Engine, col: &CollectionHandle, ctx: &str) {
+pub async fn pruefe_bestand(env: &Umgebung, engine: &Engine, col: &CollectionHandle, ctx: &str) {
     for doc in [QUELLE, ABLEITUNG] {
         assert!(!sichtbar(col, doc).await, "{ctx}: {doc} sichtbar");
         let quelle = engine
@@ -518,7 +585,7 @@ pub async fn pruefe_bestand(engine: &Engine, col: &CollectionHandle, ctx: &str) 
         );
     }
     assert!(sichtbar(col, NACHBAR).await, "{ctx}: Nachbar fehlt");
-    let logisch = logische_sicht(engine).await;
+    let logisch = logische_sicht(engine, env).await;
     assert!(
         logisch.treffer.is_empty(),
         "{ctx}: Rest in der logischen Sicht: {:?}",

@@ -380,14 +380,14 @@ async fn selber_prozess_und_neustart(verschluesselt: bool) {
     matrix::pruefe_positivkontrolle(&matrix::scannen(&env).await, &env);
     matrix::loeschen(&col).await.unwrap();
     matrix::pruefe_sauber(&env, "selber Prozess").await;
-    matrix::pruefe_bestand(&engine, &col, "selber Prozess").await;
+    matrix::pruefe_bestand(&env, &engine, &col, "selber Prozess").await;
     drop(col);
     engine.close().await.unwrap();
     matrix::pruefe_sauber(&env, "nach dem Schließen").await;
 
     let (engine, col) = env.oeffnen("Neustart").await;
     matrix::warte_auf_abschluss(&engine, "Neustart").await;
-    matrix::pruefe_bestand(&engine, &col, "Neustart").await;
+    matrix::pruefe_bestand(&env, &engine, &col, "Neustart").await;
     matrix::pruefe_sauber(&env, "Neustart").await;
     drop(col);
     engine.close().await.unwrap();
@@ -544,7 +544,7 @@ async fn abbruch_an(punkt: u64, policy: CrashPolicy, verschluesselt: bool) -> Ab
         // Nicht angenommen, was die Ableitung betrifft, ist nach Annahme der Quelle unzulässig.
         panic!("{ctx}: Quelle gelöscht, Ableitung lebt");
     }
-    matrix::pruefe_bestand(&engine, &col, &ctx).await;
+    matrix::pruefe_bestand(&env, &engine, &col, &ctx).await;
     matrix::pruefe_sauber(&env, &ctx).await;
     drop(col);
     engine

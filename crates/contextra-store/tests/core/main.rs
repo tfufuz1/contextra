@@ -12,6 +12,8 @@
 #![cfg(not(contextra_loom))]
 #![allow(dead_code, unused_imports)]
 
+#[path = "../support/bestand.rs"]
+mod bestand;
 #[path = "../support/delta_applier.rs"]
 mod delta_applier;
 #[path = "../support/manifest_v3.rs"]

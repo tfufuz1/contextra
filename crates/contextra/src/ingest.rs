@@ -192,7 +192,7 @@ pub(crate) async fn run(
         }
         let key = match &previous {
             Some(key) => key.clone(),
-            None => doc_key(&uri)?,
+            None => doc_key_for(col, &uri)?,
         };
         let write = match document(col, provider, key, uri, extracted, &hash).await {
             Ok(write) => write,
@@ -381,6 +381,17 @@ fn extract(registry: &ExtractorRegistry, path: &Path, bytes: &[u8]) -> Result<Ex
     })
 }
 
+/// Schlüssel für eine neu aufgenommene Quelle (`D-229` Nr. 2): In einem Store mit
+/// `SEALED_SINCE_GENESIS` steht statt der URI ihr MAC unter dem Installationsschlüssel, sonst
+/// läge sie trotz versiegeltem Manifest im Katalog. Bestandsstores behalten ihre Schlüssel.
+pub(crate) fn doc_key_for(col: &CollectionHandle, uri: &str) -> Result<DocKey, ContextraError> {
+    match col.derive_uri_doc_key(uri)? {
+        Some(key) => Ok(key),
+        None => doc_key(uri),
+    }
+}
+
+/// Die URI selbst (über [`MAX_KEY_BYTES`] ihr Hash) als Schlüssel.
 pub(crate) fn doc_key(uri: &str) -> Result<DocKey, ContextraError> {
     if uri.len() <= MAX_KEY_BYTES {
         DocKey::try_new(uri.as_bytes().to_vec())

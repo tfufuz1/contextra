@@ -733,7 +733,9 @@ async fn receipt_unproven(col: &CollectionHandle, key: &DocKey) -> Result<bool, 
 async fn candidates(col: &CollectionHandle, source: &str) -> Result<Vec<DocKey>, ContextraError> {
     let path = absolute_path(source).await?;
     let mut keys = BTreeSet::from([
-        crate::ingest::doc_key(&path)?,
+        crate::ingest::doc_key_for(col, &path)?,
+        crate::ingest::doc_key_for(col, source)?,
+        // Selbst gewählte Schlüssel stehen unabgeleitet im Store (`B-763`).
         crate::ingest::doc_key(source)?,
     ]);
     let principal = Principal::for_tenant(col.tenant());
@@ -760,7 +762,7 @@ async fn absolute_path(source: &str) -> Result<String, ContextraError> {
 async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, ContextraError> {
     let path = absolute_path(source).await?;
     let principal = Principal::for_tenant(col.tenant());
-    let direct = crate::ingest::doc_key(&path)?;
+    let direct = crate::ingest::doc_key_for(col, &path)?;
     match col
         .get(&direct, &principal, contextra_engine::ScopeOpts::default())
         .await
@@ -775,7 +777,15 @@ async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, Context
         .find(|(_, s)| s.uri == source || s.uri == path)
     {
         Some((key, _)) => Ok(key),
-        None => Ok(direct),
+        None => {
+            // Ein weich gelöschtes Dokument mit dem Pfad als selbst gewähltem Schlüssel: Ohne
+            // MAC-Ableitung ist das `direct` selbst.
+            let own = crate::ingest::doc_key(&path)?;
+            if own != direct && col.erasure_evidence(&own).await? != ErasureEvidence::Unknown {
+                return Ok(own);
+            }
+            Ok(direct)
+        }
     }
 }
 

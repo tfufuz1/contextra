@@ -239,6 +239,7 @@ async fn setup_p6_variant(variant: P6Variant, dir: &Path) -> (BTreeMap<u64, usiz
         encryption_passphrase: variant.passphrase(),
         ..Default::default()
     };
+    crate::bestand::uebernommen(cfg.clone()).await;
     let applier = Arc::new(P6GateApplier::default());
     let store = LsmStorage::open_with_applier(cfg, applier.clone())
         .await

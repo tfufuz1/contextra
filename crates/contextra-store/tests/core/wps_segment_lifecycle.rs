@@ -274,6 +274,7 @@ async fn t_enc_1_encrypted_store_segments_contain_no_plaintext_terms() {
         ..Default::default()
     };
     let applier = Arc::new(RecordingVectorApplier::default());
+    crate::bestand::uebernommen(cfg.clone()).await;
     let store = LsmStorage::open_with_applier(cfg, applier).await.unwrap();
     let name = CollectionName::try_new("enc_seg").unwrap();
     assert!(matches!(

@@ -1,5 +1,4 @@
-//! Versiegelter Bestand (`D-229` Teilschritt 4). Einen produktiven Schreiber gibt es noch nicht;
-//! [`write_sealed`] versiegelt den vorbereiteten Commit so, wie Teilschritt 5 es tun wird.
+//! Versiegelter Bestand (`D-229`): Ein neuer verschlüsselter Store versiegelt jeden Schreibweg.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +10,7 @@ use bytes::Bytes;
 use contextra_crypto::{
     KeyContext, KeyKind, KeyManager, RecordContext, RecordHeader, SecretString, SubjectKeyStore,
 };
-use contextra_ports::{CommitApplier, CommitOutcome, CommitRequest, DurableBatch, StagedOp, WalOp};
+use contextra_ports::{CommitApplier, DurableBatch, WalOp};
 use contextra_store::record::{
     decode_sealed_value, decode_vector_into, manifest_key, record_key, vector_key, ChunkRecord,
     ManifestSource, RecordFlags, SealedDocumentManifest,
@@ -27,7 +26,7 @@ use contextra_types::{
 use super::{is_sealed, is_sealed_manifest, unless_gated, unless_gated_vector};
 use crate::apply::EngineApplier;
 use crate::collection::{CollectionHandle, SearchQuery};
-use crate::commit::prepare::{compute_content_hash, prepare_write, WriteTarget};
+use crate::commit::prepare::compute_content_hash;
 use crate::commit::{DocumentWrite, ExpectedVersion, IngestChunk, WriteOutcome};
 use crate::engine::{Engine, EngineConfig};
 use crate::erasure::{DerivedPolicy, EraseOptions, EraseTarget};
@@ -94,49 +93,10 @@ async fn write_sealed(col: &CollectionHandle, doc: &str) {
         embedding_fingerprint: b"fp-v1".to_vec(),
         ingested_at_ms: 1_700_000_000_000,
     };
-    let (tenant, collection) = (col.tenant, col.col);
-    let prepared = prepare_write(
-        WriteTarget {
-            tenant,
-            col: collection,
-            gen: GenerationId(0),
-            name: &col.name,
-            dim: col.expected_dim,
-        },
-        &write,
-        None,
-        false,
-    )
-    .unwrap()
-    .unwrap();
-    let CommitRequest::SubmitBatch { mut ops } = prepared.request else {
-        panic!("SubmitBatch erwartet");
+    let WriteOutcome::Committed { seq, .. } = col.upsert(write).await.unwrap() else {
+        panic!("Committed erwartet");
     };
-    col.storage
-        .ensure_document_keys(tenant, collection, &[key(doc)])
-        .await
-        .unwrap();
-    for op in &mut ops {
-        if let StagedOp::PutChunk { record_bytes, .. } = op {
-            let record = ChunkRecord::decode(record_bytes).unwrap();
-            let plain = record.clone();
-            let sealed: Bytes = col
-                .storage
-                .with_document_crypto(move |c| c.seal_record(tenant, collection, &plain))
-                .await
-                .unwrap();
-            col.applier.expect_sealed(sealed.clone(), record);
-            *record_bytes = sealed;
-        }
-    }
-    let outcome = col
-        .storage
-        .submit_commit(CommitRequest::SubmitBatch { ops })
-        .await;
-    let CommitOutcome::Committed(receipt) = outcome else {
-        panic!("Committed erwartet, erhalten: {outcome:?}");
-    };
-    col.wait_visible(receipt.seq).await.unwrap();
+    col.wait_visible(seq).await.unwrap();
 }
 
 async fn texts(col: &CollectionHandle, doc: &str) -> Option<Vec<String>> {
