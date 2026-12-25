@@ -83,7 +83,9 @@ fn bench_durability_primitives(c: &mut Criterion) {
 }
 
 /// M5 (`D-196`, `B-1064`, `SPEC §5.7`): `O_DIRECT` (4-KiB-ausgerichtetes `pread_aligned`)
-/// gegen gepuffertes `read_at` (Datei zuvor mit `POSIX_FADV_DONTNEED` verdrängt).
+/// gegen gepuffertes `read_at`. Die Datei wird einmal vor der Messung mit `POSIX_FADV_DONTNEED`
+/// verdrängt; die Schleife liest dieselben 30 Seiten wieder, `buffered_*` misst also den warmen
+/// Seitencache (Kaltvergleich: `B-1064`).
 fn bench_direct_io_vs_buffered(c: &mut Criterion) {
     // Der Vergleich braucht `read_at` und `O_DIRECT`; anderswo gibt es nichts zu messen.
     #[cfg(not(unix))]
@@ -107,7 +109,7 @@ fn bench_direct_io_vs_buffered(c: &mut Criterion) {
                 f.write_all(&block).expect("write page");
             }
             f.sync_all().expect("sync 4 MiB file");
-            let _ = fadvise_dontneed(&f, 0, FILE_BYTES as u64);
+            fadvise_dontneed(&f, 0, FILE_BYTES as u64).expect("fadvise DONTNEED");
         }
 
         // Deterministische Pseudo-Zufalls-Offsets (30 Records für Top-3k-Nachbewertung)

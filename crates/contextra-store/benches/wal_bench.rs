@@ -246,7 +246,7 @@ fn bench_flush_e_st1(c: &mut Criterion) {
                     storage.force_flush().await.unwrap();
                     total += start.elapsed();
                 }
-                let _ = storage.close().await;
+                storage.close().await.unwrap();
                 total
             });
         });

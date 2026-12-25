@@ -63,14 +63,6 @@ harness = false
 name = "hnsw_insert_bench"
 harness = false
 
-[[bench]]
-name = "distance_nan_impact_bench"
-harness = false
-
-[[bench]]
-name = "acorn_vs_post_filter"
-harness = false
-
 [[test]]
 name = "exp4_cross_isa"
 path = "tests/exp4_cross_isa.rs"

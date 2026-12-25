@@ -22,7 +22,9 @@ fn bench_block_cache_multi_threaded(c: &mut Criterion) {
     let Ok(rt) = Runtime::new() else { return };
 
     let num_shards = 64;
-    let cache = Arc::new(BlockCache::new_with_shards(64, num_shards));
+    // Kapazität je Shard in Byte. Die heiße Menge muss ganz hineinpassen, sonst misst die
+    // Gruppe Fehlschläge.
+    let cache = Arc::new(BlockCache::new_with_shards(64 * 1024, num_shards));
 
     // Populate a hot set of 1024 cached blocks across shards
     let file_id = 42u64;
@@ -32,6 +34,10 @@ fn bench_block_cache_multi_threaded(c: &mut Criterion) {
         let payload = Bytes::from(format!("block_data_payload_for_bench_{}", i));
         cache.insert(file_id, offset, payload);
     }
+    assert!(
+        (0..num_blocks).all(|i| cache.get(file_id, i * 4096).is_some()),
+        "heiße Menge liegt nicht vollständig im Cache"
+    );
 
     let mut group = c.benchmark_group("BlockCache_MultiThreaded_HotSet");
 
@@ -57,9 +63,7 @@ fn bench_block_cache_multi_threaded(c: &mut Criterion) {
 
                 let mut total_bytes = 0usize;
                 for h in handles {
-                    if let Ok(res) = h.await {
-                        total_bytes += res;
-                    }
+                    total_bytes += h.await.expect("Leser-Task");
                 }
                 black_box(total_bytes)
             });

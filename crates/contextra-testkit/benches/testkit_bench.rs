@@ -1,5 +1,6 @@
 //! Micro-Benchmarks für `contextra-testkit` (ManualClock & FaultVfs).
 #![allow(
+    clippy::expect_used,
     clippy::disallowed_methods,
     reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
 )]
@@ -26,8 +27,8 @@ fn bench_fault_vfs_io(c: &mut Criterion) {
     let payload = b"benchmark payload data 1234567890";
     c.bench_function("fault_vfs_write_and_read", |b| {
         b.iter(|| {
-            let _ = vfs.write_file(path, payload);
-            black_box(vfs.read_file(path).ok())
+            vfs.write_file(path, payload).expect("write_file");
+            black_box(vfs.read_file(path).expect("read_file"))
         })
     });
 }

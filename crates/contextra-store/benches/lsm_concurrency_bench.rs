@@ -224,19 +224,6 @@ fn bench_lsm_compaction_extreme_load(c: &mut Criterion) {
     group.finish();
 }
 
-// REGRESSIONS-GATE: TPS@16-Writer >= 0.6 * 16 * TPS@1-Writer (Group-Commit-Effizienz)
-// Baseline: aufgezeichnet in benchmarks/results/lsm_concurrency_baseline.json
-
-/*
-Expected Baseline JSON (benchmarks/results/lsm_concurrency_baseline.json):
-{
-  "tps_writers_1": 12000,
-  "tps_writers_4": 42000,
-  "tps_writers_16": 115000,
-  "tps_writers_32": 180000
-}
-*/
-
 criterion_group!(
     benches,
     bench_lsm_concurrent_commits,

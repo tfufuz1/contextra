@@ -117,7 +117,8 @@ fn bench_vector_index(c: &mut Criterion) {
                 let c1 = &sq8_buf[off + DIM..off + DIM * 2];
                 let c2 = &sq8_buf[off + DIM * 2..off + DIM * 3];
                 let c3 = &sq8_buf[off + DIM * 3..off + stride4];
-                let _ = contextra_simd::batch_dot_u8_u8_x4(&q_u8, [c0, c1, c2, c3], &mut dots);
+                contextra_simd::batch_dot_u8_u8_x4(&q_u8, [c0, c1, c2, c3], &mut dots)
+                    .expect("batch_dot");
                 sum = sum
                     .wrapping_add(dots[0])
                     .wrapping_add(dots[1])

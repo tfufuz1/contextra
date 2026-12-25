@@ -116,10 +116,16 @@ impl Backend for ContextraBackend {
 
     fn delete_doc(&mut self, doc_key: &str) -> Result<(), ContextraError> {
         let key = DocKey::try_new(doc_key.as_bytes().to_vec())?;
-        let _outcome = self.rt.block_on(self.handle.erase(
+        let outcome = self.rt.block_on(self.handle.erase(
             contextra::EraseTarget::Document { doc_key: key },
             AwaitLevel::Purged,
         ))?;
+        // Gemessen wird physisches Löschen; eine niedrigere Stufe ist kein Erfolg.
+        if outcome.stage != contextra::EraseStage::Purged {
+            return Err(ContextraError::Storage(
+                format!("erase erreichte nur {:?}, nicht Purged", outcome.stage).into(),
+            ));
+        }
         Ok(())
     }
 

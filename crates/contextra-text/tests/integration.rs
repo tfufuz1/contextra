@@ -17,7 +17,5 @@ mod domain_compound_integration;
 mod domain_vocab_quality;
 #[path = "kennung_suche.rs"]
 mod kennung_suche;
-#[path = "rca_investigation.rs"]
-mod rca_investigation;
 #[path = "tail_search.rs"]
 mod tail_search;

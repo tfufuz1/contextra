@@ -96,8 +96,9 @@ impl ContextraBuilder {
 
     /// Legt im Datenverzeichnis die Platz-Reserve `RESERVE` an (`D-98`, `D-176`).
     ///
-    /// Sie belegt 128 MiB. Läuft die Platte beim Schreiben voll, wechselt der Store damit auf
-    /// „nur lesen und löschen“, statt sich zu vergiften. Ohne Aufruf ist sie abgeschaltet.
+    /// Sie belegt `DEFAULT_ERASE_RESERVE_BYTES` (264 MiB, `D-192`). Läuft die Platte beim
+    /// Schreiben voll, wechselt der Store damit auf „nur lesen und löschen“, statt sich zu
+    /// vergiften. Ohne Aufruf ist sie abgeschaltet.
     pub fn with_erase_reserve(mut self, enabled: bool) -> Self {
         self.erase_reserve = enabled;
         self

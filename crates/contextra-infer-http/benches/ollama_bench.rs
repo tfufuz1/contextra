@@ -8,18 +8,16 @@ fn bench_prompt_building(c: &mut Criterion) {
 
     group.bench_function("build_rag_prompt", |b| {
         b.iter(|| {
-            contextra_infer_http::build_rag_prompt(
+            black_box(contextra_infer_http::build_rag_prompt(
                 black_box(&doc),
                 black_box(&chunk),
                 black_box(query),
-            );
+            ))
         })
     });
 
     group.bench_function("xml_escape", |b| {
-        b.iter(|| {
-            contextra_infer_http::xml_escape(black_box(&doc));
-        })
+        b.iter(|| black_box(contextra_infer_http::xml_escape(black_box(&doc))))
     });
 
     group.finish();

@@ -204,7 +204,7 @@ fn bench_sequential_write_1m(c: &mut Criterion) {
                         db.commit(tx).await.expect("Contextra commit failed");
                     }
                     total_duration += start.elapsed();
-                    let _ = db.close().await;
+                    db.close().await.expect("Contextra close failed");
                 }
                 total_duration
             }
@@ -350,7 +350,7 @@ fn bench_mixed_50_50(c: &mut Criterion) {
                         db.commit(tx).await.expect("Contextra final commit failed");
                     }
                     total_duration += start.elapsed();
-                    let _ = db.close().await;
+                    db.close().await.expect("Contextra close failed");
                 }
                 total_duration
             }
@@ -583,7 +583,7 @@ fn bench_recovery_time_1m(c: &mut Criterion) {
                             .await
                             .expect("Contextra recovery failed");
                         total_duration += start.elapsed();
-                        let _ = db.close().await;
+                        db.close().await.expect("Contextra close failed");
                     }
                     total_duration
                 }

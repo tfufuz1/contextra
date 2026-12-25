@@ -342,3 +342,29 @@ fn test_retrieval_strategy_and_step_id() {
         assert!(!disp.is_empty());
     }
 }
+
+#[test]
+fn commit_seq_checked_add_meldet_ueberlauf() {
+    assert_eq!(
+        CommitSeq::from_wire(1).checked_add(2),
+        Some(CommitSeq::from_wire(3))
+    );
+    assert_eq!(CommitSeq::from_wire(u64::MAX).checked_add(1), None);
+}
+
+/// Dateisysteme ohne verlässliches `fsync` werden beim Öffnen abgelehnt (`SPEC §9.3`).
+#[test]
+fn fs_class_ablehnung() {
+    for abgelehnt in [
+        FsClass::Network,
+        FsClass::Fuse,
+        FsClass::CloudSync,
+        FsClass::FatExfat,
+        FsClass::VirtioFs,
+    ] {
+        assert!(abgelehnt.is_rejected(), "{abgelehnt:?}");
+    }
+    for zugelassen in [FsClass::CowWithHint, FsClass::Unknown, FsClass::OverlayFs] {
+        assert!(!zugelassen.is_rejected(), "{zugelassen:?}");
+    }
+}

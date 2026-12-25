@@ -337,3 +337,25 @@ proptest::proptest! {
         }
     }
 }
+
+/// Der kooperative Abbruch (`D-204`) wird alle `DEADLINE_CHECK_STRIDE` Kandidaten geprüft und
+/// meldet die Kürzung; ohne Abbruch liefert er dasselbe wie `search`.
+#[test]
+fn search_stoppable_meldet_die_kuerzung() {
+    let docs: Vec<(u32, String)> = (0..200).map(|i| (i, "alpha beta".to_string())).collect();
+    let tail = tail_of(&docs);
+    let sources: [&dyn PostingSource; 1] = [&tail];
+    let allowed: RoaringBitmap = (0..200).collect();
+    let query = analyze_query("alpha", &AnalyzerConfig::default()).unwrap();
+    let stats = CorpusStats::over(&allowed, &sources);
+    let params = Bm25Params::default();
+    let suche = |stopp: bool| {
+        contextra_text::search_stoppable(&sources, &query, &allowed, &stats, &params, 10, &|| stopp)
+            .unwrap()
+    };
+
+    assert_eq!(suche(true), (Vec::new(), true));
+    let (treffer, gekuerzt) = suche(false);
+    assert!(!gekuerzt);
+    assert_eq!(treffer, run(&sources, "alpha", &allowed, 10));
+}

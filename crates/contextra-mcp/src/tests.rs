@@ -598,9 +598,8 @@ async fn test_inv_no_forbidden_phrases() {
         }),
     );
     let resp_del = server.handle(delete_req).await;
-    if let Some(res_val) = resp_del.result {
-        assert_eq!(res_val["deleted"], true);
-    }
+    let res_val = resp_del.result.expect("contextra_delete ohne Ergebnis");
+    assert_eq!(res_val["deleted"], true, "{res_val}");
 }
 
 #[tokio::test]
