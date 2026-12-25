@@ -173,8 +173,16 @@ fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliEr
     }
 }
 
-/// Schreibt Ursache und nächsten Schritt auf stderr und liefert den Exit-Code.
+/// Schreibt ggf. bereits erzeugte Ausgabe auf stdout, dann Ursache und nächsten Schritt auf
+/// stderr, und liefert den Exit-Code.
 fn report(e: &CliError) -> ExitCode {
+    if let Some(out) = e.stdout() {
+        if out.ends_with('\n') {
+            print!("{out}");
+        } else {
+            println!("{out}");
+        }
+    }
     eprintln!("contextra: {}\nHinweis: {}", e.message(), e.hint());
     ExitCode::from(e.exit_code())
 }

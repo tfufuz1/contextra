@@ -108,6 +108,13 @@ impl McpServer {
         self
     }
 
+    /// Gibt den Datenbank-Handle frei, damit der Aufrufer nach dem Beenden aller
+    /// Hintergrundaufgaben `Contextra::close()` ausführen kann (`B-806`).
+    #[must_use]
+    pub fn into_db(self) -> Arc<Contextra> {
+        self.db
+    }
+
     /// Hält die Löschfrist (`INV-DELETE-5`), solange der Server läuft: Er hält die
     /// Verzeichnissperre, also kann nur er bereinigen, auch ohne Schreibfreigabe. Läuft bis
     /// zum Abbruch der Aufgabe.
@@ -118,6 +125,35 @@ impl McpServer {
         loop {
             self.purge_tick(&mut schedule).await;
             tokio::time::sleep(pause).await;
+        }
+    }
+
+    /// Wie [`Self::run_purge_schedule`], endet aber geordnet, sobald `stop` auf `true` steht
+    /// oder alle Sender geschlossen sind (`B-806`).
+    pub async fn run_purge_schedule_until(
+        self: Arc<Self>,
+        mut stop: tokio::sync::watch::Receiver<bool>,
+    ) {
+        // Profil `Regulated` (24 h) ist an den Binaries noch nicht wählbar (`B-812`).
+        let mut schedule = PurgeSchedule::with_clock(PurgeDeadline::Base, self.clock.clone());
+        let pause = schedule.interval().min(PURGE_CHECK);
+        loop {
+            if *stop.borrow_and_update() {
+                break;
+            }
+            self.purge_tick(&mut schedule).await;
+            if *stop.borrow_and_update() {
+                break;
+            }
+            tokio::select! {
+                biased;
+                res = stop.changed() => {
+                    if res.is_err() || *stop.borrow_and_update() {
+                        break;
+                    }
+                }
+                () = tokio::time::sleep(pause) => {}
+            }
         }
     }
 

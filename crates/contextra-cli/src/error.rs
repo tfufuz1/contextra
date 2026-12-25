@@ -10,12 +10,13 @@ use contextra::{ContextraError, ErrorClass};
 /// Exit-Code bei Policy-Verletzung (`LegalHold`, `Regulated`).
 pub const EXIT_POLICY: u8 = 10;
 
-/// Ein Fehler mit Exit-Code, Meldung und nächstem Schritt.
+/// Ein Fehler mit Exit-Code, Meldung, nächstem Schritt und optionaler `stdout`-Ausgabe.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliError {
     exit: u8,
     message: String,
     hint: String,
+    stdout: Option<String>,
 }
 
 /// Exit-Code je Fehlerklasse. Bewusst ohne Platzhalter, damit neue Klassen auffallen.
@@ -76,6 +77,7 @@ impl CliError {
             exit: exit_code(ErrorClass::Input),
             message,
             hint,
+            stdout: None,
         }
     }
 
@@ -85,6 +87,7 @@ impl CliError {
             exit: exit_code(ErrorClass::Internal),
             message,
             hint,
+            stdout: None,
         }
     }
 
@@ -94,6 +97,7 @@ impl CliError {
             exit,
             message,
             hint,
+            stdout: None,
         }
     }
 
@@ -103,7 +107,16 @@ impl CliError {
             exit: exit_code_for(error),
             message: error.to_string(),
             hint: hint(error.class()).to_string(),
+            stdout: None,
         }
+    }
+
+    /// Hängt eine bereits erzeugte Ausgabe für `stdout` an den Fehler an, sodass sie vor der
+    /// Fehlermeldung auf `stderr` ausgegeben wird (`B-859`).
+    #[must_use]
+    pub fn with_stdout(mut self, out: String) -> Self {
+        self.stdout = Some(out);
+        self
     }
 
     /// Exit-Code des Prozesses.
@@ -119,6 +132,11 @@ impl CliError {
     /// Nächster Schritt für die Anwenderin oder den Anwender.
     pub fn hint(&self) -> &str {
         &self.hint
+    }
+
+    /// Bereits erzeugte Ausgabe für `stdout`, falls vorhanden.
+    pub fn stdout(&self) -> Option<&str> {
+        self.stdout.as_deref()
     }
 }
 
@@ -173,5 +191,14 @@ mod tests {
         ] {
             assert!(!hint(class).is_empty(), "{class:?}");
         }
+    }
+
+    #[test]
+    fn with_stdout_bewahrt_ausgabe() {
+        let base = CliError::finding(7, "rest".into(), "pruefen".into());
+        assert_eq!(base.stdout(), None);
+        let with_out = base.with_stdout("{\"ok\":true}".into());
+        assert_eq!(with_out.stdout(), Some("{\"ok\":true}"));
+        assert_eq!(with_out.exit_code(), 7);
     }
 }

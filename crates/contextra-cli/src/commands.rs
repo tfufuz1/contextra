@@ -61,24 +61,64 @@ async fn enforce_deadline(db: &Contextra) {
     }
 }
 
-async fn finish_db<T>(db: Contextra, result: Result<T, ContextraError>) -> Result<T, CliError> {
+/// Schließt die Datenbank nach einem Auftrag und behält das Ergebnis auch bei einem
+/// Abschlussfehler (`B-859`), damit Berichte und Ausgabe vor dem Fehler geschrieben werden.
+async fn finish_db_preserving<T>(
+    db: Contextra,
+    result: Result<T, ContextraError>,
+) -> Result<(T, Option<CliError>), CliError> {
     let close_res = db.close().await;
     match (result, close_res) {
-        (Ok(val), Ok(())) => Ok(val),
+        (Ok(val), Ok(())) => Ok((val, None)),
+        (Ok(val), Err(e)) => Ok((val, Some(close_failure(&e)))),
         (Err(e), close_res) => {
             if let Err(close) = close_res {
                 tracing::error!(error = %close, "Abschluss nach Fehler ebenfalls gescheitert");
             }
             Err(CliError::from_contextra(&e))
         }
-        (Ok(_), Err(e)) => Err(close_failure(&e)),
     }
+}
+
+/// Kombiniert die erzeugte Ausgabe und den fachlichen Exit-Code mit einem möglichen Fehler
+/// beim Schließen (`B-859`). Ein Abschlussfehler (z. B. Exit 7 bei Resten nach `SPEC §9.3`)
+/// hat Vorrang und nimmt die Ausgabe für `stdout` mit.
+fn apply_close_error(
+    out: String,
+    code: u8,
+    close_err: Option<CliError>,
+) -> Result<(String, u8), CliError> {
+    if let Some(err) = close_err {
+        return Err(err.with_stdout(out));
+    }
+    Ok((out, code))
+}
+
+/// Schreibt eine `--report`-Datei; ein vorgelagerter Abschlussfehler bleibt im Log erhalten,
+/// falls das Schreiben selbst scheitert.
+fn write_report_file(
+    report_path: &Path,
+    content: String,
+    close_err: Option<&CliError>,
+) -> Result<(), CliError> {
+    std::fs::write(report_path, content).map_err(|e| {
+        if let Some(close) = close_err {
+            tracing::error!(
+                error = %close.message(),
+                "Abschluss vor fehlgeschlagenem Bericht ebenfalls gescheitert"
+            );
+        }
+        CliError::internal(
+            format!("Bericht nicht schreibbar ({}): {e}", report_path.display()),
+            "Zielpfad und Schreibrechte prüfen".into(),
+        )
+    })
 }
 
 /// Fehler beim Schließen nach gelungenem Auftrag. `Conflict` heißt hier: Das Geschriebene ist
 /// dauerhaft, aber gelöschte Daten liegen noch auf der Platte (`L-4`). Das ist eine nicht
 /// belegte Löschung (Exit 7, `SPEC §9.3`), kein fremder Prozess.
-fn close_failure(error: &ContextraError) -> CliError {
+pub(crate) fn close_failure(error: &ContextraError) -> CliError {
     if !matches!(error, ContextraError::Conflict(_)) {
         return CliError::from_contextra(error);
     }
@@ -112,9 +152,12 @@ pub async fn ingest(
     let result = db.ingest_path(&collection, &args.path).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
     enforce_deadline(&db).await;
-    let report = finish_db(db, result).await?;
-
-    output::format_ingest(&report, json)
+    let (report, close_err) = finish_db_preserving(db, result).await?;
+    let out = output::format_ingest(&report, json)?;
+    if let Some(err) = close_err {
+        return Err(err.with_stdout(out));
+    }
+    Ok(out)
 }
 
 /// Führt `contextra search` aus.
@@ -132,9 +175,12 @@ pub async fn search(
     let result = db.search_text(&collection, &args.query, args.k).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
     enforce_deadline(&db).await;
-    let response = finish_db(db, result).await?;
-
-    output::format_search(&response, json)
+    let (response, close_err) = finish_db_preserving(db, result).await?;
+    let out = output::format_search(&response, json)?;
+    if let Some(err) = close_err {
+        return Err(err.with_stdout(out));
+    }
+    Ok(out)
 }
 
 /// Führt `contextra delete` aus.
@@ -156,36 +202,44 @@ pub async fn delete(
     let result = db.delete_source(&collection, &args.source, options).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
     enforce_deadline(&db).await;
-    let report = finish_db(db, result).await?;
+    let (report, close_err) = finish_db_preserving(db, result).await?;
 
     if let Some(report_path) = &args.report {
         let timestamp = contextra::unix_timestamp_s();
         let content = output::format_delete_report(&report, timestamp)?;
-        std::fs::write(report_path, content).map_err(|e| {
-            CliError::internal(
-                format!("Bericht nicht schreibbar ({}): {e}", report_path.display()),
-                "Zielpfad und Schreibrechte prüfen".into(),
-            )
-        })?;
+        write_report_file(report_path, content, close_err.as_ref())?;
     }
+
+    let out = output::format_delete(&report, json)?;
 
     // Auch ohne Fund in diesem Lauf: Ein früher gefundener Rest oder eine gescheiterte
     // Ableitung hält die Stufe unter `Purged` (`D-230`).
     let external = external_copy(&report.exceptions);
     if report.occurrences > 0 || external || report.stage != Some(EraseStage::Purged) {
-        return Err(CliError::from_contextra(
-            &ContextraError::DurabilityOutcomeUnknown {
+        if let Some(close) = &close_err {
+            tracing::error!(
+                error = %close.message(),
+                "Abschluss nach unvollständiger Löschung ebenfalls gescheitert"
+            );
+        }
+        return Err(
+            CliError::from_contextra(&ContextraError::DurabilityOutcomeUnknown {
                 reason: format!(
                     "Löschung nicht belegt: Stufe {:?}, {} Resttreffer in {} Dateien, \
                      Kopie unter zweitem Dateinamen: {external}",
                     report.stage, report.occurrences, report.files_scanned
                 )
                 .into(),
-            },
-        ));
+            })
+            .with_stdout(out),
+        );
     }
 
-    output::format_delete(&report, json)
+    if let Some(err) = close_err {
+        return Err(err.with_stdout(out));
+    }
+
+    Ok(out)
 }
 
 /// Führt `contextra erase` aus: mehrere Quellen in einem Löschauftrag (`--stage purged`) oder
@@ -217,13 +271,13 @@ pub async fn erase(
     if args.resume {
         let db = open_db(data_dir, None, env).await?;
         let result = db.resume_erasures().await;
-        let backlog = finish_db(db, result).await?;
+        let (backlog, close_err) = finish_db_preserving(db, result).await?;
         let hardlinked = contextra::hardlinked_files(data_dir)
             .map_err(|e| CliError::from_contextra(&e))?
             .len();
         let out = output::format_backlog(&backlog, hardlinked, args.json)?;
         let done = backlog.is_empty() && hardlinked == 0;
-        return Ok((out, if done { 0 } else { EXIT_FINDING }));
+        return apply_close_error(out, if done { 0 } else { EXIT_FINDING }, close_err);
     }
     let collection = collection_name(&args.collection)?;
     let db = open_db(data_dir, None, env).await?;
@@ -237,8 +291,9 @@ pub async fn erase(
             Ok(col) => contextra::erase_preview(&col, &args.sources, &options).await,
             Err(e) => Err(e),
         };
-        let previews = finish_db(db, result).await?;
-        return Ok((output::format_preview(&previews, args.json)?, 0));
+        let (previews, close_err) = finish_db_preserving(db, result).await?;
+        let out = output::format_preview(&previews, args.json)?;
+        return apply_close_error(out, 0, close_err);
     }
     let options = SourceEraseOptions {
         soft,
@@ -249,17 +304,12 @@ pub async fn erase(
     let result = db.erase_batch(&collection, args.sources, options).await;
     // Erst danach: Sonst wäre eine überfällige Quelle vor ihrem eigenen Auftrag fort.
     enforce_deadline(&db).await;
-    let batch = finish_db(db, result).await?;
+    let (batch, close_err) = finish_db_preserving(db, result).await?;
     let timestamp = contextra::unix_timestamp_s();
 
     if let Some(report_path) = &args.report {
         let content = output::format_erase_batch(&batch, true, false, timestamp)?;
-        std::fs::write(report_path, content).map_err(|e| {
-            CliError::internal(
-                format!("Bericht nicht schreibbar ({}): {e}", report_path.display()),
-                "Zielpfad und Schreibrechte prüfen".into(),
-            )
-        })?;
+        write_report_file(report_path, content, close_err.as_ref())?;
     }
 
     let failed: Vec<u8> = batch
@@ -280,7 +330,7 @@ pub async fn erase(
         target,
     );
     let out = output::format_erase_batch(&batch, args.json, true, timestamp)?;
-    Ok((out, code))
+    apply_close_error(out, code, close_err)
 }
 
 /// Entfernter Inhalt besteht unter einem zweiten Dateinamen fort (`D-222` Nr. 6).
@@ -318,14 +368,15 @@ pub async fn purge(
     require_data_dir(data_dir)?;
     let db = open_db(data_dir, None, env).await?;
     let result = db.purge().await;
-    let report = finish_db(db, result).await?;
+    let (report, close_err) = finish_db_preserving(db, result).await?;
     // Direkt statt über `PurgeSchedule`: Ein ausdrücklicher Aufruf wartet keine Frist ab.
     let code = if report.stage != Some(EraseStage::Purged) || external_copy(&report.exceptions) {
         EXIT_FINDING
     } else {
         0
     };
-    Ok((output::format_delete(&report, args.json)?, code))
+    let out = output::format_delete(&report, args.json)?;
+    apply_close_error(out, code, close_err)
 }
 
 /// Befehle, die nur Bestehendes prüfen oder bereinigen, legen keinen Store an.
@@ -371,7 +422,7 @@ pub async fn verify_erased(
         .transpose()?;
     let db = open_db(data_dir, None, env).await?;
     let result = db.verify_erased(collection.as_ref(), &source).await;
-    let report = finish_db(db, result).await?;
+    let (report, close_err) = finish_db_preserving(db, result).await?;
     let out = output::format_verify_erased(&report, args.json)?;
     let external = !report.hardlinked_files.is_empty()
         || report.exceptions.as_deref().is_some_and(external_copy);
@@ -380,7 +431,7 @@ pub async fn verify_erased(
         ErasureEvidence::Unknown => exit_code(contextra::ErrorClass::NotFound),
         _ => EXIT_FINDING,
     };
-    Ok((out, code))
+    apply_close_error(out, code, close_err)
 }
 
 /// Exit-Code bei degradiertem Embedder (`ErrorClass::Degraded`).
@@ -402,9 +453,10 @@ pub async fn doctor(
 ) -> Result<(String, u8), CliError> {
     let db = open_db(data_dir, Some(&args.embed), env).await?;
     let result = db.doctor().await;
-    let report = finish_db(db, result).await?;
+    let (report, close_err) = finish_db_preserving(db, result).await?;
     let out = output::format_doctor(&report, args.json)?;
-    Ok((out, doctor_exit(&report, contextra::unix_timestamp_s())))
+    let code = doctor_exit(&report, contextra::unix_timestamp_s());
+    apply_close_error(out, code, close_err)
 }
 
 /// Exit-Code von `doctor`. Zurückgezogenes über der Löschfrist ist ein Befund (`D-230`).
@@ -552,5 +604,18 @@ mod close_failure_tests {
     fn andere_fehler_behaupten_keine_dauerhaftigkeit() {
         let error = ContextraError::Storage("flush".into());
         assert_eq!(close_failure(&error), CliError::from_contextra(&error));
+    }
+
+    #[test]
+    fn apply_close_error_gibt_close_fehler_vorrang_und_behaelt_ausgabe() {
+        let err = close_failure(&ContextraError::Conflict("pending unlink".into()));
+        for code in [0u8, 3, 6, 7, 10] {
+            let res = apply_close_error("{\"k\":1}".into(), code, Some(err.clone()));
+            assert_eq!(res, Err(err.clone().with_stdout("{\"k\":1}".into())));
+        }
+        assert_eq!(
+            apply_close_error("ok".into(), 3, None),
+            Ok(("ok".into(), 3))
+        );
     }
 }

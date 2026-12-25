@@ -342,3 +342,221 @@ fn hardlink_ist_kein_erfolg() {
     let out = verify();
     assert_eq!(out.status.code(), Some(7), "{out:?}");
 }
+
+/// IEEE-CRC32 (identisch zu `crc32fast::hash`) für `erasure/pending-delete.list`.
+#[cfg(unix)]
+fn crc32_ieee(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320u32 & mask);
+        }
+    }
+    !crc
+}
+
+/// Legt im Datenverzeichnis ein Verzeichnis `blocker/` (mit Datei) an und trägt `"blocker"`
+/// in `erasure/pending-delete.list` ein. Unix-`remove_file` auf ein Verzeichnis scheitert
+/// deterministisch mit `EISDIR`, sodass `close()` mit `Conflict` (Rest auf Platte) endet.
+#[cfg(unix)]
+fn install_pending_delete_blocker(data_dir: &std::path::Path) {
+    let blocker = data_dir.join("blocker");
+    std::fs::create_dir_all(&blocker).unwrap();
+    std::fs::write(blocker.join("hold"), b"x").unwrap();
+
+    let name = "blocker";
+    let mut buf = b"CTXPDL01".to_vec();
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&u16::try_from(name.len()).unwrap().to_le_bytes());
+    buf.extend_from_slice(name.as_bytes());
+    buf.extend_from_slice(&crc32_ieee(&buf).to_le_bytes());
+
+    let erasure_dir = data_dir.join("erasure");
+    std::fs::create_dir_all(&erasure_dir).unwrap();
+    std::fs::write(erasure_dir.join("pending-delete.list"), buf).unwrap();
+}
+
+/// `B-859`: Scheitert `close()` nach gelungenem Auftrag an verbliebenen Resten (`Conflict`),
+/// bleiben `--report`-Datei und `stdout`-Ausgabe erhalten, während `stderr` die Ursache nennt
+/// und der Prozess mit Exit `7` endet.
+#[cfg(unix)]
+#[test]
+fn b859_report_und_ausgabe_bleiben_bei_close_restfehler_erhalten() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let out_dir = tempfile::tempdir().unwrap();
+    let report = out_dir.path().join("r.json");
+    let a = docs.path().join("a.txt");
+    std::fs::write(&a, "kanarie-b859-c41a liegt hier").unwrap();
+    let data_dir = data.path().to_str().unwrap();
+    let docs_dir = docs.path().to_str().unwrap();
+    let a_str = a.to_str().unwrap();
+    assert!(run(&[
+        "ingest",
+        docs_dir,
+        "--data-dir",
+        data_dir,
+        "--embedder",
+        "none"
+    ])
+    .status
+    .success());
+
+    install_pending_delete_blocker(data.path());
+
+    // 1. `purge --json` (noch nichts retired -> Auftrag gelingt, `close()` scheitert am Blocker).
+    let purge_out = run(&["purge", "--data-dir", data_dir, "--json"]);
+    assert_eq!(purge_out.status.code(), Some(7), "{purge_out:?}");
+    let purge_json: Value = serde_json::from_slice(&purge_out.stdout)
+        .unwrap_or_else(|e| panic!("ungültiges purge-JSON ({e}): {purge_out:?}"));
+    assert_eq!(purge_json["chunks"], 0, "{purge_json}");
+    assert!(
+        String::from_utf8_lossy(&purge_out.stderr).contains("Geschriebenes ist dauerhaft"),
+        "{purge_out:?}"
+    );
+
+    // 2. `doctor --json` (rein lesend -> Auftrag gelingt, `close()` scheitert am Blocker).
+    let doctor_out = run(&[
+        "doctor",
+        "--data-dir",
+        data_dir,
+        "--embedder",
+        "none",
+        "--json",
+    ]);
+    assert_eq!(doctor_out.status.code(), Some(7), "{doctor_out:?}");
+    let doctor_json: Value = serde_json::from_slice(&doctor_out.stdout)
+        .unwrap_or_else(|e| panic!("ungültiges doctor-JSON ({e}): {doctor_out:?}"));
+    assert_eq!(
+        doctor_json["erasures"]["outstanding_files"], 1,
+        "{doctor_json}"
+    );
+    assert!(
+        String::from_utf8_lossy(&doctor_out.stderr).contains("Geschriebenes ist dauerhaft"),
+        "{doctor_out:?}"
+    );
+
+    // 3. `erase <src> --stage retired --report <r.json> --json`: Bericht und JSON-Ausgabe
+    //    müssen trotz `close()`-Fehler geschrieben werden.
+    let erase_out = run(&[
+        "erase",
+        a_str,
+        "--stage",
+        "retired",
+        "--data-dir",
+        data_dir,
+        "--report",
+        report.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(erase_out.status.code(), Some(7), "{erase_out:?}");
+    let erase_json: Value = serde_json::from_slice(&erase_out.stdout)
+        .unwrap_or_else(|e| panic!("ungültiges erase-JSON ({e}): {erase_out:?}"));
+    assert_eq!(erase_json["stage"], "retired", "{erase_json}");
+    assert!(
+        String::from_utf8_lossy(&erase_out.stderr).contains("Geschriebenes ist dauerhaft"),
+        "{erase_out:?}"
+    );
+    let raw_report = std::fs::read_to_string(&report)
+        .unwrap_or_else(|e| panic!("--report fehlt ({e}): {erase_out:?}"));
+    assert!(!raw_report.contains("a.txt"), "{raw_report}");
+    let written: Value = serde_json::from_str(&raw_report)
+        .unwrap_or_else(|e| panic!("ungültiges --report-JSON ({e}): {raw_report}"));
+    assert_eq!(written["stage"], "retired", "{written}");
+
+    // 4. `erase --resume --json` und `verify-erased --json` erhalten ihre Ausgabe ebenfalls.
+    let resume_out = run(&["erase", "--resume", "--data-dir", data_dir, "--json"]);
+    assert_eq!(resume_out.status.code(), Some(7), "{resume_out:?}");
+    let resume_json: Value = serde_json::from_slice(&resume_out.stdout)
+        .unwrap_or_else(|e| panic!("ungültiges resume-JSON ({e}): {resume_out:?}"));
+    assert_eq!(resume_json["outstanding_files"], 1, "{resume_json}");
+    assert!(
+        String::from_utf8_lossy(&resume_out.stderr).contains("Geschriebenes ist dauerhaft"),
+        "{resume_out:?}"
+    );
+
+    let verify_out = run(&["verify-erased", a_str, "--data-dir", data_dir, "--json"]);
+    assert_eq!(verify_out.status.code(), Some(7), "{verify_out:?}");
+    let verify_json: Value = serde_json::from_slice(&verify_out.stdout)
+        .unwrap_or_else(|e| panic!("ungültiges verify-erased-JSON ({e}): {verify_out:?}"));
+    assert_eq!(verify_json["evidence"], "retired", "{verify_json}");
+    assert!(
+        String::from_utf8_lossy(&verify_out.stderr).contains("Geschriebenes ist dauerhaft"),
+        "{verify_out:?}"
+    );
+}
+
+/// `B-806`: `contextra mcp` schließt die Datenbank bei stdin-EOF geordnet über `close()` und
+/// meldet verbliebene Löschreste ehrlich mit Exit `7`.
+#[cfg(unix)]
+#[test]
+fn b806_mcp_eof_ruft_close_und_meldet_exit_7_bei_rest() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let a = docs.path().join("a.txt");
+    std::fs::write(&a, "kanarie-b806-e90f liegt hier").unwrap();
+    let data_dir = data.path().to_str().unwrap();
+    let docs_dir = docs.path().to_str().unwrap();
+    assert!(run(&[
+        "ingest",
+        docs_dir,
+        "--data-dir",
+        data_dir,
+        "--embedder",
+        "none"
+    ])
+    .status
+    .success());
+
+    install_pending_delete_blocker(data.path());
+
+    let out = Command::new(env!("CARGO_BIN_EXE_contextra"))
+        .args(["mcp", "--data-dir", data_dir, "--embedder", "none"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("Geschriebenes ist dauerhaft"),
+        "{out:?}"
+    );
+
+    // Kontrollfall ohne Blocker: Exit 0 (auch mit `--allow-write`) und sauberes Wiederöffnen.
+    let clean = tempfile::tempdir().unwrap();
+    let clean_dir = clean.path().to_str().unwrap();
+    assert!(run(&[
+        "ingest",
+        docs_dir,
+        "--data-dir",
+        clean_dir,
+        "--embedder",
+        "none"
+    ])
+    .status
+    .success());
+
+    for extra in [&[][..], &["--allow-write"][..]] {
+        let mut args = vec!["mcp", "--data-dir", clean_dir, "--embedder", "none"];
+        args.extend_from_slice(extra);
+        let ok = Command::new(env!("CARGO_BIN_EXE_contextra"))
+            .args(&args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(ok.status.code(), Some(0), "{args:?}: {ok:?}");
+    }
+
+    let doctor = run(&[
+        "doctor",
+        "--data-dir",
+        clean_dir,
+        "--embedder",
+        "none",
+        "--json",
+    ]);
+    assert_eq!(doctor.status.code(), Some(0), "{doctor:?}");
+    let json: Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert_eq!(json["healthy"], true, "{json}");
+}
