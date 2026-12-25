@@ -6,6 +6,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Änderungen wirken auf:** `engine`, Fassade, `bench`.
 - **Neue Kennungen:** `B-500` bis `B-599` (bis `B-597` vergeben).
 
+**`B-770` (Differentialtest, `ENOENT`), Stand 2026-12-25, Ursache offen:** `557a91ed5` hatte versehentlich eine Probe eingecheckt (`drop(storage); // TEMP-OHNE-CLOSE`, beide `Restart`-Zweige in `tests/differential/redb_operation_sequence.rs`); `close().await` (`B-525`) steht wieder, der Test nennt jetzt vor dem Fehler die Operation (`op N: …`). Der CI-Fehler ließ sich nicht nachstellen: 21 Läufe des Tests ohne `close` mit der CI-Saat in drei Prozessen und rund 280 Zufallsrunden mit `drop` und Wiederöffnen ohne Fehler. Damit ist **nicht belegt**, dass das Wiederöffnen nach `drop` ohne `close` die Ursache war oder fehlerfrei ist. Tritt der Fehler wieder auf, zuerst die letzte `op`-Zeile im Log lesen.
+
 ## Richtung (`D-211` — `O7 Single-Truth-8R`)
 
 Finaler 1.0-Architekturentscheid ist **`O7 — Single-Truth-8R`** ([`D-211`](../../docs/entscheidungen/D-211-single-truth-8r-architekturentscheid.md), [`docs/SPEC-IMPL-8R.md`](../../docs/SPEC-IMPL-8R.md)):

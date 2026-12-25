@@ -212,6 +212,8 @@ async fn run_differential_with_config(
     let mut last_compact_rss: Option<u64> = get_process_rss_bytes();
 
     for (idx, op) in ops.into_iter().enumerate() {
+        // Ein Fehler trägt keinen Ort; die letzte Zeile im Log nennt die auslösende Operation.
+        eprintln!("op {idx}: {:?}", Ops(vec![op.clone()]));
         match op {
             Op::Put(k, v) => {
                 cumulative_payload_bytes += (k.len() + v.len()) as u64;
@@ -419,7 +421,11 @@ async fn run_differential_with_config(
             // Vor dem Reopen explizit `close().await` rufen (`B-525`), damit alle Hintergrund-Tasks
             // beendet sind und die exklusive Verzeichnissperre synchron freigegeben wird.
             Op::Restart => {
-                drop(storage); // TEMP-OHNE-CLOSE
+                storage
+                    .close()
+                    .await
+                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
+                drop(storage);
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;
@@ -681,7 +687,11 @@ async fn run_differential_large(ops: Vec<Op>) -> Result<(), TestCaseError> {
             // Vor dem Reopen explizit `close().await` rufen (`B-525`), damit alle Hintergrund-Tasks
             // beendet sind und die exklusive Verzeichnissperre synchron freigegeben wird.
             Op::Restart => {
-                drop(storage); // TEMP-OHNE-CLOSE
+                storage
+                    .close()
+                    .await
+                    .map_err(|e| TestCaseError::fail(e.to_string()))?;
+                drop(storage);
                 storage = LsmStorage::new(lsm_config.clone())
                     .await
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;
