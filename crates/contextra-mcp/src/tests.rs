@@ -1587,3 +1587,79 @@ async fn purge_tick_entfernt_ausgeblendete_bytes() {
     assert_eq!(*server.purge_failure.lock().await, None);
     assert_eq!(hits(), 0);
 }
+
+/// Server mit einem ausgeblendeten Dokument, dessen Bytes noch auf der Platte liegen.
+async fn server_mit_geloeschtem(marke: &str) -> (std::sync::Arc<McpServer>, tempfile::TempDir) {
+    let (server, tmp) = create_mock_server_with_write(true).await;
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "f2", "text": marke}),
+            ))
+            .await,
+    );
+    tool_json(
+        server
+            .handle(make_request("contextra_delete", json!({"id": "f2"})))
+            .await,
+    );
+    (server, tmp)
+}
+
+/// `B-814`: Der Dauerlauf bereinigt Fälliges schon beim ersten Aufruf.
+#[tokio::test]
+async fn run_purge_schedule_bereinigt_beim_ersten_aufruf() {
+    const MARKE: &str = "klartext-kanarie-dauerlauf-81401";
+    let (server, tmp) = server_mit_geloeschtem(MARKE).await;
+    let server = std::sync::Arc::into_inner(server).expect("einzige Referenz"); // expect
+    let server = std::sync::Arc::new(server.with_clock(std::sync::Arc::new(SpaeteUhr(
+        contextra_ports::clock::SystemClock::new(),
+    ))));
+    let hits = || contextra::scan_bytes(tmp.path(), MARKE).expect("scan").hits; // expect
+    assert!(hits() > 0, "weich gelöscht: die Bytes liegen noch");
+
+    let lauf = tokio::spawn(std::sync::Arc::clone(&server).run_purge_schedule());
+    let fertig = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        while hits() > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    lauf.abort();
+    assert!(fertig.is_ok(), "der Lauf hat nichts bereinigt");
+}
+
+/// `B-814`: Ein gescheiterter Lauf steht in `contextra_erase_status` und wird nachgeholt.
+#[cfg(unix)]
+#[tokio::test]
+async fn gescheiterter_bereinigungslauf_bleibt_sichtbar() {
+    use std::os::unix::fs::PermissionsExt;
+
+    fn rechte(dir: &std::path::Path, mode: u32) {
+        for eintrag in std::fs::read_dir(dir).expect("read_dir") {
+            let pfad = eintrag.expect("eintrag").path(); // expect
+            if pfad.is_dir() {
+                rechte(&pfad, mode);
+            }
+        }
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+
+    const MARKE: &str = "klartext-kanarie-fehlschlag-81402";
+    let (server, tmp) = server_mit_geloeschtem(MARKE).await;
+    let mut schedule = contextra::PurgeSchedule::with_clock(
+        contextra::PurgeDeadline::Base,
+        std::sync::Arc::new(SpaeteUhr(contextra_ports::clock::SystemClock::new())),
+    );
+
+    rechte(tmp.path(), 0o555);
+    server.purge_tick(&mut schedule).await;
+    rechte(tmp.path(), 0o755);
+    let status = tool_json(
+        server
+            .handle(make_request("contextra_erase_status", json!({"id": "f2"})))
+            .await,
+    );
+    assert!(status["purge_error"].is_string(), "{status}");
+}

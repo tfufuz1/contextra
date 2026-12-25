@@ -255,7 +255,7 @@ Teilstücke tragen die Kennung mit Buchstaben und stehen im Backlog des jeweilig
 | --- | --- | --- | --- |
 | `B-39` WAL-Reparatur | cli (`Single-Truth-8R`) | Gilt für `MFW5`-WAL (`Single-Truth-8R`, `D-211`) und entfällt nur beim bedingten Fallback `O2` (`Format 9S`). | `D-171`, `D-211` |
 | `B-43` Kaltstart | bench (Messung) → engine (Spur A `B-43e`) → `store`/`vector`/`text` (`B-536`) | Zuerst M7 (`B-1063`). Flache `IndexCache`-Dateien (`Kind 4`, `covered_seq` + `fingerprint`, `Z-9`: `MandatorySync` vs. `RankingAsync`) laufen in Phase 1/3 (`B-43e`, `B-536`, Clean Open `≤ 50 ms`). | `D-184`, `D-207`, `D-208`, `D-211` |
-| `B-44` deterministisches Hashing | vector → arch | `DetMap<K, V>` und `DetSet<T>` mit festem Seed (in `types` erledigt `B-44a`); Umstellung `B-44c/d`, Lint-Gate `B-44e`. | `D-185` |
+| `B-44` deterministisches Hashing | vector → arch | `DetMap<K, V>` und `DetSet<T>` mit festem Seed (in `types` erledigt `B-44a`); Umstellung `B-44c/d`, Gate `tests/arch/tests/zufalls_hasher.rs`. | `D-185` |
 | `B-45` Frist | vector → engine → contextra → mcp | `SearchBudget { start_ns, deadline_ns, signal_deadline_ns, cancel }` (`signal_deadline_ns` = 80 %), `DegradedSignal`, `DeadlineTimer::sleep_until_mono_ns`. `text`, `vector` und `relations`/`graph` prüfen kooperativ über `should_stop: &dyn Fn() -> bool` (`DEADLINE_CHECK_STRIDE = 64` [P]). `SearchLimiter` trennt L1- und L2-Permits im `ComputePool`; der Besitzer hält das Permit bis zum echten Ende. | `D-186`, `D-198`, `D-204` |
 | `B-46` Beobachtungen & Shutdown | engine → contextra | `ObservationHandle<'_>` über `Contextra::observations()`, `BudgetLedger`-Vorabreservierung (8 MiB), `rtrb`-SPSC-Stripes (gepatchte `rtrb`-Version gegen `RUSTSEC-2026-0274` + `const { assert!(!needs_drop::<P0QueueItem>()) }`) + P0-Coalescing + `CTX_ERR_P0_OVERFLOW` (`INV-ROB-2`/`INV-ROB-9`), `LifecycleState` (`Running -> Draining -> Closed`), `prepare_shutdown(budget) -> Result<ShutdownReport>` (Hintergrundstopp zuerst, danach `fdatasync` der letzten Gruppe). | `D-187`, `D-199`, `D-201`, `D-204`, `D-208`, `D-211` |
 | `B-47` Beobachtungen | types, ports → engine → contextra | `BootClock::now() -> Option<(boot_id: [u8; 16], mono_ns: u64)>` (`CLOCK_BOOTTIME`) + persistierte `(boot_epoch, last_kernel_boot_uuid)` im Superblock (alter Kern: Manifest). Feldnamen `_ctx.*` und `SourceKind`/`Trust`/`ClockKind` nur in `types`. `TimeIndex::remap` in `rekey_view`. | `D-188`, `D-189`, `D-202` |
@@ -298,7 +298,7 @@ Beschreibung: `docs/SPEC-IMPL-DR1.md` und `docs/SPEC-IMPL-DR2.md`; dort gehen §
 | `DR2-12` | umgesetzt | `131872eea` | — |
 | `DR2-13` | teilweise | `efdb1a5ce` | Engine auf Sync-Ports (`B-713`), `TRANSITION E29` |
 | `DR2-14` | teilweise | `b1bf97d6e`, `3c37875f9` | nur `contextra-vector` |
-| `DR2-15` | teilweise | `b3de16a8b` | `B-44e` |
+| `DR2-15` | erledigt | `b3de16a8b`, Gate `zufalls_hasher.rs` | — |
 | `DR2-16` | umgesetzt | `213fd0fae` | `B-652` (P3) |
 | `DR2-17` | umgesetzt | `cada9670e`, `858bd8268` | `B-613` |
 | `DR2-18` | teilweise | `405427397` | `B-26`, `B-851`, `B-852` |

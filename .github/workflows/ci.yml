@@ -49,6 +49,7 @@ jobs:
   # SPEC §10.1 / D-195: clippy und test laufen bei jedem Push und PR auf Linux, macOS und
   # Windows. macOS und Windows (Tier 2) blockieren nicht, solange sie noch nie grün waren;
   # scharf geschaltet wird durch Entfernen von `continue-on-error` (B-33).
+  # `contextra-bench` und `storebench` messen über /proc und Unix-APIs: nur Linux.
   clippy:
     name: Clippy Workspace (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -61,12 +62,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run clippy
-        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going ${{ matrix.os != 'ubuntu-latest' && '--exclude contextra-bench --exclude storebench' || '' }} -- -D warnings
       # Code hinter Features sieht der Workspace-Lauf nicht (`simd-avx512`: eigener Job).
       - name: Run clippy (Zero-Panic- und Lock-Gate, SPEC R-1/R-5)
         if: ${{ !cancelled() }}
         run: >
-          cargo clippy --workspace --lib --bins --locked --keep-going --
+          cargo clippy --workspace --lib --bins --locked --keep-going
+          ${{ matrix.os != 'ubuntu-latest' && '--exclude contextra-bench --exclude storebench' || '' }} --
           -F clippy::unwrap_used -F clippy::expect_used -F clippy::panic
           -F clippy::indexing_slicing -F clippy::todo -F clippy::unimplemented
           -F clippy::unreachable -F clippy::await_holding_lock -F clippy::await_holding_refcell_ref
@@ -89,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run workspace tests (incl. tests/arch)
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --locked --no-fail-fast ${{ matrix.os != 'ubuntu-latest' && '--exclude contextra-bench --exclude storebench' || '' }}
       # Das fault-Ziel hat required-features und läuft im Workspace-Lauf nicht mit.
       - name: Run store fault-injection tests
         if: ${{ !cancelled() }}
