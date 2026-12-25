@@ -211,7 +211,11 @@ pub fn scan_tree(root: &Path, needles: &[&[u8]], opts: ScanOpts) -> io::Result<V
                 stack.push(entry?.path());
             }
         } else if meta.is_file() {
-            scan_file(&path, needles, &mut hits)?;
+            // Leere Dateien haben keine Bytes; die leeren Sperrdateien sind unter Windows
+            // verbindlich gesperrt (`B-769`).
+            if meta.len() > 0 {
+                scan_file(&path, needles, &mut hits)?;
+            }
         } else if meta.file_type().is_symlink() {
             let target = fs::read_link(&path)?;
             scan_name(

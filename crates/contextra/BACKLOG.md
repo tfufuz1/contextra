@@ -32,6 +32,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- Plattenscan und leere Dateien (`B-769`, 2026-12-25): `scan_bytes`, `ErasureMarks::scan_dir`/`confirm_on_disk` (`contextra_engine::open_for_scan`) und der Testkit-Scanner öffnen eine laut Metadaten leere reguläre Datei nicht; sie zählt als geprüft mit 0 Bytes. Die Sperrdateien `.dirlock` und `LOCK` werden nie beschrieben und sind unter Windows verbindlich gesperrt. Keine Ausnahme nach Dateiname: Mit Inhalt wird gelesen, scheitert das, scheitert der Scan. Offen: Nur auf Linux nachgestellt (Modus 0), Windows-CI steht aus. `contextra-cli/tests/erase_batch.rs` schreibt Text in `.dirlock` und erwartet Exit 7; unter Windows ist dort ein Lesefehler (Exit 1) zu erwarten.
 - Einzige öffentliche Oberfläche des Produkts. `tests/api_surface.rs` hält die Methodenliste fest (Grenze 20): jede neue `pub fn` dort bewusst eintragen und Sub-Handles nutzen.
 - `cli` und `mcp` hängen nur an diesem Crate, nie an `engine` oder `store`.
 - Scanbefund je Dokument (`B-767`, 2026-12-25): `erase_batch`/`purge` übergeben die Marken an `CollectionHandle::record_scan`. `content_scan` bekommt nur ein in diesem Aufruf gelöschtes Dokument mit eigener, noch gesuchter Textmarke; geteilter oder leerer Text ergibt `Unscanned`, nicht gelöschte Schlüssel behalten ihren Beleg. Tests `ps_loeschen::{stapel_ohne_eigene_marke_nennt_kein_content_scan, purge_nennt_fuer_geteilten_text_kein_content_scan}` (vor dem Fix rot).

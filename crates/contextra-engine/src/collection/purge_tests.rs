@@ -1136,3 +1136,30 @@ async fn restfund_uebersteht_gescheiterte_folgeschritte() {
         crate::ErasureEvidence::Pending
     );
 }
+
+/// `B-769`: Der Markenscan öffnet leere Dateien nicht (unter Linux steht Modus 0 für die
+/// verbindliche Sperre unter Windows); mit Inhalt ist eine nicht lesbare Datei ein Fehler.
+#[cfg(unix)]
+#[test]
+#[cfg_attr(miri, ignore = "requires OS permissions")]
+fn markenscan_nicht_lesbare_datei_nur_leer_sauber() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join("LOCK");
+    let modus = |m| std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(m)).unwrap();
+    let mut marks = ErasureMarks::default();
+    marks.push_text("kanarie-sperrdatei-7f3a");
+
+    std::fs::write(&lock, b"").unwrap();
+    modus(0);
+    assert_eq!(marks.scan_dir(dir.path()).unwrap(), (1, 0, 0));
+
+    modus(0o600);
+    std::fs::write(&lock, b"kanarie-sperrdatei-7f3a").unwrap();
+    assert_eq!(marks.scan_dir(dir.path()).unwrap().2, 1);
+    modus(0);
+    // Wer trotz Modus 0 lesen darf (root), kann den Fall nicht nachstellen.
+    if std::fs::File::open(&lock).is_err() {
+        marks.scan_dir(dir.path()).unwrap_err();
+    }
+}

@@ -898,14 +898,18 @@ fn scan_needles(
     let (mut files, mut total_bytes, mut found) = (0usize, 0u64, 0usize);
     let mut hardlinked_files = Vec::new();
     for_each_file(root, |path| {
-        let file = match std::fs::File::open(path) {
+        let file = match contextra_engine::open_for_scan(path) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
             other => other?,
         };
         if has_multiple_hardlinks(path)? {
             hardlinked_files.push(path.to_path_buf());
         }
-        let (hits, bytes) = scan_file_needles(file, &lower_needles, max_len)?;
+        // Leere Datei (`None`): geprüft, ohne Bytes.
+        let (hits, bytes) = match file {
+            Some(file) => scan_file_needles(file, &lower_needles, max_len)?,
+            None => (0, 0),
+        };
         found = found.saturating_add(hits);
         total_bytes = total_bytes.saturating_add(bytes);
         files = files.saturating_add(1);
@@ -988,5 +992,44 @@ mod tests {
         assert_eq!(bytes, content.len() as u64);
         assert_eq!(hits, 1);
         assert!(hardlinked.is_empty());
+    }
+
+    /// `B-769`: Eine Sperrdatei mit Inhalt wird gelesen wie jede Datei, nie nach Namen
+    /// übergangen.
+    #[test]
+    fn sperrdatei_mit_inhalt_ist_nicht_sauber() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".dirlock", "LOCK"] {
+            std::fs::write(dir.path().join(name), b"kanarie-sperrdatei-7f3a").unwrap();
+        }
+        let report = scan_bytes(dir.path(), "kanarie-sperrdatei-7f3a").unwrap();
+        assert_eq!((report.files_scanned, report.hits), (2, 2));
+    }
+
+    /// `B-769`: Unter Linux steht die fehlende Leseberechtigung für die verbindliche Sperre
+    /// unter Windows. Leer ist ohne Öffnen geprüft, mit Inhalt ist der Scan ein Fehler.
+    #[cfg(unix)]
+    #[test]
+    #[cfg_attr(miri, ignore = "requires OS permissions")]
+    fn nicht_lesbare_datei_nur_leer_sauber() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join(".dirlock");
+        std::fs::write(&lock, b"").unwrap();
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let leer = scan_bytes(dir.path(), "kanarie-sperrdatei-7f3a").unwrap();
+        assert_eq!(
+            (leer.files_scanned, leer.bytes_scanned, leer.hits),
+            (1, 0, 0)
+        );
+
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::write(&lock, b"kanarie-sperrdatei-7f3a").unwrap();
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Wer trotz Modus 0 lesen darf (root), kann den Fall nicht nachstellen.
+        if std::fs::File::open(&lock).is_err() {
+            let err = scan_bytes(dir.path(), "kanarie-sperrdatei-7f3a").unwrap_err();
+            assert!(matches!(err, ContextraError::Io(_)), "{err:?}");
+        }
     }
 }

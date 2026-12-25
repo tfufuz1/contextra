@@ -84,3 +84,27 @@ fn canary_scan_finds_json_escaped_bytes_and_classifies_sealed_wals() {
     assert_eq!(hits[0].offset, Some(10));
     assert_eq!(hits[0].kind, FileKind::SealedWal);
 }
+
+/// `B-769`: Leere Dateien werden nicht geöffnet (Modus 0 steht für die Sperre unter Windows);
+/// mit Inhalt bleibt eine nicht lesbare Datei ein Fehler.
+#[cfg(unix)]
+#[test]
+#[cfg_attr(miri, ignore = "requires OS permissions")]
+fn unreadable_file_passes_only_when_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join(".dirlock");
+    let mode = |m| std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(m)).unwrap();
+    std::fs::write(&lock, b"").unwrap();
+    mode(0);
+    let hits = contextra_testkit::canary::scan_tree(dir.path(), &[b"needle"], Default::default());
+    assert!(hits.unwrap().is_empty());
+    mode(0o600);
+    std::fs::write(&lock, b"needle").unwrap();
+    mode(0);
+    // Wer trotz Modus 0 lesen darf (root), kann den Fall nicht nachstellen.
+    if std::fs::File::open(&lock).is_err() {
+        contextra_testkit::canary::scan_tree(dir.path(), &[b"needle"], Default::default())
+            .unwrap_err();
+    }
+}

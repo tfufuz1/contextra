@@ -382,9 +382,11 @@ impl ErasureMarks {
                     open.push(entry.path());
                     continue;
                 }
-                match std::fs::File::open(entry.path()) {
+                match open_for_scan(&entry.path()) {
                     Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                    file => scan.file(file?, &needles, enough)?,
+                    Ok(None) => scan.files = scan.files.saturating_add(1),
+                    Ok(Some(file)) => scan.file(file, &needles, enough)?,
+                    Err(e) => return Err(e.into()),
                 }
                 if scan.found.len() >= enough {
                     return Ok(scan);
@@ -393,6 +395,23 @@ impl ErasureMarks {
         }
         Ok(scan)
     }
+}
+
+/// Öffnet eine Datei des Datenverzeichnisses für einen Bytescan. `Ok(None)`: eine laut
+/// Metadaten leere reguläre Datei; sie hat keine Bytes und wird nicht geöffnet (`B-769`).
+///
+/// Die Regel hängt nicht am Namen. Die Sperrdateien `.dirlock` und `LOCK` sind leer; Windows
+/// sperrt sie verbindlich, solange die Datenbank offen ist, Lesen ergäbe `os error 33`.
+/// Hat eine Datei Inhalt, wird sie gelesen, und scheitert das, scheitert der Scan.
+///
+/// # Errors
+/// I/O-Fehler der Metadatenabfrage oder des Öffnens.
+pub fn open_for_scan(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let meta = std::fs::metadata(path)?;
+    if meta.is_file() && meta.len() == 0 {
+        return Ok(None);
+    }
+    std::fs::File::open(path).map(Some)
 }
 
 /// Suchindex eines Plattenscans.

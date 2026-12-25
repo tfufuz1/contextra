@@ -12,7 +12,7 @@ mod relations;
 mod resume;
 #[cfg(test)]
 mod search_slots_tests;
-pub use purge::{ErasureMarks, RetiredBacklog, MAX_ERASE_BATCH_DOCS};
+pub use purge::{open_for_scan, ErasureMarks, RetiredBacklog, MAX_ERASE_BATCH_DOCS};
 
 pub(crate) use doc_locks::DocLocks;
 
