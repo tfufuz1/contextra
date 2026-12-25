@@ -430,12 +430,13 @@ impl LsmStorage {
 
         let erasure_cfg = crate::erasure::StoreErasureConfig::for_data_dir(&config.path);
         let (erasure_kernel, mut erasure_boot_report, erasure_temp_paths) =
-            crate::erasure::StoreErasureKernel::open_early(
+            crate::erasure::StoreErasureKernel::open_early_with_key(
                 erasure_cfg,
                 config.path.clone(),
                 store_io.clone(),
                 Arc::clone(&health),
                 Arc::clone(&clock_lock),
+                key_manager.clone(),
             )
             .await
             .map_err(|e| {
@@ -756,7 +757,7 @@ impl LsmStorage {
         let gate = erasure.gate_ref();
         let gate_active = gate.is_active();
 
-        let mut last_seg_info: Option<(u32, std::path::PathBuf, u64, [u8; 16])> = None;
+        let mut last_seg_info: Option<(u32, std::path::PathBuf, u64, [u8; 16], bool)> = None;
 
         let effective_tail_policy =
             if matches!(recovery_policy, super::config::RecoveryPolicy::Fail) {
@@ -1056,7 +1057,8 @@ impl LsmStorage {
                 }
             }
 
-            let (_hdr, seg_rep) = reader.finish();
+            let (hdr, seg_rep) = reader.finish();
+            let legacy_encrypted = hdr.is_encrypted() && !hdr.uses_derived_wal_key();
             open_report.frames_replayed = open_report
                 .frames_replayed
                 .saturating_add(seg_rep.frames_replayed);
@@ -1075,6 +1077,7 @@ impl LsmStorage {
                 seg_path.clone(),
                 seg_rep.valid_end_offset,
                 current_tag,
+                legacy_encrypted,
             ));
             note_wal_tail(&mut open_report, seg_rep);
         }
@@ -1125,6 +1128,27 @@ impl LsmStorage {
                     tracing::warn!(dir = ?config.path, error = %e, "B-55c: sync_dir nach orphan_stages-Cleanup fehlgeschlagen");
                 }
             }
+        }
+
+        // `D-229` §3 (AP3-7): Nach vollständigem WAL-Replay und Stage-Bereinigung, vor dem Start
+        // des Schreibers, unreferenzierte Dokument-DEKs fail-safe einsammeln.
+        if let Some(registry) = &key_registry {
+            open_report.orphan_deks_collected =
+                super::doc_keys::collect_orphan_deks(super::doc_keys::OrphanDekScan {
+                    registry,
+                    manifest: &manifest,
+                    io: &store_io,
+                    data_dir: &config.path,
+                    erasure: &erasure,
+                    erasure_boot_report: &erasure_boot_report,
+                    health: &health,
+                    derived_rebuild_needed,
+                    open_report: &open_report,
+                    catalog: &initial_state,
+                    sstables: &sstables_vec,
+                    replay_memtable: &replay_memtable,
+                })
+                .await?;
         }
 
         let remaining_mem_bytes = replay_memtable.size() as u64;
@@ -1231,8 +1255,7 @@ impl LsmStorage {
             crate::lsm::lock_order::RANK_FLUSH_MUTEX,
             (),
         ));
-        let sealed_wal_paths = Arc::new(tokio::sync::Mutex::new(Vec::new()));
-
+        let mut initial_sealed_wal_paths = Vec::new();
         let (
             active_seg_id,
             active_seg_path,
@@ -1240,7 +1263,18 @@ impl LsmStorage {
             active_header_written,
             initial_prev_tag,
         ) = match last_seg_info {
-            Some((seg_id, seg_path, valid_end_offset, last_tag)) => {
+            Some((seg_id, seg_path, _valid_end_offset, last_tag, true)) => {
+                // `B-304`: Verschlüsseltes Altsegment ohne Flag `0x02` (roher Store-DEK) als
+                // versiegelt behandeln und den Writer auf `seg_id + 1` starten, damit keine
+                // gemischten Schlüssel in einem Segment entstehen.
+                let next_seg_id = seg_id.checked_add(1).ok_or_else(|| {
+                    ContextraError::limit_exceeded(u32::MAX as usize, "WAL segment id overflow")
+                })?;
+                let next_seg_path = config.path.join(format!("wal_{:06}.wal", next_seg_id));
+                initial_sealed_wal_paths.push(seg_path);
+                (next_seg_id, next_seg_path, 0, false, last_tag)
+            }
+            Some((seg_id, seg_path, valid_end_offset, last_tag, false)) => {
                 (seg_id, seg_path, valid_end_offset, true, last_tag)
             }
             None => {
@@ -1249,6 +1283,7 @@ impl LsmStorage {
                 (seg_id, seg_path, 0, false, current_tag)
             }
         };
+        let sealed_wal_paths = Arc::new(tokio::sync::Mutex::new(initial_sealed_wal_paths));
 
         let max_segment_bytes = u64::try_from(config.memtable_size_limit)
             .unwrap_or(64 * 1024 * 1024)

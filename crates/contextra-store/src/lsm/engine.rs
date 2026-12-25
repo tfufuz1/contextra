@@ -318,6 +318,12 @@ impl LsmStorage {
         self.closed.load(Ordering::SeqCst)
     }
 
+    /// `true`, wenn Schreibpfade Dokumente mit Dokument-DEKs versiegeln (`D-229`).
+    #[must_use]
+    pub fn seals_documents(&self) -> bool {
+        self.key_registry.is_some() && self.config.seal_documents_internal
+    }
+
     /// Fail-closed-Prüfung für Schreib-APIs.
     pub(super) fn ensure_open(&self) -> Result<()> {
         if self.closed.load(Ordering::SeqCst) {
@@ -382,7 +388,15 @@ impl LsmStorage {
             // Laufende Schlüssel-I/O abwarten, bevor die Verzeichnissperre fällt (`D-229`).
             // Spätere Zugriffe sehen `closed`, sobald sie die Sperre halten.
             if let Some(registry) = &self.key_registry {
-                drop(registry.lock().await);
+                let _rotation = registry.lock_rotation().await;
+                let store = registry.store();
+                if let Err(err) = tokio::task::spawn_blocking(move || {
+                    drop(store.lock());
+                })
+                .await
+                {
+                    tracing::warn!(%err, "Warten auf Schlüsselregistratur beim Schließen abgebrochen");
+                }
             }
             if let Some(cause) = self.pipeline.poison_cause() {
                 #[expect(clippy::let_underscore_must_use, reason = "D-93/none-is-meaning: Store ist vergiftet; Poisoned wird unten gemeldet und überlagert jeden Shutdown-Fehler")]

@@ -514,17 +514,21 @@ pub(crate) struct CollectionViewState {
     /// Aktuelle Dokument-Manifeste (`doc_key -> DocumentManifest`).
     pub(crate) relations: crate::relations::index::RelationIndex,
     pub(crate) manifests: BTreeMap<DocKey, DocumentManifest>,
+    /// Rückabbildung `ChunkSlot -> DocKey` dieser Generation für die AAD-Prüfung versiegelter
+    /// Vektoren im `StoreRescoreReader` (`D-229`).
+    pub(crate) slot_doc: BTreeMap<ChunkSlot, DocKey>,
 }
 
 impl CollectionViewState {
-    /// Übernimmt ein Manifest und setzt die ACL-Zuordnung seiner Slots neu (`D-54`).
+    /// Übernimmt ein Manifest und setzt die ACL- sowie `slot_doc`-Zuordnung seiner Slots neu (`D-54`, `D-229`).
     pub(crate) fn index_manifest(&mut self, doc_key: DocKey, manifest: DocumentManifest) {
         for &slot in &manifest.chunk_slots {
             let raw = slot.as_u32();
             self.no_acl.remove(raw);
-            for bm in self.acl_by_label.values_mut() {
+            self.acl_by_label.retain(|_, bm| {
                 bm.remove(raw);
-            }
+                !bm.is_empty()
+            });
             if manifest.acl_labels.is_empty() {
                 self.no_acl.insert(raw);
             } else {
@@ -535,8 +539,15 @@ impl CollectionViewState {
                         .insert(raw);
                 }
             }
+            self.slot_doc.insert(slot, doc_key.clone());
         }
         self.manifests.insert(doc_key, manifest);
+    }
+
+    /// Entfernt ein Dokument-Manifest aus der Live-Sicht. `slot_doc` behält bereits vergebene
+    /// Slots für gepinnte ältere Lesestände bis `purge_text_now`, `rekey_view` oder `reload_manifests`.
+    pub(crate) fn remove_manifest(&mut self, doc_key: &DocKey) {
+        self.manifests.remove(doc_key);
     }
 }
 
@@ -599,15 +610,59 @@ impl CollectionView {
         }
     }
 
-    /// Ältester angemeldeter Lesestand.
-    /// Löschpfad: entfernt tote Textpostings sofort, unabhängig von Kompaktierungsschwellen.
+    /// `true`, wenn `slot` zurückgezogen ist und kein angemeldeter Lesestand (`>= oldest`)
+    /// ihn mehr sehen kann.
+    fn can_purge_slot(&self, slot: ChunkSlot, oldest: Option<CommitSeq>) -> bool {
+        if !self.vis.is_retired(slot) {
+            return false;
+        }
+        match oldest {
+            None => true,
+            Some(seq) => {
+                self.vis.ins(slot).is_some_and(|ins| ins <= seq) && !self.vis.visible(slot, seq)
+            }
+        }
+    }
+
+    /// Löschpfad (`B-24`, `#A2`): entfernt tote Einträge in Text-, Relations-, Metadaten- und
+    /// ACL-/Taint-Sichten sofort, unabhängig von Kompaktierungsschwellen.
     pub(crate) fn purge_text_now(&self) {
         let oldest = self.oldest_reader();
         let mut st = self.state.write();
         st.text.purge_dead_now(oldest);
         st.relations.purge_dead_now(oldest);
+        let _purged_metadata = st.metadata.purge_dead_now(oldest);
+        st.acl_by_label.retain(|_, bm| {
+            let dead: RoaringBitmap = bm
+                .iter()
+                .filter(|&raw| self.can_purge_slot(ChunkSlot(raw), oldest))
+                .collect();
+            if !dead.is_empty() {
+                *bm -= &dead;
+            }
+            !bm.is_empty()
+        });
+        let dead_no_acl: RoaringBitmap = st
+            .no_acl
+            .iter()
+            .filter(|&raw| self.can_purge_slot(ChunkSlot(raw), oldest))
+            .collect();
+        if !dead_no_acl.is_empty() {
+            st.no_acl -= &dead_no_acl;
+        }
+        let dead_tainted: RoaringBitmap = st
+            .tainted
+            .iter()
+            .filter(|&raw| self.can_purge_slot(ChunkSlot(raw), oldest))
+            .collect();
+        if !dead_tainted.is_empty() {
+            st.tainted -= &dead_tainted;
+        }
+        st.slot_doc
+            .retain(|&slot, _| !self.can_purge_slot(slot, oldest));
     }
 
+    /// Ältester angemeldeter Lesestand.
     pub(crate) fn oldest_reader(&self) -> Option<CommitSeq> {
         self.readers.lock().keys().next().copied()
     }
@@ -783,6 +838,95 @@ mod text_view_tests {
         assert!(view.tail.doc_len(ChunkSlot(0)).is_some());
         view.purge_dead_now(Some(seq(5)));
         assert!(view.tail.doc_len(ChunkSlot(0)).is_none());
+    }
+
+    /// `#A2`: `CollectionView::purge_text_now` bereinigt auch Metadaten und leer gewordene
+    /// `acl_by_label`-Einträge und respektiert dabei aktive ältere Leser.
+    #[test]
+    fn purge_text_now_bereinigt_metadaten_und_acl_labels() {
+        use contextra_store::record::MetadataScalar;
+        use contextra_types::FilterExpr;
+
+        let view = Arc::new(CollectionView::new(
+            TenantId::SYSTEM,
+            CatalogColId(1),
+            GenerationId(0),
+        ));
+        view.vis.record_insert(ChunkSlot(0), seq(1));
+        view.vis.record_insert(ChunkSlot(1), seq(1));
+        {
+            let mut st = view.state.write();
+            st.metadata.insert(
+                ChunkSlot(0),
+                &BTreeMap::from([(
+                    "geheim".to_string(),
+                    MetadataScalar::Str("klartext-aus-view".into()),
+                )]),
+            );
+            st.acl_by_label
+                .entry("nur-geloescht".to_string())
+                .or_default()
+                .insert(0);
+            st.acl_by_label
+                .entry("geteilt".to_string())
+                .or_default()
+                .insert(0);
+            st.acl_by_label
+                .entry("geteilt".to_string())
+                .or_default()
+                .insert(1);
+        }
+
+        view.vis.record_retire(ChunkSlot(0), seq(5));
+        view.state.write().metadata.retire(ChunkSlot(0), seq(5));
+
+        // Ein älterer aktiver Leser hält Metadaten und ACL-Label noch fest.
+        let guard = view.enter(seq(4));
+        view.purge_text_now();
+        {
+            let st = view.state.read();
+            assert!(st.acl_by_label.contains_key("nur-geloescht"));
+            let uni = RoaringBitmap::from_iter([0u32, 1u32]);
+            let hits = st
+                .metadata
+                .eval(
+                    &FilterExpr::Eq {
+                        field: "geheim".into(),
+                        value: serde_json::json!("klartext-aus-view"),
+                    },
+                    &uni,
+                    &|| false,
+                )
+                .unwrap();
+            assert_eq!(hits.iter().collect::<Vec<_>>(), vec![0]);
+        }
+
+        // Nach Freigabe des Lesers verschwinden Metadaten und das leere ACL-Label vollständig.
+        drop(guard);
+        view.purge_text_now();
+        let st = view.state.read();
+        assert!(!st.acl_by_label.contains_key("nur-geloescht"));
+        assert_eq!(
+            st.acl_by_label
+                .get("geteilt")
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>(),
+            vec![1]
+        );
+        let uni = RoaringBitmap::from_iter([0u32, 1u32]);
+        let hits = st
+            .metadata
+            .eval(
+                &FilterExpr::Eq {
+                    field: "geheim".into(),
+                    value: serde_json::json!("klartext-aus-view"),
+                },
+                &uni,
+                &|| false,
+            )
+            .unwrap();
+        assert!(hits.is_empty());
     }
 
     /// `B-24`: `freeze` enthält keine zum Stand `seq` bereits retirten Slots.

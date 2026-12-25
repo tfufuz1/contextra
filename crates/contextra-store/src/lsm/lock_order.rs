@@ -10,12 +10,14 @@
 //! | 50 | [`RANK_REWRITE_GATE`] | `LsmStorage::rewrite_gate` |
 //! | 100 | [`RANK_FLUSH_MUTEX`] | `LsmStorage::flush_mutex` |
 //! | 150 | [`RANK_ERASURE_KERNEL`] | `StoreErasureKernel::state` |
+//! | 250 | [`RANK_KEY_REGISTRY`] | `LsmStorage::key_registry` |
 //! | 350 | [`RANK_CATALOG_MUTEX`] | `LsmStorage::catalog_mutex` |
 //! | 400 | [`RANK_STATE_RWLOCK`] | `LsmStorage::state` |
 //! | 600 | [`RANK_SSTABLES_RWLOCK`] | `LsmStorage::sstables` |
 //! | 700 | [`RANK_MEMTABLE_SHARDS`] | `MemTable::shards` |
 //! | 800 | [`RANK_MANIFEST_MUTEX`] | `Manifest::store` |
 //! | 950 | [`RANK_BLOCK_CACHE`] | `S3FifoCacheBackend::state` |
+//! | 955 | [`RANK_HOLD_COORD`] | `HoldCoordinator::state` |
 //! | 960 | [`RANK_ERASURE_GATE`] | `StoreGate::snap` |
 //! | 970 | [`RANK_SNAPSHOT_REGISTRY`] | `SnapshotRegistry::active` |
 //!
@@ -33,27 +35,31 @@ pub const RANK_COMPACTION_GATE: u32 = 40;
 pub const RANK_REWRITE_GATE: u32 = 50;
 pub const RANK_FLUSH_MUTEX: u32 = 100;
 pub const RANK_ERASURE_KERNEL: u32 = 150;
+pub const RANK_KEY_REGISTRY: u32 = 250;
 pub const RANK_CATALOG_MUTEX: u32 = 350;
 pub const RANK_STATE_RWLOCK: u32 = 400;
 pub const RANK_SSTABLES_RWLOCK: u32 = 600;
 pub const RANK_MEMTABLE_SHARDS: u32 = 700;
 pub const RANK_MANIFEST_MUTEX: u32 = 800;
 pub const RANK_BLOCK_CACHE: u32 = 950;
+pub const RANK_HOLD_COORD: u32 = 955;
 pub const RANK_ERASURE_GATE: u32 = 960;
 pub const RANK_SNAPSHOT_REGISTRY: u32 = 970;
 
 /// Alle Ränge in aufsteigender Reihenfolge.
-pub const ALL_RANKS: [u32; 12] = [
+pub const ALL_RANKS: [u32; 14] = [
     RANK_COMPACTION_GATE,
     RANK_REWRITE_GATE,
     RANK_FLUSH_MUTEX,
     RANK_ERASURE_KERNEL,
+    RANK_KEY_REGISTRY,
     RANK_CATALOG_MUTEX,
     RANK_STATE_RWLOCK,
     RANK_SSTABLES_RWLOCK,
     RANK_MEMTABLE_SHARDS,
     RANK_MANIFEST_MUTEX,
     RANK_BLOCK_CACHE,
+    RANK_HOLD_COORD,
     RANK_ERASURE_GATE,
     RANK_SNAPSHOT_REGISTRY,
 ];
@@ -110,6 +116,14 @@ pub const LOCK_INVENTORY: &[LockInventoryEntry] = &[
         notes: "Serialisiert Erasure-Phasen und Journal-Fortschreibung",
     },
     LockInventoryEntry {
+        name: "LsmStorage::key_registry",
+        rank: RANK_KEY_REGISTRY,
+        is_async: true,
+        held_across_await: true,
+        file_io_under_lock: true,
+        notes: "Serialisiert Subject-DEK-/Hold-DEK-Operationen auf keys/subjects.kdb",
+    },
+    LockInventoryEntry {
         name: "LsmStorage::catalog_mutex",
         rank: RANK_CATALOG_MUTEX,
         is_async: true,
@@ -156,6 +170,14 @@ pub const LOCK_INVENTORY: &[LockInventoryEntry] = &[
         held_across_await: false,
         file_io_under_lock: false,
         notes: "Synchrones Cache-Lock (parking_lot), nie über .await",
+    },
+    LockInventoryEntry {
+        name: "HoldCoordinator::state",
+        rank: RANK_HOLD_COORD,
+        is_async: false,
+        held_across_await: false,
+        file_io_under_lock: false,
+        notes: "Synchrones Hold-Koordinator-Lock (strikt vor StoreGate::snap, nie über .await)",
     },
     LockInventoryEntry {
         name: "StoreGate::snap",

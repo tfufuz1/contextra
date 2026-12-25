@@ -53,6 +53,9 @@ pub const MFW5_MAGIC: &[u8; 4] = b"MFW5";
 pub const MFW5_FORMAT_VERSION: u8 = 2;
 /// Flag für AES-256-GCM-SIV-verkettete Frames (`SPEC §6.3`).
 pub const MFW5_FLAG_ENCRYPTED: u8 = 0x01;
+/// Flag für HKDF-abgeleiteten Domänenschlüssel (`Domain::Wal`, `B-304`, `D-229`).
+/// Nur zusammen mit [`MFW5_FLAG_ENCRYPTED`] gültig (`0x03`).
+pub const MFW5_FLAG_DERIVED_WAL_KEY: u8 = 0x02;
 /// Exakte Header-Größe in Bytes.
 pub const MFW5_HEADER_LEN: usize = 24;
 /// Frame-Sync-Marker (`SPEC §6.3`).
@@ -147,6 +150,8 @@ pub struct OpenReport {
     pub orphan_derived_quarantined: u64,
     /// Anzahl `ReplacedSyncOpen`-Fehler beim Öffnen (`B-55c`).
     pub replaced_sync_open_total: u64,
+    /// Beim Öffnen nach dem WAL-Replay eingesammelte verwaiste Dokument-DEKs (`D-229` §3).
+    pub orphan_deks_collected: u64,
 }
 
 impl Default for OpenReport {
@@ -168,6 +173,7 @@ impl Default for OpenReport {
             derived_segments_degraded_total: 0,
             orphan_derived_quarantined: 0,
             replaced_sync_open_total: 0,
+            orphan_deks_collected: 0,
         }
     }
 }
@@ -198,6 +204,11 @@ impl Mfw5Header {
     /// Prüft, ob das Segment AES-256-GCM-SIV-verschlüsselt ist.
     pub const fn is_encrypted(self) -> bool {
         (self.flags & MFW5_FLAG_ENCRYPTED) != 0
+    }
+
+    /// Prüft, ob das Segment den abgeleiteten WAL-Domänenschlüssel (`Domain::Wal`) nutzt (`B-304`).
+    pub const fn uses_derived_wal_key(self) -> bool {
+        (self.flags & MFW5_FLAG_DERIVED_WAL_KEY) != 0
     }
 
     /// Serialisiert den 24-Byte-Header inklusive `hdr_crc`.
@@ -234,10 +245,17 @@ impl Mfw5Header {
             });
         }
         let flags = buf[5];
-        if (flags & !MFW5_FLAG_ENCRYPTED) != 0 {
+        let known_flags = MFW5_FLAG_ENCRYPTED | MFW5_FLAG_DERIVED_WAL_KEY;
+        if (flags & !known_flags) != 0 {
             return Err(ContextraError::wal_corruption(
                 5,
                 format!("unknown MFW5 header flags: {flags:#x}"),
+            ));
+        }
+        if (flags & MFW5_FLAG_DERIVED_WAL_KEY) != 0 && (flags & MFW5_FLAG_ENCRYPTED) == 0 {
+            return Err(ContextraError::wal_corruption(
+                5,
+                format!("invalid MFW5 header flags (derived key without encrypted): {flags:#x}"),
             ));
         }
         let rsv = u16::from_le_bytes([buf[6], buf[7]]);
@@ -292,6 +310,11 @@ fn header_crc(buf: &[u8; MFW5_HEADER_LEN]) -> u32 {
     h.update(&buf[0..16]);
     h.update(&buf[20..24]);
     h.finalize()
+}
+
+/// Leitet den WAL-Domänenschlüssel (`Domain::Wal`) aus dem Store-DEK ab (`B-304`, `D-229`).
+pub fn derive_wal_key(km: &KeyManager) -> Result<KeyManager> {
+    Ok(km.domain_key(contextra_crypto::Domain::Wal)?)
 }
 
 /// Kodiert den unverschlüsselten Payload `[commit_seq | commit_unix_ms | op_count | ops..]`.
@@ -387,6 +410,20 @@ pub fn encode_batch_payload(batch: &DurableBatch) -> Result<Vec<u8>> {
             WalOp::KvDelete { key } => {
                 out.push(0x06);
                 write_bytes_u32(&mut out, key)?;
+            }
+            WalOp::PutSealedVector {
+                tenant,
+                col,
+                slot,
+                dim,
+                sealed_bytes,
+            } => {
+                out.push(0x07);
+                out.extend_from_slice(&tenant.as_u64().to_le_bytes());
+                out.extend_from_slice(&col.as_u32().to_le_bytes());
+                out.extend_from_slice(&slot.as_u32().to_le_bytes());
+                out.extend_from_slice(&dim.to_le_bytes());
+                write_bytes_u32(&mut out, sealed_bytes)?;
             }
         }
     }
@@ -508,6 +545,20 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
             0x06 => {
                 let key = Bytes::copy_from_slice(cur.read_bytes_u32()?);
                 WalOp::KvDelete { key }
+            }
+            0x07 => {
+                let tenant = TenantId(cur.read_u64_le()?);
+                let col = CatalogColId(cur.read_u32_le()?);
+                let slot = ChunkSlot(cur.read_u32_le()?);
+                let dim = cur.read_u32_le()?;
+                let sealed_bytes = Bytes::copy_from_slice(cur.read_bytes_u32()?);
+                WalOp::PutSealedVector {
+                    tenant,
+                    col,
+                    slot,
+                    dim,
+                    sealed_bytes,
+                }
             }
             other => {
                 return Err(ContextraError::wal_corruption(
@@ -1231,6 +1282,12 @@ impl Mfw5SegmentReader {
             ));
         }
 
+        let effective_key = match key_manager {
+            Some(km) if header.uses_derived_wal_key() => Some(Arc::new(derive_wal_key(km)?)),
+            Some(km) => Some(Arc::clone(km)),
+            None => None,
+        };
+
         let report = Mfw5ReplayReport {
             valid_end_offset: MFW5_HEADER_LEN as u64,
             last_tag: initial_prev_tag,
@@ -1243,7 +1300,7 @@ impl Mfw5SegmentReader {
             path: seg_path.to_path_buf(),
             file,
             quarantine_dir: quarantine_dir.to_path_buf(),
-            key_manager: key_manager.cloned(),
+            key_manager: effective_key,
             tail_policy,
             durability_mode,
             min_expected_seq,
@@ -1707,6 +1764,13 @@ where
     let mut hdr_buf = [0u8; MFW5_HEADER_LEN];
     vfs_read_exact_at(&*file, 0, &mut hdr_buf)?;
     let header = Mfw5Header::decode(&hdr_buf)?;
+    let derived_key = match key_manager {
+        Some(km) if header.uses_derived_wal_key() => Some(derive_wal_key(km)?),
+        _ => None,
+    };
+    let effective_key = derived_key
+        .as_ref()
+        .or_else(|| key_manager.map(Arc::as_ref));
     let mut prev_tag = initial_prev_tag;
     let mut buf = Vec::with_capacity(STREAM_READ_CHUNK_BYTES);
     let mut read_chunk = vec![0u8; STREAM_READ_CHUNK_BYTES];
@@ -1748,13 +1812,7 @@ where
                 }
             }
         }
-        let check = inspect_frame_slice(
-            &buf,
-            header,
-            offset,
-            &prev_tag,
-            key_manager.map(Arc::as_ref),
-        );
+        let check = inspect_frame_slice(&buf, header, offset, &prev_tag, effective_key);
         let check = if matches!(check, FrameCheck::CleanEof)
             && !buf.is_empty()
             && !eof_reached
@@ -2960,5 +3018,191 @@ mod tests {
         assert!(u128::from(rep.decode_elapsed_ns) <= elapsed.as_nanos());
         #[cfg(not(debug_assertions))]
         assert!(elapsed.as_millis() < 500, "Replay dauerte {elapsed:?}");
+    }
+
+    #[test]
+    fn put_sealed_vector_payload_roundtrip() {
+        let batch = DurableBatch {
+            commit_seq: CommitSeq::from_wire(7),
+            commit_unix_ms: 1_700_000_000_000,
+            ops: vec![WalOp::PutSealedVector {
+                tenant: TenantId(2),
+                col: CatalogColId(5),
+                slot: ChunkSlot(11),
+                dim: 8,
+                sealed_bytes: Bytes::from_static(b"\x81sealed-vector-envelope"),
+            }],
+            applied_bytes: 0,
+        };
+        let encoded = encode_batch_payload(&batch).unwrap();
+        let decoded = decode_batch_payload(&encoded, 0).unwrap();
+        assert_eq!(decoded.commit_seq, batch.commit_seq);
+        assert_eq!(decoded.commit_unix_ms, batch.commit_unix_ms);
+        assert_eq!(decoded.ops, batch.ops);
+    }
+
+    /// `B-304` / `D-229`: WAL-Domänentrennung über Flag `0x03` (`Domain::Wal`),
+    /// Rückwärtskompatibilität für Bestands-WAL mit `0x01`, Ablehnung von `0x02` ohne `0x01`.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[test]
+    fn wal_domain_key_separation_flag_0x03_legacy_0x01_and_invalid_0x02() {
+        let dir = tempfile::tempdir().unwrap();
+        let qdir = dir.path().join("wal.quarantine");
+        let io = crate::io_seam::StoreEnv::system().io;
+        let store_km = Arc::new(KeyManager::try_new("top-secret", b"salt-b304-domain").unwrap());
+        let wal_km = derive_wal_key(&store_km).unwrap();
+        let boot_random = [0x99u8; 8];
+
+        // 1. Flag 0x03: verschlüsselt mit `Domain::Wal`.
+        let seg_new = dir.path().join("wal_000001.wal");
+        let hdr_new = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: MFW5_FLAG_ENCRYPTED | MFW5_FLAG_DERIVED_WAL_KEY,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 1,
+        };
+        assert_eq!(hdr_new.flags, 0x03);
+        assert!(hdr_new.is_encrypted());
+        assert!(hdr_new.uses_derived_wal_key());
+        assert_eq!(Mfw5Header::decode(&hdr_new.encode()).unwrap(), hdr_new);
+
+        let b1 = sample_batch(1, 1_000);
+        let b2 = sample_batch(2, 1_005);
+        let (f1, tag1) = encode_frame(
+            &b1,
+            FrameSite::after_confirmed(1, MFW5_HEADER_LEN as u64, &[0u8; 16]),
+            &boot_random,
+            0,
+            Some(&wal_km),
+        )
+        .unwrap();
+        let off2 = MFW5_HEADER_LEN as u64 + f1.len() as u64;
+        let (f2, tag2) = encode_frame(
+            &b2,
+            FrameSite::after_confirmed(1, off2, &tag1),
+            &boot_random,
+            1,
+            Some(&wal_km),
+        )
+        .unwrap();
+
+        // Entschlüsselung mit rohem Store-DEK scheitert; mit `Domain::Wal` gelingt sie.
+        assert!(matches!(
+            inspect_frame_slice(
+                &f1,
+                hdr_new,
+                MFW5_HEADER_LEN as u64,
+                &[0u8; 16],
+                Some(&store_km),
+            ),
+            FrameCheck::Damaged(_)
+        ));
+        assert!(matches!(
+            inspect_frame_slice(
+                &f1,
+                hdr_new,
+                MFW5_HEADER_LEN as u64,
+                &[0u8; 16],
+                Some(&wal_km),
+            ),
+            FrameCheck::Valid { .. }
+        ));
+
+        {
+            let mut f = std::fs::File::create(&seg_new).unwrap();
+            f.write_all(&hdr_new.encode()).unwrap();
+            f.write_all(&f1).unwrap();
+            f.write_all(&f2).unwrap();
+        }
+
+        // Streaming-Replay und Readonly-Scan leiten `Domain::Wal` aus dem Store-DEK ab.
+        let mut replayed = Vec::new();
+        let (decoded_hdr, rep) = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system(),
+            &seg_new,
+            &qdir,
+            Some(&store_km),
+            WalTailPolicy::Fail,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |b| {
+                replayed.push(b);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(decoded_hdr, hdr_new);
+        assert_eq!(replayed.len(), 2);
+        assert_eq!(rep.last_tag, tag2);
+
+        let mut scanned = 0u64;
+        let scan_tag = scan_segment_readonly(&io, &seg_new, Some(&store_km), [0u8; 16], |_| {
+            scanned += 1;
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(scanned, 2);
+        assert_eq!(scan_tag, tag2);
+
+        // 2. Alt-WAL mit Flag 0x01 (roher Store-DEK) bleibt rückwärtskompatibel lesbar.
+        let seg_old = dir.path().join("wal_000002.wal");
+        let hdr_old = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: MFW5_FLAG_ENCRYPTED,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 2,
+        };
+        assert!(!hdr_old.uses_derived_wal_key());
+        let (f_old, tag_old) = encode_frame(
+            &b1,
+            FrameSite::after_confirmed(2, MFW5_HEADER_LEN as u64, &[0u8; 16]),
+            &boot_random,
+            0,
+            Some(&store_km),
+        )
+        .unwrap();
+        {
+            let mut f = std::fs::File::create(&seg_old).unwrap();
+            f.write_all(&hdr_old.encode()).unwrap();
+            f.write_all(&f_old).unwrap();
+        }
+        let mut old_replayed = Vec::new();
+        let (_, old_rep) = replay_segment_streaming(
+            &crate::io_seam::StoreEnv::system(),
+            &seg_old,
+            &qdir,
+            Some(&store_km),
+            WalTailPolicy::Fail,
+            DurabilityMode::Synced,
+            CommitSeq::from_wire(1),
+            [0u8; 16],
+            |b| {
+                old_replayed.push(b);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(old_replayed.len(), 1);
+        assert_eq!(old_rep.last_tag, tag_old);
+
+        let mut old_scanned = 0u64;
+        let old_scan_tag = scan_segment_readonly(&io, &seg_old, Some(&store_km), [0u8; 16], |_| {
+            old_scanned += 1;
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(old_scanned, 1);
+        assert_eq!(old_scan_tag, tag_old);
+
+        // 3. Flag 0x02 ohne 0x01 wird fail-closed abgelehnt.
+        let bad_hdr = Mfw5Header {
+            version: MFW5_FORMAT_VERSION,
+            flags: MFW5_FLAG_DERIVED_WAL_KEY,
+            first_seq: CommitSeq::from_wire(1),
+            seg_id: 3,
+        };
+        let err = Mfw5Header::decode(&bad_hdr.encode()).unwrap_err();
+        assert!(matches!(err, ContextraError::WalCorruption(..)), "{err:?}");
     }
 }

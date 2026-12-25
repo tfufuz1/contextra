@@ -63,6 +63,7 @@ pub(crate) fn check_replayable(ops: &[WalOp], commit_seq: u64) -> Result<()> {
             WalOp::PutManifest { manifest_bytes, .. } => manifest_bytes.len(),
             WalOp::KvPut { value, .. } => value.len(),
             WalOp::PutVector { values, .. } => crate::record::vector_encoded_len(values.len()),
+            WalOp::PutSealedVector { sealed_bytes, .. } => sealed_bytes.len(),
             WalOp::Retire { .. } | WalOp::KvDelete { .. } => 0,
         };
         if key_len > MAX_KEY_SIZE || value_len > MAX_STORED_VALUE_SIZE {
@@ -82,6 +83,7 @@ fn encoded_op_len(op: &WalOp) -> usize {
     match op {
         WalOp::PutRecord { record_bytes, .. } => record_bytes.len().saturating_add(29),
         WalOp::PutVector { values, .. } => values.len().saturating_mul(4).saturating_add(25),
+        WalOp::PutSealedVector { sealed_bytes, .. } => sealed_bytes.len().saturating_add(25),
         WalOp::Retire { .. } => 25,
         WalOp::PutManifest {
             doc_key,
@@ -112,6 +114,7 @@ pub(crate) fn validate_ops(ops: &[WalOp]) -> Result<()> {
             WalOp::PutVector { values, .. } => {
                 validate_value_len(crate::record::vector_encoded_len(values.len()))?;
             }
+            WalOp::PutSealedVector { sealed_bytes, .. } => validate_value(sealed_bytes)?,
             WalOp::Retire { .. } | WalOp::KvDelete { .. } => {}
         }
         payload = payload.saturating_add(encoded_op_len(op));
@@ -151,6 +154,13 @@ mod tests {
                 slot,
                 dim: 3,
                 values: vec![1.0, 2.0, 3.0],
+            },
+            WalOp::PutSealedVector {
+                tenant,
+                col,
+                slot,
+                dim: 3,
+                sealed_bytes: bytes.clone(),
             },
             WalOp::Retire {
                 tenant,

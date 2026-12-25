@@ -403,12 +403,11 @@ async fn assert_positive_controls(disk: &Disk, store: &LsmStorage, encrypted: bo
         assert!(has("Term", &|f| f.starts_with(dir)), "{dir}: {found:?}");
     }
     if encrypted {
-        // Außerhalb der bewusst im Klartext abgelegten Dateien darf nichts lesbar sein. Der
-        // Index-Snapshot ist ausgenommen: Er sind die Bytes des Appliers, der Store schreibt
-        // sie unverändert (`B-596`).
+        // Außerhalb der bewusst als unlesbar abgelegten Opaque-Dateien darf nichts im Klartext
+        // lesbar sein (auch `hnsw-*.bin` ist unter dem Store-DEK versiegelt, `B-596`).
         let plain: Vec<_> = found
             .iter()
-            .filter(|(f, _)| !f.contains("opaque") && !f.starts_with("hnsw-"))
+            .filter(|(f, _)| !f.contains("opaque"))
             .collect();
         assert!(
             plain.is_empty(),
@@ -873,10 +872,9 @@ async fn crash_leftover_temps_in_every_directory_are_removed() {
     crash_temps(true).await;
 }
 
-/// `B-596`: Der Index-Snapshot (`hnsw-*.bin`) wird mit den Bytes des Appliers geschrieben,
-/// ohne Verschlüsselung durch den Store. Heute liefert kein Produkt-Applier einen Snapshot.
+/// `B-596`: Der Index-Snapshot (`hnsw-*.bin`) wird im verschlüsselten Store unter dem
+/// Store-DEK versiegelt abgelegt (`AP3-6`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "B-596: Index-Snapshot liegt im verschlüsselten Store im Klartext"]
 async fn encrypted_index_snapshot_is_not_stored_in_plaintext() {
     let disk = Disk::new();
     let store = filled(&disk, true).await;

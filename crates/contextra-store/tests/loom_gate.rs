@@ -7,8 +7,10 @@
 
 #![cfg(contextra_loom)]
 
-use contextra_ports::gate::GateDecision;
-use contextra_store::loom_api::GateModel;
+use contextra_ports::gate::{DiscardRule, GateDecision};
+use contextra_store::loom_api::{
+    DocHoldState, EraseHoldDecision, GateModel, HoldCoordError, HoldRaceModel,
+};
 use loom::sync::atomic::{AtomicBool, Ordering};
 use loom::sync::Arc;
 use loom::thread;
@@ -190,5 +192,162 @@ fn loom_merge_flush_sweep_and_pending_drain_preserve_manifest_files() {
                 "Manifest-Segment {id} fehlt in data_dir"
             );
         }
+    });
+}
+
+/// AP4-Loom-Gate 1: `set_hold` vs. `erase` + Leser auf dem echten `HoldCoordinator` + `StoreGate`.
+///
+/// Invarianten:
+/// - Niemals `hold_confirmed && erase_purged`.
+/// - Bei `hold_confirmed && erase_finished` immer `DocHoldState::Restricted`,
+///   `GateDecision::Restricted` und `DiscardRule::Keep`.
+#[test]
+fn loom_set_hold_vs_erase_never_purges_confirmed_hold() {
+    builder().check(|| {
+        let model = Arc::new(HoldRaceModel::new());
+        let hold_confirmed = Arc::new(AtomicBool::new(false));
+        let erase_purged = Arc::new(AtomicBool::new(false));
+        let erase_restricted = Arc::new(AtomicBool::new(false));
+        let erase_finished = Arc::new(AtomicBool::new(false));
+        let doc_key = b"t:1:doc:42";
+
+        // Thread 1: `set_hold` (begin_hold -> commit_hold).
+        let h_model = Arc::clone(&model);
+        let h_confirmed = Arc::clone(&hold_confirmed);
+        let hold_t = thread::spawn(move || match h_model.begin_hold(doc_key, "hold-1") {
+            Ok(token) => {
+                h_model.commit_hold(doc_key, token).unwrap();
+                h_confirmed.store(true, Ordering::Release);
+            }
+            Err(HoldCoordError::AlreadyErasing) => {}
+            Err(other) => panic!("unerwarteter begin_hold-Fehler: {other:?}"),
+        });
+
+        // Thread 2: `erase` (gate_and_decide_erase mit Warten bei HoldRekeying).
+        let e_model = Arc::clone(&model);
+        let e_purged = Arc::clone(&erase_purged);
+        let e_restricted = Arc::clone(&erase_restricted);
+        let e_finished = Arc::clone(&erase_finished);
+        let erase_t = thread::spawn(move || loop {
+            match e_model.gate_and_decide_erase(doc_key, 1) {
+                EraseHoldDecision::RetryAfterHold => {
+                    e_model.wait_while_rekeying(doc_key);
+                }
+                EraseHoldDecision::ProceedToPurge => {
+                    e_model.finish_purge(doc_key, 1).unwrap();
+                    e_purged.store(true, Ordering::Release);
+                    e_finished.store(true, Ordering::Release);
+                    break;
+                }
+                EraseHoldDecision::Restricted { hold_ids } => {
+                    assert!(hold_ids.contains("hold-1"));
+                    e_restricted.store(true, Ordering::Release);
+                    e_finished.store(true, Ordering::Release);
+                    break;
+                }
+                EraseHoldDecision::AlreadyPurged => {
+                    panic!("unerwartetes AlreadyPurged");
+                }
+            }
+        });
+
+        // Thread 3: Leser auf `StoreGate`.
+        let r_model = Arc::clone(&model);
+        let r_confirmed = Arc::clone(&hold_confirmed);
+        let r_finished = Arc::clone(&erase_finished);
+        let reader_t = thread::spawn(move || {
+            if r_confirmed.load(Ordering::Acquire) && r_finished.load(Ordering::Acquire) {
+                assert_eq!(r_model.gate_check(doc_key), GateDecision::Restricted);
+                assert_eq!(r_model.gate_discard_rule(doc_key, 1), DiscardRule::Keep);
+            } else {
+                let dec = r_model.gate_check(doc_key);
+                let rule = r_model.gate_discard_rule(doc_key, 1);
+                if dec == GateDecision::Restricted {
+                    assert_eq!(rule, DiscardRule::Keep);
+                }
+            }
+        });
+
+        hold_t.join().unwrap();
+        erase_t.join().unwrap();
+        reader_t.join().unwrap();
+
+        let confirmed = hold_confirmed.load(Ordering::Acquire);
+        let purged = erase_purged.load(Ordering::Acquire);
+        let restricted = erase_restricted.load(Ordering::Acquire);
+        let finished = erase_finished.load(Ordering::Acquire);
+        assert!(finished, "erase muss immer abschliessen");
+        assert!(
+            !(confirmed && purged),
+            "bestaetigter Legal Hold darf niemals physisch bereinigt werden"
+        );
+        if confirmed {
+            assert!(restricted, "bestaetigter Hold muss Restricted erzwingen");
+            assert!(matches!(
+                model.doc_state(doc_key),
+                DocHoldState::Restricted { .. }
+            ));
+            assert_eq!(model.gate_check(doc_key), GateDecision::Restricted);
+            assert_eq!(model.gate_discard_rule(doc_key, 1), DiscardRule::Keep);
+        } else {
+            assert!(purged, "abgelehnter Hold muss Purge erlauben");
+            assert_eq!(model.doc_state(doc_key), DocHoldState::Purged);
+            assert_eq!(model.gate_check(doc_key), GateDecision::Erased);
+            assert_eq!(model.gate_discard_rule(doc_key, 1), DiscardRule::MayDrop);
+        }
+    });
+}
+
+/// AP4-Loom-Gate 2: Abbruch/Crash während `begin_hold` (`abort_hold`) gegen paralleles `erase`.
+///
+/// Invarianten:
+/// - Kein Deadlock (wartendes `erase` wird geweckt).
+/// - Kein falsches `Restricted`: `erase` schliesst konsistent mit `Purged` ab.
+#[test]
+fn loom_abort_hold_crash_lets_erase_stay_consistent() {
+    builder().check(|| {
+        let model = Arc::new(HoldRaceModel::new());
+        let erase_purged = Arc::new(AtomicBool::new(false));
+        let doc_key = b"t:1:doc:abort";
+
+        // Thread 1: `begin_hold` -> `abort_hold` (simuliert Rekey-Fehler/Rollback).
+        let h_model = Arc::clone(&model);
+        let hold_t = thread::spawn(move || match h_model.begin_hold(doc_key, "hold-abort") {
+            Ok(token) => {
+                h_model.abort_hold(doc_key, token).unwrap();
+            }
+            Err(HoldCoordError::AlreadyErasing) => {}
+            Err(other) => panic!("unerwarteter begin_hold-Fehler: {other:?}"),
+        });
+
+        // Thread 2: `erase` wartet bei HoldRekeying und bereinigt konsistent nach dem Abort.
+        let e_model = Arc::clone(&model);
+        let e_purged = Arc::clone(&erase_purged);
+        let erase_t = thread::spawn(move || loop {
+            match e_model.gate_and_decide_erase(doc_key, 2) {
+                EraseHoldDecision::RetryAfterHold => {
+                    e_model.wait_while_rekeying(doc_key);
+                }
+                EraseHoldDecision::ProceedToPurge => {
+                    e_model.finish_purge(doc_key, 2).unwrap();
+                    e_purged.store(true, Ordering::Release);
+                    break;
+                }
+                EraseHoldDecision::Restricted { hold_ids } => {
+                    panic!("abgebrochener Hold darf kein Restricted erzeugen: {hold_ids:?}");
+                }
+                EraseHoldDecision::AlreadyPurged => {
+                    panic!("unerwartetes AlreadyPurged");
+                }
+            }
+        });
+
+        hold_t.join().unwrap();
+        erase_t.join().unwrap();
+
+        assert!(erase_purged.load(Ordering::Acquire));
+        assert_eq!(model.doc_state(doc_key), DocHoldState::Purged);
+        assert_eq!(model.gate_check(doc_key), GateDecision::Erased);
+        assert_eq!(model.gate_discard_rule(doc_key, 2), DiscardRule::MayDrop);
     });
 }

@@ -10,8 +10,11 @@ use super::validate_key;
 use crate::memtable::MemTable;
 use crate::sstable::SstableReader;
 use bytes::Bytes;
+use contextra_crypto::SubjectKeyStore;
 use contextra_ports::gate::ReadGate;
-use contextra_types::{CommitSeq, Result, Seq, TxId, TOMBSTONE_BIT};
+use contextra_types::{
+    CatalogColId, CommitSeq, ContextraError, DocKey, Result, Seq, TenantId, TxId, TOMBSTONE_BIT,
+};
 use std::sync::Arc;
 
 /// Gleichzeitige Blocklesezugriffe je SSTable (`D-196` Nr. 1).
@@ -28,6 +31,7 @@ pub struct BatchReader {
     /// Neueste zuerst.
     ssts: Vec<Arc<SstableReader>>,
     gate: Arc<crate::erasure::gate::StoreGate>,
+    key_registry: Option<Arc<parking_lot::Mutex<SubjectKeyStore>>>,
     seq: u64,
     last_tx: u64,
 }
@@ -45,6 +49,7 @@ impl LsmStorage {
                 .collect(),
             ssts: sstables.iter().rev().cloned().collect(),
             gate: Arc::clone(self.erasure.gate_ref()),
+            key_registry: self.key_registry.as_ref().map(|r| r.store()),
             seq: (max_seq & !TOMBSTONE_BIT).min(visible),
             last_tx: visible,
         }
@@ -122,6 +127,42 @@ impl BatchReader {
             pending = open;
         }
         Ok(results)
+    }
+
+    /// Öffnet einen Stapel gespeicherter Vektoren synchron (unversiegelt `0x01` oder versiegelt
+    /// `0x81`, `D-229`). Hält die `parking_lot`-Sperre der Registratur nur kurz und niemals über
+    /// `.await`, damit der Aufruf auf dem `ComputePool` und im 1-Kern-Bypass sicher ist.
+    ///
+    /// # Fehler
+    /// `CapabilityUnsupported` bei versiegelten Werten ohne Registratur; `Storage`/`Crypto` bei
+    /// unlesbarer Schlüsseldatei. Fehler einzelner Vektoren stehen in der Ergebnisliste.
+    pub fn open_vectors_sync(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        items: &[(DocKey, Bytes)],
+    ) -> Result<Vec<Result<super::doc_keys::OpenedVector>>> {
+        if !items
+            .iter()
+            .any(|(_, v)| v.first() == Some(&crate::record::SEALED_VALUE_VERSION))
+        {
+            return Ok(items
+                .iter()
+                .map(|(_, v)| {
+                    let mut out = Vec::new();
+                    let dim = crate::record::decode_vector_into(v, &mut out)?;
+                    Ok((dim, out))
+                })
+                .collect());
+        }
+        let store = self.key_registry.as_ref().ok_or_else(|| {
+            ContextraError::capability_unsupported(
+                "document_dek",
+                "Store ohne Schlüsselregistratur (unverschlüsselt oder keys.hdr v1)",
+            )
+        })?;
+        let guard = store.lock();
+        super::doc_keys::DocumentCrypto::from_store(&guard).open_vectors(tenant, col, items)
     }
 
     fn visible(&self, key: &[u8], seq: u64) -> bool {

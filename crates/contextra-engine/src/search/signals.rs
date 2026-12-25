@@ -125,6 +125,7 @@ pub fn run_vector_signal(
     // ef_search großzügig: die Kandidaten werden danach fusioniert, Recall geht vor Latenz.
     let source = stored.map(|batch| StoreRescoreReader {
         batch,
+        view: &scope.view,
         gate: &scope.gate,
         tenant: scope.view.tenant,
         col: scope.view.col,

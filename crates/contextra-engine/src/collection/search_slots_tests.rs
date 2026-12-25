@@ -495,7 +495,7 @@ async fn cutover_zwischen_pin_und_sicht_in_slot_owners_ist_konflikt() {
     assert_eq!(gen, GenerationId(1));
     let owners = col.slot_owners(gen, &slots).await.unwrap();
     assert_eq!(owners.len(), 1);
-    let ops = col.slot_ops(gen, &slots, owners).await.unwrap();
+    let (ops, _) = col.slot_ops(gen, &slots, owners).await.unwrap();
     assert!(!ops.is_empty(), "leere Ops nach Cutover (Löschlücke!)");
 }
 
@@ -939,9 +939,11 @@ async fn rescore_liest_vektoren_aus_dem_store() {
     col.insert(write).await.unwrap();
     let batch = col.storage.open_batch_reader(u64::MAX).await;
     let gate = crate::erasure::ErasureGate::default();
+    let view = col.applier.view(col.tenant, col.col).unwrap();
     let reader = |dim| crate::search::rescore::StoreRescoreReader {
         batch: &batch,
         gate: &gate,
+        view: &view,
         tenant: col.tenant,
         col: col.col,
         gen: col.current_gen(),

@@ -22,8 +22,35 @@ use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-/// Registratur eines Stores mit `keys.hdr` v2. Die Sperre hält auch die Verankerung zusammen.
-pub(super) type KeyRegistry = Arc<Mutex<SubjectKeyStore>>;
+/// Registratur eines Stores mit `keys.hdr` v2 (`D-229`).
+///
+/// Trennt die asynchrone Rotationssperre (`rotation_lock`, nur über `.await` für
+/// `anchor_pending`, Passphrasenwechsel und Widerruf) von der kurzen synchronen Sperre
+/// (`store`, niemals über `.await` gehalten), damit sowohl `spawn_blocking` als auch
+/// [`super::batch_read::BatchReader::open_vectors_sync`] auf dem `ComputePool` und im
+/// 1-Kern-Bypass sicher entschlüsseln können.
+#[derive(Clone)]
+pub(super) struct KeyRegistry {
+    rotation_lock: Arc<Mutex<()>>,
+    store: Arc<parking_lot::Mutex<SubjectKeyStore>>,
+}
+
+impl KeyRegistry {
+    pub(super) fn new(store: SubjectKeyStore) -> Self {
+        Self {
+            rotation_lock: Arc::new(Mutex::new(())),
+            store: Arc::new(parking_lot::Mutex::new(store)),
+        }
+    }
+
+    pub(super) fn store(&self) -> Arc<parking_lot::Mutex<SubjectKeyStore>> {
+        Arc::clone(&self.store)
+    }
+
+    pub(super) async fn lock_rotation(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.rotation_lock).lock_owned().await
+    }
+}
 
 /// Ergebnis des Öffnens eines verschlüsselten Stores.
 pub(super) struct StoreKeys {
@@ -122,7 +149,7 @@ fn with_registry(registry: SubjectKeyStore, store_id: [u8; 16]) -> Result<StoreK
     let key_manager = Arc::new(registry.store_key_manager()?);
     Ok(StoreKeys {
         key_manager,
-        registry: Some(Arc::new(Mutex::new(registry))),
+        registry: Some(KeyRegistry::new(registry)),
         store_id: Some(store_id),
     })
 }
@@ -134,8 +161,19 @@ fn with_registry(registry: SubjectKeyStore, store_id: [u8; 16]) -> Result<StoreK
 /// Fehler des `MANIFEST` oder der Schlüsseldateien; die Rotation bleibt dann für das nächste
 /// Öffnen stehen.
 pub(super) async fn anchor_pending(registry: &KeyRegistry, manifest: &Manifest) -> Result<()> {
-    let mut guard = Arc::clone(registry).lock_owned().await;
-    let Some(epoch) = guard.pending_rotation().map(|r| r.epoch_kek_id()) else {
+    let _rotation = registry.lock_rotation().await;
+    anchor_pending_locked(&registry.store(), manifest).await
+}
+
+async fn anchor_pending_locked(
+    store: &Arc<parking_lot::Mutex<SubjectKeyStore>>,
+    manifest: &Manifest,
+) -> Result<()> {
+    let epoch = {
+        let mut guard = store.lock();
+        guard.pending_rotation().map(|r| r.epoch_kek_id())
+    };
+    let Some(epoch) = epoch else {
         return Ok(());
     };
     let epoch = NonZeroU64::new(epoch)
@@ -143,7 +181,9 @@ pub(super) async fn anchor_pending(registry: &KeyRegistry, manifest: &Manifest) 
     manifest
         .publish(ManifestEdit::default().epoch_kek_id(epoch))
         .await?;
+    let store = Arc::clone(store);
     blocking(move || {
+        let mut guard = store.lock();
         if let Some(rotation) = guard.pending_rotation() {
             // Das `MANIFEST` mit dieser Epoche ist oben dauerhaft geworden.
             rotation
@@ -183,9 +223,12 @@ impl LsmStorage {
             .await;
         };
         // Rest eines früheren Wechsels zuerst, sonst nimmt die Registratur nichts an.
-        anchor_pending(registry, &self.manifest).await?;
-        let mut guard = Arc::clone(registry).lock_owned().await;
+        let _rotation = registry.lock_rotation().await;
+        let store = registry.store();
+        anchor_pending_locked(&store, &self.manifest).await?;
+        let store_for_change = Arc::clone(&store);
         blocking(move || {
+            let mut guard = store_for_change.lock();
             guard.verify_passphrase(&old)?;
             match guard.change_passphrase(&new) {
                 Ok(_pending) => Ok(()),
@@ -194,7 +237,7 @@ impl LsmStorage {
             }
         })
         .await?;
-        anchor_pending(registry, &self.manifest)
+        anchor_pending_locked(&store, &self.manifest)
             .await
             .map_err(|e| outcome_unknown(&e))
     }

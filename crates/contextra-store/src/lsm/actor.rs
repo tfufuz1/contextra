@@ -21,7 +21,8 @@ use crate::memtable::MemTable;
 use crate::time_index::TimeIndex;
 use crate::txn::SnapshotRegistry;
 use crate::wal::mfw5::{
-    encode_frame, FrameSite, Mfw5Header, WalCheckpoint, MFW5_FLAG_ENCRYPTED, MFW5_FORMAT_VERSION,
+    derive_wal_key, encode_frame, FrameSite, Mfw5Header, WalCheckpoint, MFW5_FLAG_DERIVED_WAL_KEY,
+    MFW5_FLAG_ENCRYPTED, MFW5_FORMAT_VERSION,
 };
 use bytes::Bytes;
 use contextra_crypto::KeyManager;
@@ -429,6 +430,12 @@ impl Mfw5PipelineHandle {
         let mut boot_random = [0u8; 8];
         init.entropy.fill_key_bytes(&mut boot_random)?;
 
+        let wal_key = init
+            .key_manager
+            .as_deref()
+            .map(derive_wal_key)
+            .transpose()?;
+
         let in_flight_commits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let writer_ctx = WalWriterActorCtx {
             rx,
@@ -436,7 +443,7 @@ impl Mfw5PipelineHandle {
             data_dir: init.data_dir,
             durability_mode: init.durability_mode,
             max_segment_bytes: init.max_segment_bytes.max(4096),
-            key_manager: init.key_manager,
+            wal_key,
             clock: init.clock,
             entropy: init.entropy,
             poisoned_code: Arc::clone(&poisoned_code),
@@ -871,7 +878,8 @@ struct WalWriterActorCtx {
     data_dir: PathBuf,
     durability_mode: DurabilityMode,
     max_segment_bytes: u64,
-    key_manager: Option<Arc<KeyManager>>,
+    /// Einmal beim Spawn aus dem Store-DEK abgeleiteter WAL-Domänenschlüssel (`B-304`, `Domain::Wal`).
+    wal_key: Option<KeyManager>,
     clock: Arc<dyn Clock>,
     entropy: Arc<dyn crate::key_source::KeyMaterialSource>,
     poisoned_code: Arc<AtomicU8>,
@@ -1095,6 +1103,57 @@ impl WalWriterActorCtx {
                                 )?;
                             }
                         }
+                        StagedOp::PutSealedChunk {
+                            tenant,
+                            col,
+                            record_bytes,
+                            vector,
+                        } => {
+                            let meta = txn
+                                .state()
+                                .col(tenant, col)
+                                .ok_or_else(|| col_not_found(tenant, col))?;
+                            crate::record::decode_sealed_value(&record_bytes)?;
+                            if let Some((dim, ref sealed_bytes)) = vector {
+                                let Some((bound_dim, _)) = &meta.fingerprint else {
+                                    return Err(ContextraError::invalid_input(
+                                        "vector without bound embedding fingerprint",
+                                    ));
+                                };
+                                if dim != *bound_dim {
+                                    return Err(ContextraError::EmbeddingDimensionMismatch {
+                                        expected: *bound_dim as usize,
+                                        got: dim as usize,
+                                    });
+                                }
+                                crate::record::decode_sealed_value(sealed_bytes)?;
+                            }
+                            let slot = ChunkSlot(meta.next_slot);
+                            let gen = meta.generation;
+                            assigned_chunks.push((tenant, col, slot));
+                            push(
+                                &mut txn,
+                                WalOp::PutRecord {
+                                    tenant,
+                                    col,
+                                    gen,
+                                    slot,
+                                    record_bytes,
+                                },
+                            )?;
+                            if let Some((dim, sealed_bytes)) = vector {
+                                push(
+                                    &mut txn,
+                                    WalOp::PutSealedVector {
+                                        tenant,
+                                        col,
+                                        slot,
+                                        dim,
+                                        sealed_bytes,
+                                    },
+                                )?;
+                            }
+                        }
                         StagedOp::Retire {
                             tenant,
                             col,
@@ -1118,28 +1177,49 @@ impl WalWriterActorCtx {
                             doc_key,
                             manifest_bytes,
                         } => {
-                            let resolved_bytes = if manifest_bytes.first()
-                                == Some(&crate::record::STAGED_MANIFEST_VERSION)
-                            {
-                                let meta = txn
-                                    .state()
-                                    .col(tenant, col)
-                                    .ok_or_else(|| col_not_found(tenant, col))?;
-                                let staged_manifest =
-                                    crate::record::StagedDocumentManifest::decode(&manifest_bytes)?;
-                                let mut resolved = staged_manifest.resolve(
-                                    tenant,
-                                    col,
-                                    meta.generation,
-                                    &assigned_chunks,
-                                )?;
-                                // Der Store zählt die Version, auch über `DeleteManifest`
-                                // hinweg; das Manifest muss sie tragen, sonst scheitert jede
-                                // spätere FCW-Bedingung (`EX-05`).
-                                resolved.version = txn.state().next_version(tenant, col, &doc_key);
-                                Bytes::from(resolved.encode()?)
-                            } else {
-                                manifest_bytes
+                            let resolved_bytes = match manifest_bytes.first().copied() {
+                                Some(crate::record::STAGED_MANIFEST_VERSION) => {
+                                    let meta = txn
+                                        .state()
+                                        .col(tenant, col)
+                                        .ok_or_else(|| col_not_found(tenant, col))?;
+                                    let staged_manifest =
+                                        crate::record::StagedDocumentManifest::decode(
+                                            &manifest_bytes,
+                                        )?;
+                                    let mut resolved = staged_manifest.resolve(
+                                        tenant,
+                                        col,
+                                        meta.generation,
+                                        &assigned_chunks,
+                                    )?;
+                                    // Der Store zählt die Version, auch über `DeleteManifest`
+                                    // hinweg; das Manifest muss sie tragen, sonst scheitert jede
+                                    // spätere FCW-Bedingung (`EX-05`).
+                                    resolved.version =
+                                        txn.state().next_version(tenant, col, &doc_key);
+                                    Bytes::from(resolved.encode()?)
+                                }
+                                Some(crate::record::STAGED_SEALED_MANIFEST_VERSION) => {
+                                    let meta = txn
+                                        .state()
+                                        .col(tenant, col)
+                                        .ok_or_else(|| col_not_found(tenant, col))?;
+                                    let staged_manifest =
+                                        crate::record::StagedSealedDocumentManifest::decode(
+                                            &manifest_bytes,
+                                        )?;
+                                    let mut resolved = staged_manifest.resolve(
+                                        tenant,
+                                        col,
+                                        meta.generation,
+                                        &assigned_chunks,
+                                    )?;
+                                    resolved.version =
+                                        txn.state().next_version(tenant, col, &doc_key);
+                                    Bytes::from(resolved.encode()?)
+                                }
+                                _ => manifest_bytes,
                             };
                             push(
                                 &mut txn,
@@ -1616,7 +1696,7 @@ fn last_mutation(
     reason = "D-93/none-is-meaning: None heißt \"Schlüssel ohne Collection-Präfix\", der Parsefehler trägt keine weitere Information"
 )]
 fn op_collection(op: &WalOp) -> Option<(TenantId, CatalogColId)> {
-    if let WalOp::PutVector { tenant, col, .. } = op {
+    if let WalOp::PutVector { tenant, col, .. } | WalOp::PutSealedVector { tenant, col, .. } = op {
         return Some((*tenant, *col));
     }
     let key = crate::record::wal_op_key(op)?;
@@ -1864,6 +1944,16 @@ fn estimate_request_bytes(req: &CommitRequest) -> u64 {
                         let v_bytes = vector.as_ref().map_or(0, |(_, vals)| {
                             vals.len().saturating_mul(4).saturating_add(64)
                         });
+                        64 + record_bytes.len() as u64 + v_bytes as u64
+                    }
+                    StagedOp::PutSealedChunk {
+                        record_bytes,
+                        vector,
+                        ..
+                    } => {
+                        let v_bytes = vector
+                            .as_ref()
+                            .map_or(0, |(_, bytes)| bytes.len().saturating_add(64));
                         64 + record_bytes.len() as u64 + v_bytes as u64
                     }
                     StagedOp::Retire { .. } => 32,
@@ -2216,8 +2306,8 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                 if need_header {
                     let hdr = Mfw5Header {
                         version: MFW5_FORMAT_VERSION,
-                        flags: if ctx.key_manager.is_some() {
-                            MFW5_FLAG_ENCRYPTED
+                        flags: if ctx.wal_key.is_some() {
+                            MFW5_FLAG_ENCRYPTED | MFW5_FLAG_DERIVED_WAL_KEY
                         } else {
                             0
                         },
@@ -2240,7 +2330,7 @@ async fn run_wal_writer_actor(mut ctx: WalWriterActorCtx) {
                         },
                         &ctx.boot_random,
                         working_counter,
-                        ctx.key_manager.as_deref(),
+                        ctx.wal_key.as_ref(),
                     ) {
                         Ok(res) => res,
                         Err(e) => {
@@ -2683,6 +2773,9 @@ pub(crate) fn apply_op_to_memtable(memtable: &MemTable, op: &WalOp, key: Bytes, 
         WalOp::PutRecord { record_bytes, .. } => memtable.put(key, record_bytes.clone(), seq, seq),
         WalOp::PutVector { dim, values, .. } => {
             memtable.put(key, crate::record::encode_vector(*dim, values), seq, seq);
+        }
+        WalOp::PutSealedVector { sealed_bytes, .. } => {
+            memtable.put(key, sealed_bytes.clone(), seq, seq);
         }
         WalOp::PutManifest { manifest_bytes, .. } => {
             memtable.put(key, manifest_bytes.clone(), seq, seq);

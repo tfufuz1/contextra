@@ -83,6 +83,10 @@ pub struct LsmConfig {
     /// [`DEFAULT_ERASE_RESERVE_BYTES`]: crate::segments::DEFAULT_ERASE_RESERVE_BYTES
     #[serde(skip)]
     pub profile: Option<contextra_types::DeploymentProfile>,
+    /// Internes Flag (`D-229` Teilschritt 5): aktiviert die Dokument-DEK-Versiegelung auf
+    /// Schreibpfaden. Standard `false`; erst `AP3-8` schaltet die Versiegelung produktiv ein.
+    #[serde(skip)]
+    pub seal_documents_internal: bool,
 }
 
 /// Umgang mit `.sst`-Dateien, deren Namen der Store nicht vergeben hat.
@@ -131,6 +135,7 @@ impl Default for LsmConfig {
                 contextra_types::DeploymentProfile::default(),
             ),
             profile: None,
+            seal_documents_internal: false,
         }
     }
 }

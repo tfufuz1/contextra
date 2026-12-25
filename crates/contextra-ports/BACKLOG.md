@@ -46,6 +46,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- **Versiegelte Vektoren/Chunks (`D-229` Teilschritt 5, `B-734`):** `WalOp::PutSealedVector` (WAL-Tag `0x07`) und `StagedOp::PutSealedChunk` in `src/commit_applier.rs` ergänzt (mit sicherem `Debug` ohne Nutzlast-Klartext; 1:1-Slotzählung mit `StagedOp::PutChunk`).
 - **Index-Cache-Nutzlast (`B-43e`, `DR2-09`):** `src/index_cache_format.rs`, öffentlich `seal_index_cache`, `open_index_cache`, `CacheMiss`, `CacheReader`, `IndexCacheKind`, `INDEX_CACHE_HEADER_LEN`, `MAX_INDEX_CACHE_BYTES`. Layout: `docs/SPEC-IMPL-DR2.md` §4.0. Jeder Zähler aus den Daten geht durch `CacheReader::count`.
 - Geprüft: `cargo test -p contextra-ports --locked --lib index_cache_format` (Bitfehler, Kürzungen, Größenbomben, Zufallsbytes, je Prüfung eine Rot-Probe).
 - **Offen (`B-152`, Store):** Umsetzung von `IndexCache` mit dem Dateilayout aus §4.1 (Verschlüsselung, atomarer Tausch). Ohne sie wird keine Nutzlast gespeichert.

@@ -4,11 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use contextra_ports::{CommitRequest, StagedOp};
-use contextra_store::record::{decode_vector_into, record_key, vector_key};
+use contextra_store::record::{record_key, vector_key};
 use contextra_types::{AwaitLevel, ChunkSlot, ContextraError, DocKey, GenerationId, Result, TxId};
 
-use super::{CollectionHandle, MAX_ANY_ATTEMPTS, MAX_ERASE_BATCH_DOCS};
-use crate::commit::prepare::{prepare_write, WriteTarget};
+use super::{CollectionHandle, MAX_ANY_ATTEMPTS, MAX_ERASE_BATCH_DOCS, MAX_RECORD_BYTES};
+use crate::commit::prepare::{
+    prepare_sealed_write_with_chunk_offset, prepare_write, PendingSealed, WriteTarget,
+};
 use crate::commit::{DocumentWrite, ExpectedVersion, IngestChunk};
 use crate::erasure::driver::{encode_intent, intent_key};
 use crate::erasure::{EraseOptions, EraseTarget};
@@ -288,7 +290,10 @@ impl CollectionHandle {
     ) -> Result<bool> {
         let snapshot = self.acquire_consistent_snapshot()?;
         let seq = snapshot.pin.seq_no();
-        let Some(manifest) = self.read_existing_manifest_at_seq(doc_key, seq).await? else {
+        let Some((manifest, was_sealed)) = self
+            .read_existing_manifest_at_seq_with_flag(doc_key, seq)
+            .await?
+        else {
             return Ok(false);
         };
         let manifest = self.without_retired(manifest);
@@ -327,8 +332,14 @@ impl CollectionHandle {
                 .get_at_seq_tracked(TxId::new(0), &key, seq)
                 .await?
             {
-                let mut values = Vec::new();
-                decode_vector_into(&raw, &mut values)?;
+                let (_dim, values) = crate::sealed::decode_vector(
+                    &self.storage,
+                    self.tenant,
+                    self.col,
+                    doc_key,
+                    raw,
+                )
+                .await?;
                 chunk.vector = Some(values);
             }
             chunks.push(chunk);
@@ -348,6 +359,10 @@ impl CollectionHandle {
                 }
             }
         }
+        // Der eigene Pin hielte die alte Fassung sonst im folgenden Löschauftrag fest
+        // und darf auch nicht über Schlüssel-I/O gehalten werden.
+        drop(snapshot);
+
         let write = DocumentWrite {
             collection: self.name.clone(),
             doc_key: doc_key.clone(),
@@ -362,32 +377,70 @@ impl CollectionHandle {
             embedding_fingerprint: manifest.embedding_fingerprint.clone(),
             ingested_at_ms: manifest.ingested_at_ms,
         };
-        let prepared = prepare_write(
-            WriteTarget {
-                tenant: self.tenant,
-                col: self.col,
-                gen: manifest.gen,
-                name: &self.name,
-                dim: self.expected_dim,
-            },
-            &write,
-            Some(&manifest),
-            false,
-        )?;
-        let Some(CommitRequest::SubmitBatch { mut ops }) = prepared.map(|p| p.request) else {
-            return Err(ContextraError::Internal(
-                "geänderte Ableitung ergab keinen Schreibvorgang".into(),
-            ));
+        let seal = self.storage.seals_documents() || was_sealed;
+        let (mut ops, pending) = if seal {
+            self.storage
+                .ensure_document_keys(self.tenant, self.col, std::slice::from_ref(doc_key))
+                .await?;
+            let tenant = self.tenant;
+            let col = self.col;
+            let gen = manifest.gen;
+            let name = self.name.clone();
+            let dim = self.expected_dim;
+            let prepared = self
+                .storage
+                .with_document_crypto(move |crypto| {
+                    prepare_sealed_write_with_chunk_offset(
+                        crypto,
+                        WriteTarget {
+                            tenant,
+                            col,
+                            gen,
+                            name: &name,
+                            dim,
+                        },
+                        &write,
+                        Some(&manifest),
+                        false,
+                        0,
+                        MAX_RECORD_BYTES,
+                    )
+                })
+                .await?;
+            let Some((CommitRequest::SubmitBatch { ops }, pending)) =
+                prepared.map(|(p, pend)| (p.request, pend))
+            else {
+                return Err(ContextraError::Internal(
+                    "geänderte Ableitung ergab keinen Schreibvorgang".into(),
+                ));
+            };
+            (ops, pending)
+        } else {
+            let prepared = prepare_write(
+                WriteTarget {
+                    tenant: self.tenant,
+                    col: self.col,
+                    gen: manifest.gen,
+                    name: &self.name,
+                    dim: self.expected_dim,
+                },
+                &write,
+                Some(&manifest),
+                false,
+            )?;
+            let Some(CommitRequest::SubmitBatch { ops }) = prepared.map(|p| p.request) else {
+                return Err(ContextraError::Internal(
+                    "geänderte Ableitung ergab keinen Schreibvorgang".into(),
+                ));
+            };
+            (ops, PendingSealed::default())
         };
         ops.push(StagedOp::KvPut {
             key: intent_key(self.tenant, self.col, doc_key),
             value: intent.clone(),
         });
-        // Der eigene Pin hielte die alte Fassung sonst im folgenden Löschauftrag fest.
-        drop(snapshot);
         let seq = self
-            .storage
-            .submit_commit(CommitRequest::SubmitBatch { ops })
+            .submit_with_sealed(CommitRequest::SubmitBatch { ops }, &pending)
             .await
             .into_result()?;
         self.wait_visible(seq).await?;

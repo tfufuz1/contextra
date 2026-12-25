@@ -41,6 +41,19 @@ pub enum WalOp {
         /// Flache `f32`-Komponenten.
         values: Vec<f32>,
     },
+    /// Versiegelte Vektor-Nutzlast eines Chunks (`D-229`, `L-7`): `0x81 | Umschlag`.
+    PutSealedVector {
+        /// Mandanten-ID.
+        tenant: TenantId,
+        /// Dichte Collection-ID.
+        col: CatalogColId,
+        /// Zugehöriger Chunk-Slot.
+        slot: ChunkSlot,
+        /// Vektor-Dimension (`> 0`).
+        dim: u32,
+        /// Versiegelte Vektor-Bytes (`0x81 | Umschlag`).
+        sealed_bytes: Bytes,
+    },
     /// Setzt `ret_seq[slot] = CommitSeq` in der Sichtbarkeitstabelle (`SPEC §5.2`, `§6.9`).
     Retire {
         /// Mandanten-ID.
@@ -92,6 +105,18 @@ pub enum StagedOp {
         record_bytes: Bytes,
         /// Optionaler Vektor `(dim, f32-Werte)`.
         vector: Option<(u32, Vec<f32>)>,
+    },
+    /// Einfügen eines versiegelten Chunks samt optionalem versiegeltem Vektor (`D-229`).
+    /// Zählt für `ChunkSlotRef::New(idx)` und `CommitReceipt.slots` 1:1 mit [`Self::PutChunk`].
+    PutSealedChunk {
+        /// Mandant.
+        tenant: TenantId,
+        /// Collection.
+        col: CatalogColId,
+        /// Versiegelter Chunk-Datensatz (`0x81 | Umschlag`).
+        record_bytes: Bytes,
+        /// Optionaler versiegelter Vektor `(dim, 0x81 | Umschlag)`.
+        vector: Option<(u32, Bytes)>,
     },
     /// Retire eines bestehenden Slots.
     Retire {
@@ -176,6 +201,20 @@ impl std::fmt::Debug for WalOp {
                 .field("slot", slot)
                 .field("dim", dim)
                 .finish_non_exhaustive(),
+            Self::PutSealedVector {
+                tenant,
+                col,
+                slot,
+                dim,
+                sealed_bytes,
+            } => f
+                .debug_struct("PutSealedVector")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("slot", slot)
+                .field("dim", dim)
+                .field("sealed_len", &sealed_bytes.len())
+                .finish(),
             Self::Retire {
                 tenant,
                 col,
@@ -229,6 +268,21 @@ impl std::fmt::Debug for StagedOp {
                 .field("col", col)
                 .field("record_len", &record_bytes.len())
                 .field("vector_dim", &vector.as_ref().map(|(dim, _)| dim))
+                .finish(),
+            Self::PutSealedChunk {
+                tenant,
+                col,
+                record_bytes,
+                vector,
+            } => f
+                .debug_struct("PutSealedChunk")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("record_len", &record_bytes.len())
+                .field(
+                    "vector",
+                    &vector.as_ref().map(|(dim, bytes)| (*dim, bytes.len())),
+                )
                 .finish(),
             Self::Retire {
                 tenant,
@@ -353,7 +407,8 @@ pub enum CommitRequest {
 pub struct CommitReceipt {
     /// Vergebene Commit-Sequenz.
     pub seq: CommitSeq,
-    /// Im Aktor vergebene Slots, je [`StagedOp::PutChunk`] in Batch-Reihenfolge.
+    /// Im Aktor vergebene Slots, je [`StagedOp::PutChunk`] oder [`StagedOp::PutSealedChunk`]
+    /// in Batch-Reihenfolge.
     pub slots: Vec<ChunkSlot>,
 }
 

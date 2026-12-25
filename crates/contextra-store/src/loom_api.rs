@@ -1,11 +1,15 @@
 //! Loom-Oberflaeche des Stores (nur `cfg(contextra_loom)`).
 //!
 //! Die Loom-Tests in `tests/loom_*.rs` treiben ausschliesslich diese Typen. Sie kapseln
-//! echten Produktionscode (`erasure::gate::StoreGate`), damit kein Mock-Modell den Test ersetzt.
+//! echten Produktionscode (`erasure::gate::StoreGate`, `erasure::hold_coord::HoldCoordinator`),
+//! damit kein Mock-Modell den Test ersetzt.
 
 use crate::gate_model::{GatePhase, GateSnapshot, JobGate, StoreGate};
+pub use crate::hold_coord::{
+    DocHoldState, EraseHoldDecision, HoldCoordError, HoldCoordinator, HoldToken, ReleaseOutcome,
+};
 use contextra_ports::erasure::{KeyPattern, KeyScope, Verdict};
-use contextra_ports::gate::{GateDecision, ReadGate};
+use contextra_ports::gate::{DiscardRule, GateDecision, ReadGate};
 use contextra_types::{ErasureId, Seq};
 use std::sync::Arc;
 
@@ -71,5 +75,84 @@ impl GateModel {
 
     pub fn check(&self, raw_key: &[u8]) -> GateDecision {
         ReadGate::check(&self.inner, raw_key)
+    }
+}
+
+/// Produktions-[`HoldCoordinator`] + [`StoreGate`] fuer Loom-Races zwischen `set_hold` und `erase`.
+pub struct HoldRaceModel {
+    coord: HoldCoordinator,
+    gate: StoreGate,
+}
+
+impl Default for HoldRaceModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HoldRaceModel {
+    pub fn new() -> Self {
+        Self {
+            coord: HoldCoordinator::new(),
+            gate: StoreGate::new(),
+        }
+    }
+
+    pub fn begin_hold(&self, doc_key: &[u8], hold_id: &str) -> Result<HoldToken, HoldCoordError> {
+        self.coord.begin_hold(doc_key.to_vec(), hold_id)
+    }
+
+    pub fn commit_hold(&self, doc_key: &[u8], token: HoldToken) -> Result<(), HoldCoordError> {
+        self.coord.commit_hold(doc_key, token)
+    }
+
+    pub fn abort_hold(&self, doc_key: &[u8], token: HoldToken) -> Result<(), HoldCoordError> {
+        self.coord.abort_hold(doc_key, token)
+    }
+
+    pub fn wait_while_rekeying(&self, doc_key: &[u8]) {
+        self.coord.wait_while_rekeying(doc_key);
+    }
+
+    pub fn gate_and_decide_erase(&self, doc_key: &[u8], erasure_id: u8) -> EraseHoldDecision {
+        let scope = match KeyScope::new(vec![(KeyPattern::Exact(doc_key.to_vec()), Verdict::In)]) {
+            Ok(s) => s,
+            Err(_) => KeyScope::default(),
+        };
+        self.coord.gate_and_decide_erase(
+            doc_key.to_vec(),
+            ErasureId([erasure_id; 16]),
+            &self.gate,
+            scope,
+        )
+    }
+
+    pub fn finish_purge(&self, doc_key: &[u8], erasure_id: u8) -> Result<(), HoldCoordError> {
+        self.coord
+            .finish_purge(doc_key, ErasureId([erasure_id; 16]))
+    }
+
+    pub fn release_hold(
+        &self,
+        doc_key: &[u8],
+        hold_id: &str,
+    ) -> Result<ReleaseOutcome, HoldCoordError> {
+        self.coord.release_hold(doc_key, hold_id)
+    }
+
+    pub fn doc_state(&self, doc_key: &[u8]) -> DocHoldState {
+        self.coord.state(doc_key)
+    }
+
+    pub fn gate_check(&self, raw_key: &[u8]) -> GateDecision {
+        ReadGate::check(&self.gate, raw_key)
+    }
+
+    pub fn gate_discard_rule(&self, raw_key: &[u8], version_seq: u64) -> DiscardRule {
+        ReadGate::discard_rule(&self.gate, raw_key, Seq(version_seq))
+    }
+
+    pub fn gate_is_active(&self) -> bool {
+        ReadGate::is_active(&self.gate)
     }
 }

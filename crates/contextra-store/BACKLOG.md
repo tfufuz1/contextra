@@ -179,7 +179,7 @@ Abgleich der Kriterien (`AP0`, Store und Crypto). Verifiziert = in diesem Stand 
 | `L-8` | `subject_keys.rs:widerruf_entfernt_nur_das_subjekt_und_hold_bleibt_lesbar`; im Store setzt niemand `holds` | Fehlt (`AP4`, `AP6`) |
 | `L-9` | keiner | Fehlt (`AP8`) |
 
-- **`B-596`** (P2, `L-3`): `lsm/ops/compaction.rs` schreibt `hnsw_snapshot` mit den Bytes des Appliers, ohne Store-Verschlüsselung. Heute liefert kein Produkt-Applier einen Snapshot. Roter Test (`#[ignore]`): `loeschkette_reste::encrypted_index_snapshot_is_not_stored_in_plaintext`. Vor `B-536` zu entscheiden.
+- **`B-596`** (P2, `L-3`): **Erledigt (`AP3-6`).** `lsm/ops/compaction.rs` versiegelt `hnsw-*.bin` unter Store-DEK (`CTXHNSW1`); `loeschkette_reste::encrypted_index_snapshot_is_not_stored_in_plaintext` reaktiviert und grün.
 - **`B-597`** (`D-222` Nr. 3, behoben in `AP1`): Temp-Reste in `erasure/` und `keys/` überlebten `Purged`, weil das Öffnen nur die Wurzel räumte und die Positivliste sie zulässt. Test `crash_leftover_temps_in_every_directory_are_removed`. Rest (P3): Im laufenden Prozess lässt das Siegel Temp-Namen der Positivliste weiter zu, weil ein gleichzeitiger Schreiber sie gerade anlegen kann; ein Rest entsteht dort nur, wenn nach gescheiterter Ersetzung auch das Entfernen scheitert.
 
 **Fallstricke**

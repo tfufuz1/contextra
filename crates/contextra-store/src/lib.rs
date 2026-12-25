@@ -114,6 +114,11 @@ pub mod lsm {
 #[path = "erasure/pending_signal.rs"]
 pub mod pending_signal;
 
+/// Loom-Modell des Hold-Koordinators: bindet nur `erasure/hold_coord.rs` ein.
+#[cfg(contextra_loom)]
+#[path = "erasure/hold_coord.rs"]
+pub mod hold_coord;
+
 /// Loom-Modell des Erasure-Gates: bindet nur `erasure/gate.rs` ein (ohne Kernel, der tokio braucht).
 #[cfg(contextra_loom)]
 #[path = "erasure/gate.rs"]

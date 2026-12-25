@@ -3,15 +3,21 @@
 //! ein fremdes Dokument öffnet nichts.
 
 use bytes::Bytes;
+use contextra_ports::{CommitOutcome, CommitRequest, DurableBatch, StagedOp, StorageEngine, WalOp};
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::record::{
-    decode_sealed_value, decode_vector_into, ChunkRecord, DocumentManifest, ManifestSource,
-    RecordFlags, SealedDocumentManifest, StagedDocumentManifest, SEALED_MANIFEST_VERSION,
-    SEALED_VALUE_VERSION,
+    decode_sealed_value, decode_vector_into, ChunkRecord, ChunkSlotRef, DocumentManifest,
+    ManifestSource, RecordFlags, SealedDocumentManifest, StagedDocumentManifest,
+    StagedSealedDocumentManifest, SEALED_MANIFEST_VERSION, SEALED_VALUE_VERSION,
+};
+use contextra_store::wal::mfw5::{
+    encode_frame, FrameSite, Mfw5Header, MFW5_FLAG_DERIVED_WAL_KEY, MFW5_FLAG_ENCRYPTED,
+    MFW5_FORMAT_VERSION, MFW5_HEADER_LEN,
 };
 use contextra_store::RealFs;
 use contextra_types::{
-    CatalogColId, ChunkSlot, ContextraError, DocKey, GenerationId, Result, TenantId,
+    CatalogColId, ChunkSlot, CollectionName, CommitSeq, ContextraError, DeploymentProfile, DocKey,
+    GenerationId, Result, TenantId,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -77,6 +83,60 @@ async fn seal(store: &LsmStorage, doc: &'static str) -> Sealed {
         .unwrap()
 }
 
+async fn ensure_collection(store: &LsmStorage) {
+    let outcome = store
+        .submit_commit(CommitRequest::CreateCollection {
+            tenant: T,
+            name: CollectionName::try_new("docs").unwrap(),
+            expected_dim: Some(3),
+            fingerprint_bytes: Some(b"fp-v1".to_vec()),
+        })
+        .await;
+    assert!(
+        matches!(outcome, CommitOutcome::Committed(_)),
+        "{outcome:?}"
+    );
+}
+
+async fn commit_sealed_doc(store: &LsmStorage, doc: &'static str) -> Sealed {
+    ensure_collection(store).await;
+    let sealed = seal(store, doc).await;
+    let staged_manifest = StagedSealedDocumentManifest {
+        content_hash: [0x11; 32],
+        chunk_slots: vec![ChunkSlotRef::New(0)],
+        sealed_source: sealed.source.clone(),
+        pages: 3,
+        acl_labels: Default::default(),
+        embedding_fingerprint: b"fp-v1".to_vec(),
+        ingested_at_ms: 1_700_000_000_000,
+        version: 1,
+    };
+    let outcome = store
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![
+                StagedOp::PutSealedChunk {
+                    tenant: T,
+                    col: C,
+                    record_bytes: Bytes::from(sealed.record.clone()),
+                    vector: Some((3, Bytes::from(sealed.vector.clone()))),
+                },
+                StagedOp::PutManifest {
+                    tenant: T,
+                    col: C,
+                    expected_version: None,
+                    doc_key: key(doc),
+                    manifest_bytes: Bytes::from(staged_manifest.encode().unwrap()),
+                },
+            ],
+        })
+        .await;
+    assert!(
+        matches!(outcome, CommitOutcome::Committed(_)),
+        "{outcome:?}"
+    );
+    sealed
+}
+
 /// `(Record, Vektor, Quelle)` je als Ergebnis, mit den angegebenen Orten geöffnet.
 async fn open(
     store: &LsmStorage,
@@ -120,7 +180,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 async fn versiegeltes_laesst_sich_auch_nach_neustart_oeffnen() {
     let tmp = tempfile::tempdir().unwrap();
     let store = LsmStorage::open(config(tmp.path())).await.unwrap();
-    let a = seal(&store, "doc-a").await;
+    let a = commit_sealed_doc(&store, "doc-a").await;
     for bytes in [&a.record, &a.vector] {
         assert_eq!(bytes.first(), Some(&SEALED_VALUE_VERSION));
     }
@@ -132,6 +192,7 @@ async fn versiegeltes_laesst_sich_auch_nach_neustart_oeffnen() {
     drop(store);
 
     let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert_eq!(store.open_report().orphan_deks_collected, 0);
     let (rec, vec, src) = open(&store, T, C, "doc-a", all(&a)).await;
     assert_eq!(rec.unwrap(), record("doc-a"));
     assert_eq!(vec.unwrap(), vec![1.5, -2.0, 0.25]);
@@ -331,5 +392,194 @@ async fn open_records_gemischter_stapel_isoliert_fehler_und_haelt_reihenfolge() 
     assert_eq!(results.next().unwrap().unwrap(), record("doc-c"));
     assert!(results.next().is_none());
 
+    store.close().await.unwrap();
+}
+
+/// `AP3-7` (`D-229` §3): Ein vor dem Absturz angelegter Dokument-DEK ohne Commit (`orphan`) wird
+/// beim nächsten Öffnen nach WAL-Replay eingesammelt; ein nur im WAL stehender Commit (`live`,
+/// ohne Flush) behält seinen DEK und bleibt lesbar.
+#[tokio::test]
+async fn orphan_dek_wird_beim_oeffnen_nach_replay_eingesammelt() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    let orphan_sealed = seal(&store, "orphan").await;
+    let live_sealed = commit_sealed_doc(&store, "live").await;
+    store.close().await.unwrap();
+    drop(store);
+
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert_eq!(store.open_report().orphan_deks_collected, 1);
+
+    // `live` ist weiterhin vorhanden und lesbar.
+    let (rec, vec, src) = open(&store, T, C, "live", all(&live_sealed)).await;
+    assert_eq!(rec.unwrap(), record("live"));
+    assert_eq!(vec.unwrap(), vec![1.5, -2.0, 0.25]);
+    assert_eq!(src.unwrap(), source());
+
+    // `orphan` wurde widerrufen: Öffnen scheitert mit `Crypto`, Versiegeln mit `Conflict`.
+    let (rec, vec, src) = open(&store, T, C, "orphan", all(&orphan_sealed)).await;
+    crypto_error(rec);
+    crypto_error(vec);
+    crypto_error(src);
+    let seal_err = store
+        .with_document_crypto(|c| c.seal_record(T, C, &record("orphan")))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(seal_err, ContextraError::Conflict(_)),
+        "{seal_err:?}"
+    );
+    store.close().await.unwrap();
+    drop(store);
+
+    // Zweites Öffnen ist idempotent: kein weiterer verwaister DEK vorhanden.
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert_eq!(store.open_report().orphan_deks_collected, 0);
+    store.close().await.unwrap();
+}
+
+/// `AP3-7` Fail-Safe: Liegen Dateien in `quarantine/` oder `orphan/` (außer `.open_gen`),
+/// bricht die Bereinigung konservativ mit `orphan_deks_collected == 0` ab und behält jeden DEK.
+#[tokio::test]
+async fn orphan_dek_bleibt_bei_quarantaene_datei_erhalten() {
+    for (sub, filename) in [("quarantine", "rest.bin"), ("orphan", "rest.csg")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+        let orphan_sealed = seal(&store, "orphan").await;
+        store.close().await.unwrap();
+        drop(store);
+
+        let dir = tmp.path().join(sub);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(filename), b"blocker").unwrap();
+
+        let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+        assert_eq!(
+            store.open_report().orphan_deks_collected,
+            0,
+            "Fail-Safe in {sub}/{filename}"
+        );
+        let (rec, vec, src) = open(&store, T, C, "orphan", all(&orphan_sealed)).await;
+        assert_eq!(rec.unwrap(), record("orphan"));
+        assert_eq!(vec.unwrap(), vec![1.5, -2.0, 0.25]);
+        assert_eq!(src.unwrap(), source());
+        store.close().await.unwrap();
+    }
+}
+
+/// `AP3-6` (`B-304`): Neue verschlüsselte WAL-Segmente tragen Flag `0x03`; ein bestehendes
+/// Altsegment mit Flag `0x01` (roher Store-DEK) wird beim Öffnen versiegelt und neue Commits
+/// landen im Folgesegment `seg_id + 1` mit Flag `0x03`.
+#[tokio::test]
+async fn wal_altsegment_0x01_bleibt_versiegelt_und_folge_segment_nutzt_0x03() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    store.close().await.unwrap();
+    drop(store);
+
+    // Store-DEK aus der Registratur laden und ein Altsegment (`wal_000001.wal`, Flag `0x01`) bauen.
+    let manifest = std::fs::read(tmp.path().join("MANIFEST")).unwrap();
+    let store_id: [u8; 16] = manifest[32..48].try_into().unwrap();
+    let epoch = u64::from_le_bytes(manifest[112..120].try_into().unwrap());
+    let store_km = contextra_crypto::SubjectKeyStore::open(
+        Arc::new(RealFs),
+        tmp.path(),
+        contextra_crypto::KeyContext {
+            store_id,
+            boot_epoch: 0,
+            profile: DeploymentProfile::Standard,
+        },
+        &secret(),
+        epoch,
+    )
+    .unwrap()
+    .store_key_manager()
+    .unwrap();
+
+    let old_hdr = Mfw5Header {
+        version: MFW5_FORMAT_VERSION,
+        flags: MFW5_FLAG_ENCRYPTED,
+        first_seq: CommitSeq::from_wire(1),
+        seg_id: 1,
+    };
+    let batch1 = DurableBatch {
+        commit_seq: CommitSeq::from_wire(1),
+        commit_unix_ms: 1_700_000_000_000,
+        ops: vec![WalOp::KvPut {
+            key: Bytes::from_static(b"alt-key"),
+            value: Bytes::from_static(b"alt-val"),
+        }],
+        applied_bytes: 32,
+    };
+    let (frame1, _) = encode_frame(
+        &batch1,
+        FrameSite::after_confirmed(1, MFW5_HEADER_LEN as u64, &[0u8; 16]),
+        &[0x33u8; 8],
+        0,
+        Some(&store_km),
+    )
+    .unwrap();
+    let mut seg1_bytes = old_hdr.encode().to_vec();
+    seg1_bytes.extend_from_slice(&frame1);
+    std::fs::write(tmp.path().join("wal_000001.wal"), &seg1_bytes).unwrap();
+
+    // Öffnen: Altsegment `0x01` wird eingespielt, neuer Commit startet auf `wal_000002.wal` (`0x03`).
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert_eq!(
+        store.get(b"alt-key").await.unwrap(),
+        Some(Bytes::from_static(b"alt-val"))
+    );
+    let outcome = store
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::KvPut {
+                key: Bytes::from_static(b"neu-key"),
+                value: Bytes::from_static(b"neu-val"),
+            }],
+        })
+        .await;
+    assert!(
+        matches!(outcome, CommitOutcome::Committed(_)),
+        "{outcome:?}"
+    );
+    // Vor `close()` (das geflushte WAL-Segmente entfernt) liegen beide Segmente nebeneinander:
+    // das Altsegment bleibt unverändert auf `0x01`, das neue trägt `0x03`.
+    let seg1_hdr =
+        Mfw5Header::decode(&std::fs::read(tmp.path().join("wal_000001.wal")).unwrap()).unwrap();
+    assert_eq!(seg1_hdr.flags, MFW5_FLAG_ENCRYPTED);
+    let mut newer_segs: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with("wal_") && n.ends_with(".wal") && n != "wal_000001.wal"
+            })
+        })
+        .collect();
+    newer_segs.sort();
+    assert!(
+        !newer_segs.is_empty(),
+        "erwartetes neues WAL-Segment (> 1) fehlt"
+    );
+    for seg_path in &newer_segs {
+        let hdr = Mfw5Header::decode(&std::fs::read(seg_path).unwrap()).unwrap();
+        assert_eq!(
+            hdr.flags,
+            MFW5_FLAG_ENCRYPTED | MFW5_FLAG_DERIVED_WAL_KEY,
+            "Segment {seg_path:?} muss Flag 0x03 tragen"
+        );
+    }
+    drop(store);
+
+    // Neustart nach Absturz (ohne Flush) liest beide Segmente (Alt `0x01` + Neu `0x03`) nahtlos.
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert_eq!(
+        store.get(b"alt-key").await.unwrap(),
+        Some(Bytes::from_static(b"alt-val"))
+    );
+    assert_eq!(
+        store.get(b"neu-key").await.unwrap(),
+        Some(Bytes::from_static(b"neu-val"))
+    );
     store.close().await.unwrap();
 }

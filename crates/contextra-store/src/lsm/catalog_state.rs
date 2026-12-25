@@ -115,16 +115,23 @@ impl From<DocState> for SourceRecord {
     }
 }
 
-/// Liest Generation, Slots und Version eines Manifests, sofern es ein kodiertes `DocumentManifest` ist.
+/// Liest Generation, Slots und Version eines Manifests, sofern es ein kodiertes `DocumentManifest`
+/// (`0x01`) oder `SealedDocumentManifest` (`0x82`) ist.
 ///
 /// Opake Nutzlasten (ohne Versionsbyte) tragen keine Slots; ein Manifest mit Versionsbyte muss
 /// strikt dekodierbar sein, sonst scheitert der Commit.
 fn manifest_fields(bytes: &[u8]) -> Result<Option<(GenerationId, Vec<ChunkSlot>, u64)>> {
-    if bytes.first() != Some(&crate::record::DOC_MANIFEST_VERSION) {
-        return Ok(None);
+    match bytes.first().copied() {
+        Some(crate::record::DOC_MANIFEST_VERSION) => {
+            let m = crate::record::DocumentManifest::decode(bytes)?;
+            Ok(Some((m.gen, m.chunk_slots, m.version)))
+        }
+        Some(crate::record::SEALED_MANIFEST_VERSION) => {
+            let m = crate::record::SealedDocumentManifest::decode(bytes)?;
+            Ok(Some((m.gen, m.chunk_slots, m.version)))
+        }
+        _ => Ok(None),
     }
-    let m = crate::record::DocumentManifest::decode(bytes)?;
-    Ok(Some((m.gen, m.chunk_slots, m.version)))
 }
 
 /// Systemschlüssel einer Collection außerhalb von Record und Manifest.
@@ -354,6 +361,15 @@ impl CatalogState {
             .filter(|((t, c, _), st)| *t == tenant && *c == col && st.present())
             .map(|((_, _, dk), st)| (dk.clone(), st.version))
             .collect()
+    }
+
+    /// Alle bekannten Quellen des Katalogs (`Active` und `Retired`, `D-229` §3).
+    pub(crate) fn all_source_keys(
+        &self,
+    ) -> impl Iterator<Item = (TenantId, CatalogColId, &DocKey)> + '_ {
+        self.docs
+            .keys()
+            .map(|(tenant, col, doc_key)| (*tenant, *col, doc_key))
     }
 
     /// Nächste freie `CatalogColId` des Mandanten.
@@ -586,6 +602,29 @@ impl CatalogTxn<'_> {
                         "PutVector for unallocated slot",
                     ));
                 }
+                Ok(())
+            }
+            WalOp::PutSealedVector {
+                tenant,
+                col,
+                slot,
+                dim,
+                sealed_bytes,
+            } => {
+                let meta = self.existing_col(*tenant, *col)?;
+                let bound = meta.fingerprint.as_ref().map(|(d, _)| *d);
+                if bound != Some(*dim) {
+                    return Err(ContextraError::EmbeddingDimensionMismatch {
+                        expected: bound.unwrap_or(0) as usize,
+                        got: *dim as usize,
+                    });
+                }
+                if slot.as_u32() >= meta.next_slot {
+                    return Err(ContextraError::invalid_input(
+                        "PutSealedVector for unallocated slot",
+                    ));
+                }
+                crate::record::decode_sealed_value(sealed_bytes)?;
                 Ok(())
             }
             WalOp::Retire {

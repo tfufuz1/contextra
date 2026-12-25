@@ -24,7 +24,7 @@ use crate::lsm::catalog_state::CatalogState;
 use crate::manifest::ManifestEdit;
 use crate::record::{
     decode_manifest_key, decode_record_key, decode_vector_key, manifest_prefix, record_key,
-    record_prefix, vector_key, DocumentManifest,
+    record_prefix, vector_key, DocumentManifest, SealedDocumentManifest, SEALED_MANIFEST_VERSION,
 };
 use crate::sstable::{SstableBuilder, SstableReader};
 use bytes::Bytes;
@@ -130,6 +130,64 @@ impl LsmStorage {
         let snapshot_seq = guard.seq_no();
         ensure_not_erasing(self.erasure.gate_ref(), tenant, col)?;
 
+        enum StageManifest {
+            Plain(DocumentManifest),
+            Sealed(SealedDocumentManifest),
+        }
+        impl StageManifest {
+            fn decode(bytes: &[u8]) -> Result<Self> {
+                if bytes.first() == Some(&SEALED_MANIFEST_VERSION) {
+                    Ok(Self::Sealed(SealedDocumentManifest::decode(bytes)?))
+                } else {
+                    Ok(Self::Plain(DocumentManifest::decode(bytes)?))
+                }
+            }
+            fn gen(&self) -> GenerationId {
+                match self {
+                    Self::Plain(m) => m.gen,
+                    Self::Sealed(m) => m.gen,
+                }
+            }
+            fn chunk_slots(&self) -> &[ChunkSlot] {
+                match self {
+                    Self::Plain(m) => &m.chunk_slots,
+                    Self::Sealed(m) => &m.chunk_slots,
+                }
+            }
+            fn rewrite(
+                self,
+                new_gen: GenerationId,
+                new_version: u64,
+                moves: &BTreeMap<(GenerationId, ChunkSlot), ChunkSlot>,
+            ) -> Result<Vec<u8>> {
+                match self {
+                    Self::Plain(mut manifest) => {
+                        let old_gen = manifest.gen;
+                        manifest.chunk_slots = manifest
+                            .chunk_slots
+                            .iter()
+                            .map(|s| moves.get(&(old_gen, *s)).copied().unwrap_or(*s))
+                            .collect();
+                        manifest.gen = new_gen;
+                        manifest.version = new_version;
+                        manifest.encode()
+                    }
+                    Self::Sealed(mut manifest) => {
+                        let old_gen = manifest.gen;
+                        manifest.chunk_slots = manifest
+                            .chunk_slots
+                            .iter()
+                            .map(|s| moves.get(&(old_gen, *s)).copied().unwrap_or(*s))
+                            .collect();
+                        manifest.gen = new_gen;
+                        manifest.version = new_version;
+                        // `sealed_source` bleibt bytegleich erhalten (`D-229`).
+                        manifest.encode()
+                    }
+                }
+            }
+        }
+
         let expected: BTreeMap<DocKey, u64> = info.docs.into_iter().collect();
         let mut docs = Vec::with_capacity(expected.len());
         for (key, value) in self
@@ -143,7 +201,7 @@ impl LsmStorage {
                 .get(&doc_key)
                 .copied()
                 .ok_or_else(|| stale(tenant, col))?;
-            docs.push((doc_key, version, DocumentManifest::decode(&value)?));
+            docs.push((doc_key, version, StageManifest::decode(&value)?));
         }
         if docs.len() != expected.len() {
             return Err(stale(tenant, col));
@@ -167,7 +225,12 @@ impl LsmStorage {
         // Dicht und in alter Reihenfolge nummerieren; geteilte Slots wandern einmal.
         let mut moves: BTreeMap<(GenerationId, ChunkSlot), ChunkSlot> = docs
             .iter()
-            .flat_map(|(_, _, m)| m.chunk_slots.iter().map(|s| ((m.gen, *s), ChunkSlot(0))))
+            .flat_map(|(_, _, m)| {
+                let gen = m.gen();
+                m.chunk_slots()
+                    .iter()
+                    .map(move |s| ((gen, *s), ChunkSlot(0)))
+            })
             .collect();
         let records = u32::try_from(moves.len())
             .map_err(|_| ContextraError::limit_exceeded(u32::MAX as usize, "ChunkSlot"))?;
@@ -224,17 +287,11 @@ impl LsmStorage {
 
         let manifests = docs
             .into_iter()
-            .map(|(doc_key, version, mut manifest)| {
-                manifest.chunk_slots = manifest
-                    .chunk_slots
-                    .iter()
-                    .map(|s| moves.get(&(manifest.gen, *s)).copied().unwrap_or(*s))
-                    .collect();
-                manifest.gen = new_gen;
+            .map(|(doc_key, version, manifest)| {
                 // Das Umschreiben zählt als Änderung: Wer Slot-Nummern der alten Generation
                 // gelesen hat, verliert die FCW-Bedingung (`EX-05`, `EX-25`).
-                manifest.version = version.saturating_add(1);
-                Ok((doc_key, Some(version), Bytes::from(manifest.encode()?)))
+                let encoded = manifest.rewrite(new_gen, version.saturating_add(1), &moves)?;
+                Ok((doc_key, Some(version), Bytes::from(encoded)))
             })
             .collect::<Result<Vec<_>>>()?;
 

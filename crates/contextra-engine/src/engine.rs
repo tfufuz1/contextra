@@ -17,8 +17,8 @@ use contextra_store::erasure::pending_signal::PendingSignal;
 #[cfg(test)]
 use contextra_store::record::decode_vector_key;
 use contextra_store::record::{
-    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, decode_vector_into,
-    record_prefix, vector_key, ChunkRecord, DocumentManifest,
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, record_prefix,
+    vector_key, ChunkRecord, DocumentManifest, SealedDocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
@@ -945,6 +945,7 @@ async fn reload_one_collection_single_scan(
         .visible_bitmap(applied_seq, view.next_slot.load(Ordering::Acquire));
 
     let mut manifests = Vec::new();
+    let mut sealed_manifests: Vec<(contextra_types::DocKey, Bytes)> = Vec::new();
     let mut kv_visible = roaring::RoaringBitmap::new();
     let mut content = ReloadContent::default();
     // Versiegelte Datensätze werden nach dem Scan gesammelt geöffnet: je Schlüsseldatei einmal.
@@ -979,13 +980,23 @@ async fn reload_one_collection_single_scan(
             if k_tenant != tenant || k_col != col {
                 continue;
             }
-            let manifest = DocumentManifest::decode(value)?;
-            if manifest.gen == view.gen {
-                for &slot in &manifest.chunk_slots {
-                    live_slots.insert(slot.as_u32());
+            if crate::sealed::is_sealed_manifest(value) {
+                let sm = SealedDocumentManifest::decode(value)?;
+                if sm.gen == view.gen {
+                    for &slot in &sm.chunk_slots {
+                        live_slots.insert(slot.as_u32());
+                    }
                 }
+                sealed_manifests.push((doc_key, Bytes::copy_from_slice(value)));
+            } else {
+                let manifest = DocumentManifest::decode(value)?;
+                if manifest.gen == view.gen {
+                    for &slot in &manifest.chunk_slots {
+                        live_slots.insert(slot.as_u32());
+                    }
+                }
+                manifests.push((doc_key, manifest));
             }
-            manifests.push((doc_key, manifest));
             continue;
         }
         if !checked {
@@ -1024,6 +1035,18 @@ async fn reload_one_collection_single_scan(
         }
     }
     drop(cursor);
+
+    if !sealed_manifests.is_empty() {
+        let doc_keys: Vec<_> = sealed_manifests
+            .iter()
+            .map(|(doc_key, _)| doc_key.clone())
+            .collect();
+        let opened =
+            crate::sealed::decode_manifests(storage, tenant, col, sealed_manifests).await?;
+        for (doc_key, manifest) in doc_keys.into_iter().zip(opened) {
+            manifests.push((doc_key, manifest?));
+        }
+    }
 
     if !sealed.is_empty() {
         let (slots, values): (Vec<ChunkSlot>, Vec<Bytes>) = sealed.into_iter().unzip();
@@ -1174,14 +1197,20 @@ async fn load_missing_vectors(storage: &LsmStorage, applier: &EngineApplier) -> 
         let Some(view) = applier.view(tenant, col) else {
             continue;
         };
-        let missing: Vec<ChunkSlot> = {
+        let missing: Vec<(ChunkSlot, contextra_types::DocKey)> = {
             let st = view.state.read();
             st.manifests
-                .values()
-                .filter(|manifest| manifest.gen == view.gen)
-                .flat_map(|manifest| manifest.chunk_slots.iter().copied())
-                .filter(|&slot| {
-                    !st.has_vector.contains(slot.as_u32()) && !view.vis.is_retired(slot)
+                .iter()
+                .filter(|(_, manifest)| manifest.gen == view.gen)
+                .flat_map(|(doc_key, manifest)| {
+                    manifest
+                        .chunk_slots
+                        .iter()
+                        .copied()
+                        .map(move |slot| (slot, doc_key.clone()))
+                })
+                .filter(|(slot, _)| {
+                    !st.has_vector.contains(slot.as_u32()) && !view.vis.is_retired(*slot)
                 })
                 .collect()
         };
@@ -1189,22 +1218,28 @@ async fn load_missing_vectors(storage: &LsmStorage, applier: &EngineApplier) -> 
             continue;
         }
         let reader = storage.open_batch_reader(u64::MAX).await;
-        let mut values = Vec::new();
         for batch in missing.chunks(LOAD_VECTOR_BATCH_SIZE) {
             let keys: Vec<Bytes> = batch
                 .iter()
-                .map(|&slot| vector_key(tenant, col, view.gen, slot))
+                .map(|(slot, _)| vector_key(tenant, col, view.gen, *slot))
                 .collect();
             let refs: Vec<&[u8]> = keys.iter().map(|key| key.as_ref()).collect();
             let found = reader.get_many(&refs)?;
+            let mut present_slots = Vec::with_capacity(batch.len());
+            let mut to_decode = Vec::with_capacity(batch.len());
+            for ((slot, doc_key), raw) in batch.iter().zip(found) {
+                if let Some(raw) = raw {
+                    present_slots.push(*slot);
+                    to_decode.push((doc_key.clone(), raw));
+                }
+            }
+            if to_decode.is_empty() {
+                continue;
+            }
+            let decoded = crate::sealed::decode_vectors(storage, tenant, col, to_decode).await?;
             let mut st = view.state.write();
-            for (&slot, raw) in batch.iter().zip(found) {
-                let Some(raw) = raw else {
-                    continue;
-                };
-                // `decode_vector_into` hängt an.
-                values.clear();
-                decode_vector_into(&raw, &mut values)?;
+            for (slot, vec_res) in present_slots.into_iter().zip(decoded) {
+                let (_dim, values) = vec_res?;
                 st.vectors.put(slot, &values).map_err(|e| {
                     ContextraError::Internal(format!("Vektor beim Öffnen abgelehnt: {e}").into())
                 })?;

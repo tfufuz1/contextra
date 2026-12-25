@@ -13,7 +13,9 @@ pub(crate) mod vis_table;
 
 use bytes::Bytes;
 use contextra_ports::{ApplyInvariantViolation, CommitApplier, DurableBatch, FrozenViews, WalOp};
-use contextra_store::record::{ChunkRecord, DocumentManifest};
+use contextra_store::record::{
+    ChunkRecord, DocumentManifest, ManifestSource, SealedDocumentManifest,
+};
 use contextra_types::{
     CatalogColId, CommitSeq, ContextraError, DocKey, GenerationId, Result, TenantId,
 };
@@ -37,22 +39,44 @@ pub struct EngineApplier {
     /// Klartext noch nicht angewendeter versiegelter Datensätze, Schlüssel ist der versiegelte
     /// Wert: Der Applier entschlüsselt nicht selbst (ohne I/O, `D-229`). Blattsperre.
     sealed: Mutex<BTreeMap<Bytes, ChunkRecord>>,
+    /// Klartext noch nicht angewendeter versiegelter Vektoren (`D-229`). Blattsperre.
+    sealed_vectors: Mutex<BTreeMap<Bytes, Vec<f32>>>,
+    /// Klartext-Quelle (`ManifestSource`) noch nicht angewendeter versiegelter Manifeste (`D-229`),
+    /// geschlüsselt nach `SealedDocumentManifest::sealed_source`. Blattsperre.
+    sealed_manifests: Mutex<BTreeMap<Bytes, ManifestSource>>,
 }
 
 impl EngineApplier {
     /// Hinterlegt den Klartext eines versiegelten Datensatzes, **bevor** sein Commit eingereicht
     /// wird. Ohne ihn ist das Anwenden eine Invariantenverletzung.
-    // Der Schreiber folgt mit `D-229` Teilschritt 5.
-    #[allow(dead_code)]
     pub(crate) fn expect_sealed(&self, sealed: Bytes, record: ChunkRecord) {
         self.sealed.lock().insert(sealed, record);
     }
 
     /// Verwirft den Klartext eines sicher nicht festgeschriebenen Commits. Nach unbekanntem
     /// Ausgang nicht aufrufen: Der Commit kann noch angewendet werden.
-    #[allow(dead_code)]
     pub(crate) fn forget_sealed(&self, sealed: &[u8]) {
         self.sealed.lock().remove(sealed);
+    }
+
+    /// Hinterlegt die Klartext-Komponenten eines versiegelten Vektors vor `submit_commit` (`D-229`).
+    pub(crate) fn expect_sealed_vector(&self, sealed: Bytes, values: Vec<f32>) {
+        self.sealed_vectors.lock().insert(sealed, values);
+    }
+
+    /// Verwirft den Klartext eines versiegelten Vektors nach sicherer Ablehnung (`Rejected`).
+    pub(crate) fn forget_sealed_vector(&self, sealed: &[u8]) {
+        self.sealed_vectors.lock().remove(sealed);
+    }
+
+    /// Hinterlegt die Klartext-Quelle eines versiegelten Manifests vor `submit_commit` (`D-229`).
+    pub(crate) fn expect_sealed_manifest(&self, sealed_source: Bytes, source: ManifestSource) {
+        self.sealed_manifests.lock().insert(sealed_source, source);
+    }
+
+    /// Verwirft die Klartext-Quelle eines versiegelten Manifests nach sicherer Ablehnung (`Rejected`).
+    pub(crate) fn forget_sealed_manifest(&self, sealed_source: &[u8]) {
+        self.sealed_manifests.lock().remove(sealed_source);
     }
 
     /// Solange Inhalte ausstehen, darf kein Segment aus den Sichten entstehen: Es fehlten darin
@@ -86,6 +110,8 @@ impl EngineApplier {
             views: RwLock::new(BTreeMap::new()),
             applied_seq: Mutex::new(CommitSeq::ZERO),
             sealed: Mutex::new(BTreeMap::new()),
+            sealed_vectors: Mutex::new(BTreeMap::new()),
+            sealed_manifests: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -133,6 +159,7 @@ impl EngineApplier {
         let mut st = view.state.write();
         st.content_pending = false;
         st.manifests.clear();
+        st.slot_doc.clear();
         st.acl_by_label.clear();
         st.no_acl.clear();
         st.tainted = tainted;
@@ -210,9 +237,12 @@ impl EngineApplier {
     fn rekey_cutover_views(
         &self,
         batch: &DurableBatch,
-    ) -> std::result::Result<(), ApplyInvariantViolation> {
+        replay: bool,
+    ) -> std::result::Result<BTreeMap<usize, (DocumentManifest, bool)>, ApplyInvariantViolation>
+    {
         let seq = batch.commit_seq;
         let mut targets: BTreeMap<(TenantId, CatalogColId), CutoverTarget> = BTreeMap::new();
+        let mut cutover_manifests: BTreeMap<usize, (DocumentManifest, bool)> = BTreeMap::new();
         for (op_index, op) in batch.ops.iter().enumerate() {
             let WalOp::PutManifest {
                 tenant,
@@ -227,18 +257,73 @@ impl EngineApplier {
             let Some(old) = self.view(*tenant, *col) else {
                 continue;
             };
-            let manifest =
-                DocumentManifest::decode(manifest_bytes).map_err(|e| ApplyInvariantViolation {
-                    seq,
-                    op_index,
-                    reason: format!("ungültiges DocumentManifest im WAL: {e}").into(),
+            let (manifest, pending) = if crate::sealed::is_sealed_manifest(manifest_bytes) {
+                let sm = SealedDocumentManifest::decode(manifest_bytes).map_err(|e| {
+                    ApplyInvariantViolation {
+                        seq,
+                        op_index,
+                        reason: format!("ungültiges SealedDocumentManifest im WAL: {e}").into(),
+                    }
                 })?;
-            if manifest.gen > old.gen {
-                let entry = targets
-                    .entry((*tenant, *col))
-                    .or_insert_with(|| (manifest.gen, Vec::new()));
-                entry.1.push((doc_key.clone(), manifest));
-            }
+                if sm.gen <= old.gen {
+                    continue;
+                }
+                let prev_source = {
+                    let old_st = old.state.read();
+                    old_st
+                        .manifests
+                        .get(doc_key)
+                        .map(|prev| (prev.source.clone(), old_st.content_pending))
+                };
+                let (source, pending) = match prev_source {
+                    Some(found) => found,
+                    None => match self
+                        .sealed_manifests
+                        .lock()
+                        .remove(sm.sealed_source.as_slice())
+                    {
+                        Some(src) => (src, false),
+                        None if replay => (
+                            ManifestSource {
+                                uri: String::new(),
+                                mime: String::new(),
+                                pages: sm.pages,
+                            },
+                            true,
+                        ),
+                        None => {
+                            return Err(ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason:
+                                    "Cutover-Manifest (0x82) ohne bekannte Quelle in alter Sicht"
+                                        .into(),
+                            });
+                        }
+                    },
+                };
+                (
+                    sealed_manifest_to_plain(sm, source, seq, op_index)?,
+                    pending,
+                )
+            } else {
+                let manifest = DocumentManifest::decode(manifest_bytes).map_err(|e| {
+                    ApplyInvariantViolation {
+                        seq,
+                        op_index,
+                        reason: format!("ungültiges DocumentManifest im WAL: {e}").into(),
+                    }
+                })?;
+                if manifest.gen <= old.gen {
+                    continue;
+                }
+                (manifest, false)
+            };
+            let entry = targets
+                .entry((*tenant, *col))
+                .or_insert_with(|| (manifest.gen, Vec::new()));
+            entry.1.push((doc_key.clone(), manifest.clone()));
+            cutover_manifests.insert(op_index, (manifest, pending));
         }
         for ((tenant, col), (gen, manifests)) in targets {
             let Some(slot) = self.view_slot(tenant, col) else {
@@ -251,8 +336,35 @@ impl EngineApplier {
             // damit er weder CPU bindet noch die Vorgänger-Sicht unnötig im RAM hält (`E-05`/`E-06`).
             old.cancel_hnsw_build();
         }
-        Ok(())
+        Ok(cutover_manifests)
     }
+}
+
+fn sealed_manifest_to_plain(
+    sm: SealedDocumentManifest,
+    source: ManifestSource,
+    seq: CommitSeq,
+    op_index: usize,
+) -> std::result::Result<DocumentManifest, ApplyInvariantViolation> {
+    let chunk_count = u32::try_from(sm.chunk_slots.len()).map_err(|_| ApplyInvariantViolation {
+        seq,
+        op_index,
+        reason: "SealedDocumentManifest chunk_slots überschreiten u32".into(),
+    })?;
+    Ok(DocumentManifest {
+        content_hash: sm.content_hash,
+        chunk_count,
+        chunk_slots: sm.chunk_slots,
+        gen: sm.gen,
+        source: ManifestSource {
+            pages: sm.pages,
+            ..source
+        },
+        acl_labels: sm.acl_labels,
+        embedding_fingerprint: sm.embedding_fingerprint,
+        ingested_at_ms: sm.ingested_at_ms,
+        version: sm.version,
+    })
 }
 
 /// Ziel-Generation und umgeschlüsselte Manifeste einer Collection in einem Cutover-Batch.
@@ -316,6 +428,7 @@ fn rekey_view(
                 if old_st.tainted.contains(from.as_u32()) {
                     st.tainted.insert(to.as_u32());
                 }
+                st.slot_doc.insert(to, doc_key.clone());
                 new.vis.record_insert(to, seq);
             }
         }
@@ -376,7 +489,7 @@ impl EngineApplier {
         }
 
         // (3) Generationswechsel (`CompactCutover`, WPS-10) vor den Einzeloperationen
-        self.rekey_cutover_views(batch)?;
+        let mut cutover_manifests = self.rekey_cutover_views(batch, replay)?;
 
         // (4) Operationen deterministisch und ohne I/O anwenden
         for (op_index, op) in batch.ops.iter().enumerate() {
@@ -501,6 +614,52 @@ impl EngineApplier {
                     }
                     views::maybe_spawn_hnsw_build(&view);
                 }
+                WalOp::PutSealedVector {
+                    tenant,
+                    col,
+                    slot,
+                    dim,
+                    sealed_bytes,
+                } => {
+                    let known = self.sealed_vectors.lock().remove(sealed_bytes.as_ref());
+                    let Some(values) = known else {
+                        if replay {
+                            // Beim Replay lädt `load_missing_vectors` alle versiegelten Vektoren
+                            // gesammelt nach (`D-229`).
+                            continue;
+                        }
+                        return Err(ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: "versiegelter Vektor ohne hinterlegten Klartext".into(),
+                        });
+                    };
+                    let Some(view) = self.view(*tenant, *col) else {
+                        return Err(ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: format!(
+                                "PutSealedVector für unbekannte Collection t:{}:c:{}",
+                                tenant.as_u64(),
+                                col.as_u32()
+                            )
+                            .into(),
+                        });
+                    };
+                    {
+                        let mut st = view.state.write();
+                        st.vectors.put(*slot, &values).map_err(|reason| {
+                            ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("PutSealedVector (dim {dim}) abgelehnt: {reason}")
+                                    .into(),
+                            }
+                        })?;
+                        st.has_vector.insert(slot.as_u32());
+                    }
+                    views::maybe_spawn_hnsw_build(&view);
+                }
                 WalOp::Retire {
                     tenant,
                     col,
@@ -514,6 +673,7 @@ impl EngineApplier {
                         let oldest = view.oldest_reader();
                         let mut st = view.state.write();
                         st.relations.retire(*slot, seq);
+                        st.metadata.retire(*slot, seq);
                         st.text.retire(*slot, seq);
                         st.text.purge(seq, oldest);
                     }
@@ -532,15 +692,66 @@ impl EngineApplier {
                     manifest_bytes,
                     ..
                 } => {
-                    let manifest = DocumentManifest::decode(manifest_bytes).map_err(|e| {
-                        ApplyInvariantViolation {
-                            seq,
-                            op_index,
-                            reason: format!("ungültiges DocumentManifest im WAL: {e}").into(),
-                        }
-                    })?;
+                    let (manifest, pending) = if let Some(resolved) =
+                        cutover_manifests.remove(&op_index)
+                    {
+                        resolved
+                    } else if crate::sealed::is_sealed_manifest(manifest_bytes) {
+                        let sm = SealedDocumentManifest::decode(manifest_bytes).map_err(|e| {
+                            ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("ungültiges SealedDocumentManifest im WAL: {e}")
+                                    .into(),
+                            }
+                        })?;
+                        let known = self
+                            .sealed_manifests
+                            .lock()
+                            .remove(sm.sealed_source.as_slice());
+                        let (source, pending) = match known {
+                            Some(src) => (src, false),
+                            None if replay => (
+                                ManifestSource {
+                                    uri: String::new(),
+                                    mime: String::new(),
+                                    pages: sm.pages,
+                                },
+                                true,
+                            ),
+                            None => {
+                                return Err(ApplyInvariantViolation {
+                                    seq,
+                                    op_index,
+                                    reason: "versiegeltes Manifest ohne hinterlegte Quelle".into(),
+                                });
+                            }
+                        };
+                        (
+                            sealed_manifest_to_plain(sm, source, seq, op_index)?,
+                            pending,
+                        )
+                    } else {
+                        let m = DocumentManifest::decode(manifest_bytes).map_err(|e| {
+                            ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: format!("ungültiges DocumentManifest im WAL: {e}").into(),
+                            }
+                        })?;
+                        (m, false)
+                    };
                     let view = self.get_or_create_view(*tenant, *col, manifest.gen);
-                    view.state.write().index_manifest(doc_key.clone(), manifest);
+                    {
+                        let mut st = view.state.write();
+                        if pending {
+                            st.content_pending = true;
+                        }
+                        st.index_manifest(doc_key.clone(), manifest);
+                    }
+                    if pending {
+                        view.set_security_index_ready(false);
+                    }
                 }
                 WalOp::KvDelete { key } => {
                     // Manifest-Schlüssel: t:{tenant}:c:{col}:dm:{doc_key}
@@ -552,7 +763,7 @@ impl EngineApplier {
                         })?;
                     if let Some((tenant, col, doc_key)) = parsed {
                         if let Some(view) = self.view(tenant, col) {
-                            view.state.write().manifests.remove(&doc_key);
+                            view.state.write().remove_manifest(&doc_key);
                         }
                     }
                 }

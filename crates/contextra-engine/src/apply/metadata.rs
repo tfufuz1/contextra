@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use contextra_store::record::MetadataScalar;
-use contextra_types::{ChunkSlot, FilterExpr};
+use contextra_types::{ChunkSlot, CommitSeq, FilterExpr};
 use roaring::RoaringBitmap;
 use serde_json::Value;
 
@@ -121,13 +121,15 @@ impl CmpOp {
 
 /// Invertierter Metadaten-Bitmap-Index einer Collection-Sicht (`E-2`).
 ///
-/// Retirte Slots bleiben wie bei `acl_by_label` und `tainted` bis zum nächsten Cutover
-/// in den Bitmaps, damit laufende ältere Snapshots konsistent bleiben; die Sichtbarkeit
-/// steuert `VisTable::visible_bitmap(seq, max_slot)`.
+/// Retirte Slots bleiben bis [`Self::purge_dead_now`] (oder bis zum nächsten Cutover)
+/// für laufende ältere Snapshots (`seq < retire_seq`) konsistent; die Sichtbarkeit
+/// steuert `VisTable::visible_bitmap(seq, max_slot)`. Beim Löschpfad entfernt
+/// [`Self::purge_dead_now`] tote Slots samt leer gewordener Feldwerte und Felder aus dem RAM.
 #[derive(Default)]
 pub(crate) struct MetadataIndex {
     by_field: BTreeMap<String, BTreeMap<MetaKey, RoaringBitmap>>,
     present_by_field: BTreeMap<String, RoaringBitmap>,
+    retired: BTreeMap<ChunkSlot, CommitSeq>,
 }
 
 impl MetadataIndex {
@@ -152,6 +154,55 @@ impl MetadataIndex {
         }
     }
 
+    /// Merkt `slot` ab `seq` zum Entfernen vor; ältere laufende Snapshots (`s < seq`)
+    /// sehen seine Einträge bis [`Self::purge_dead_now`] weiterhin.
+    pub(crate) fn retire(&mut self, slot: ChunkSlot, seq: CommitSeq) {
+        self.retired.entry(slot).or_insert(seq);
+    }
+
+    /// Löschpfad (`#A2`): entfernt alle vorgemerkten toten Slots mit `retire_seq <= oldest_reader`
+    /// (oder alle bei `None`) aus allen Posting-Bitmaps und löscht leer gewordene Feldwerte sowie
+    /// Felder aus den `BTreeMap`s, sodass kein Klartext-Metadaten-String im RAM verbleibt.
+    pub(crate) fn purge_dead_now(&mut self, oldest_reader: Option<CommitSeq>) -> usize {
+        let mut dead = RoaringBitmap::new();
+        self.retired.retain(|slot, retire_seq| {
+            if oldest_reader.is_none_or(|oldest| *retire_seq <= oldest) {
+                dead.insert(slot.as_u32());
+                false
+            } else {
+                true
+            }
+        });
+        if dead.is_empty() {
+            return 0;
+        }
+        self.remove_slots(&dead);
+        usize::try_from(dead.len()).unwrap_or(usize::MAX)
+    }
+
+    fn remove_slots(&mut self, dead: &RoaringBitmap) {
+        self.present_by_field.retain(|field, present| {
+            if present.is_disjoint(dead) {
+                return true;
+            }
+            *present -= dead;
+            if present.is_empty() {
+                self.by_field.remove(field);
+                return false;
+            }
+            if let Some(values) = self.by_field.get_mut(field) {
+                values.retain(|_, bm| {
+                    *bm -= dead;
+                    !bm.is_empty()
+                });
+                if values.is_empty() {
+                    self.by_field.remove(field);
+                }
+            }
+            true
+        });
+    }
+
     /// Baut den Index für eine neue Generation nach `CompactCutover` um (`moved: alt -> neu`).
     pub(crate) fn remap(&self, moved: &BTreeMap<u32, u32>) -> Self {
         let mut out = Self::default();
@@ -171,6 +222,11 @@ impl MetadataIndex {
             let remapped = remap_bitmap(bm, moved);
             if !remapped.is_empty() {
                 out.present_by_field.insert(field.clone(), remapped);
+            }
+        }
+        for (&old_slot, &seq) in &self.retired {
+            if let Some(&new_slot) = moved.get(&old_slot.as_u32()) {
+                out.retired.insert(ChunkSlot(new_slot), seq);
             }
         }
         out
@@ -507,6 +563,83 @@ mod tests {
             };
             assert_eq!(idx.eval(&expr, &universe, &stop).is_some(), limit == 4);
         }
+    }
+
+    /// `#A2`: `purge_dead_now` entfernt tote Slots sowie leer gewordene Feldwerte und Felder
+    /// aus dem RAM und schützt gleichzeitig ältere laufende Snapshots.
+    #[test]
+    fn metadata_purge_dead_now_entfernt_klartext_werte_und_slots() {
+        let mut idx = MetadataIndex::default();
+        idx.insert(
+            ChunkSlot(0),
+            &meta(vec![
+                (
+                    "geheim_feld",
+                    MetadataScalar::Str("klartext-geheimwert-4711".into()),
+                ),
+                (
+                    "gemeinsam_feld",
+                    MetadataScalar::Str("exklusiv-slot-0".into()),
+                ),
+                ("geteilt", MetadataScalar::Str("gemeinsamer-wert".into())),
+            ]),
+        );
+        idx.insert(
+            ChunkSlot(1),
+            &meta(vec![
+                (
+                    "gemeinsam_feld",
+                    MetadataScalar::Str("exklusiv-slot-1".into()),
+                ),
+                ("geteilt", MetadataScalar::Str("gemeinsamer-wert".into())),
+            ]),
+        );
+
+        let retire_seq = CommitSeq::from_wire(5);
+        idx.retire(ChunkSlot(0), retire_seq);
+
+        // Ein älterer aktiver Leser hält den Slot noch im Index.
+        assert_eq!(idx.purge_dead_now(Some(CommitSeq::from_wire(4))), 0);
+        assert!(idx.by_field.contains_key("geheim_feld"));
+
+        // Ohne älteren Leser verschwinden Slot, Feldwert-Key und leeres Feld vollständig.
+        assert_eq!(idx.purge_dead_now(None), 1);
+        assert!(!idx.by_field.contains_key("geheim_feld"));
+        assert!(!idx.present_by_field.contains_key("geheim_feld"));
+        assert!(idx.retired.is_empty());
+
+        let gemeinsam = idx.by_field.get("gemeinsam_feld").unwrap();
+        assert!(!gemeinsam.contains_key(&MetaKey::Str("exklusiv-slot-0".into())));
+        assert!(gemeinsam.contains_key(&MetaKey::Str("exklusiv-slot-1".into())));
+
+        let geteilt = idx
+            .by_field
+            .get("geteilt")
+            .unwrap()
+            .get(&MetaKey::Str("gemeinsamer-wert".into()))
+            .unwrap();
+        assert!(!geteilt.contains(0));
+        assert!(geteilt.contains(1));
+
+        let mut universe = RoaringBitmap::new();
+        universe.insert_range(0..2);
+        let hits = idx
+            .eval(
+                &FilterExpr::Eq {
+                    field: "geheim_feld".into(),
+                    value: json!("klartext-geheimwert-4711"),
+                },
+                &universe,
+                &|| false,
+            )
+            .unwrap();
+        assert!(hits.is_empty());
+
+        // Auch ein `oldest_reader >= retire_seq` räumt den zweiten Slot vollständig ab.
+        idx.retire(ChunkSlot(1), retire_seq);
+        assert_eq!(idx.purge_dead_now(Some(retire_seq)), 1);
+        assert!(idx.by_field.is_empty());
+        assert!(idx.present_by_field.is_empty());
     }
 }
 

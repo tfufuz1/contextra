@@ -230,7 +230,9 @@ pub(crate) async fn write_fused_artifacts(
                 col.gen.as_u64()
             );
             let name = format!("{prefix}s{seq_val:020}.bin");
-            io.write_atomic(&storage.data_dir.join(&name), hnsw_bytes.to_vec())
+            let payload =
+                encode_hnsw_snapshot(km, col.tenant, col.col, col.gen, covered, &name, hnsw_bytes)?;
+            io.write_atomic(&storage.data_dir.join(&name), payload)
                 .await?;
             // Ein neuer Snapshot ersetzt den älteren derselben Collection-Generation.
             artifacts
@@ -791,5 +793,197 @@ impl FlushCommit {
         self.budget.release_memory(bytes_freed);
         self.budget_ledger.release_memtable_bytes(bytes_freed);
         Ok(bytes_freed)
+    }
+}
+
+const HNSW_SNAPSHOT_MAGIC: &[u8; 8] = b"CTXHNSW1";
+const HNSW_SNAPSHOT_VERSION: u8 = 1;
+const HNSW_SNAPSHOT_FLAG_AEAD: u8 = 1;
+const HNSW_SNAPSHOT_HEADER_LEN: usize = 8 + 1 + 1 + 2 + 12 + 16;
+
+fn hnsw_snapshot_aad(
+    tenant: contextra_types::TenantId,
+    col: contextra_types::CatalogColId,
+    gen: contextra_types::GenerationId,
+    covered: u32,
+    name: &str,
+) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(8 + 8 + 4 + 8 + 4 + name.len());
+    aad.extend_from_slice(HNSW_SNAPSHOT_MAGIC);
+    aad.extend_from_slice(&tenant.as_u64().to_le_bytes());
+    aad.extend_from_slice(&col.as_u32().to_le_bytes());
+    aad.extend_from_slice(&gen.as_u64().to_le_bytes());
+    aad.extend_from_slice(&covered.to_le_bytes());
+    aad.extend_from_slice(name.as_bytes());
+    aad
+}
+
+/// Versiegelt einen HNSW-Index-Snapshot unter dem Store-DEK (`B-596`, `AP3-6`).
+///
+/// Format mit Schlüssel: `b"CTXHNSW1" | ver:u8(1) | flags:u8(1) | rsv:u16(0) | nonce[12] | tag[16] | ct`.
+/// Ohne Schlüssel bleiben die Snapshot-Bytes unverändert.
+pub(crate) fn encode_hnsw_snapshot(
+    km: Option<&contextra_crypto::KeyManager>,
+    tenant: contextra_types::TenantId,
+    col: contextra_types::CatalogColId,
+    gen: contextra_types::GenerationId,
+    covered: u32,
+    name: &str,
+    plain: &[u8],
+) -> Result<Vec<u8>> {
+    let Some(km) = km else {
+        return Ok(plain.to_vec());
+    };
+    let sub = km.derive_file_key(name.as_bytes())?;
+    let aad = hnsw_snapshot_aad(tenant, col, gen, covered, name);
+    let (ct, nonce, tag) = sub.encrypt_auto_nonce_with_aad(&aad, plain)?;
+    let mut out = Vec::with_capacity(HNSW_SNAPSHOT_HEADER_LEN + ct.len());
+    out.extend_from_slice(HNSW_SNAPSHOT_MAGIC);
+    out.push(HNSW_SNAPSHOT_VERSION);
+    out.push(HNSW_SNAPSHOT_FLAG_AEAD);
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&tag);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// Gegenstück zu [`encode_hnsw_snapshot`] (`B-596`, `AP3-6`).
+///
+/// Lehnt im verschlüsselten Store Klartext, falsche Version/Flags sowie abweichende AAD
+/// (Mandant, Collection, Generation, `covered`, Dateiname) fail-closed ab.
+// Wird beim künftigen HNSW-Snapshot-Laden sowie in den Unit-Tests genutzt.
+#[allow(dead_code)]
+pub(crate) fn decode_hnsw_snapshot(
+    km: Option<&contextra_crypto::KeyManager>,
+    tenant: contextra_types::TenantId,
+    col: contextra_types::CatalogColId,
+    gen: contextra_types::GenerationId,
+    covered: u32,
+    name: &str,
+    stored: &[u8],
+) -> Result<Vec<u8>> {
+    let Some(km) = km else {
+        let is_encrypted_envelope = stored.get(..8) == Some(HNSW_SNAPSHOT_MAGIC.as_slice())
+            && stored.get(8).copied() == Some(HNSW_SNAPSHOT_VERSION)
+            && stored
+                .get(9)
+                .copied()
+                .is_some_and(|flags| (flags & HNSW_SNAPSHOT_FLAG_AEAD) != 0);
+        if is_encrypted_envelope {
+            return Err(ContextraError::Crypto(
+                "HNSW-Snapshot ist verschlüsselt, aber kein Schlüssel vorhanden".into(),
+            ));
+        }
+        return Ok(stored.to_vec());
+    };
+    let (head, ct) = stored
+        .split_at_checked(HNSW_SNAPSHOT_HEADER_LEN)
+        .ok_or_else(|| ContextraError::Crypto("HNSW-Snapshot: zu kurz für AEAD-Kopf".into()))?;
+    let (magic, rest) = head
+        .split_first_chunk::<8>()
+        .ok_or_else(|| ContextraError::Crypto("HNSW-Snapshot: Magic fehlt".into()))?;
+    let (ver, rest) = rest
+        .split_first_chunk::<1>()
+        .ok_or_else(|| ContextraError::Crypto("HNSW-Snapshot: Version fehlt".into()))?;
+    let (flags, rest) = rest
+        .split_first_chunk::<1>()
+        .ok_or_else(|| ContextraError::Crypto("HNSW-Snapshot: Flags fehlen".into()))?;
+    let (rsv, rest) = rest
+        .split_first_chunk::<2>()
+        .ok_or_else(|| ContextraError::Crypto("HNSW-Snapshot: Reserve fehlt".into()))?;
+    let (nonce, rest) = rest
+        .split_first_chunk::<12>()
+        .ok_or_else(|| ContextraError::Crypto("HNSW-Snapshot: Nonce fehlt".into()))?;
+    let (tag, _tail) = rest
+        .split_first_chunk::<16>()
+        .ok_or_else(|| ContextraError::Crypto("HNSW-Snapshot: Tag fehlt".into()))?;
+    if magic != HNSW_SNAPSHOT_MAGIC
+        || ver != &[HNSW_SNAPSHOT_VERSION]
+        || flags != &[HNSW_SNAPSHOT_FLAG_AEAD]
+        || rsv != &[0u8, 0u8]
+    {
+        return Err(ContextraError::Crypto(
+            "HNSW-Snapshot: ungültiger AEAD-Kopf".into(),
+        ));
+    }
+    let sub = km.derive_file_key(name.as_bytes())?;
+    let aad = hnsw_snapshot_aad(tenant, col, gen, covered, name);
+    sub.decrypt_with_nonce_and_aad(nonce, &aad, ct, tag)
+        .map_err(|_| ContextraError::Crypto("HNSW-Snapshot: AEAD-Prüfung fehlgeschlagen".into()))
+}
+
+#[cfg(test)]
+mod hnsw_snapshot_crypto_tests {
+    use super::*;
+    use contextra_crypto::KeyManager;
+    use contextra_types::{CatalogColId, GenerationId, TenantId};
+
+    #[test]
+    fn hnsw_snapshot_roundtrip_and_aad_binding() {
+        let km = KeyManager::try_new("hnsw-passphrase", &[0x7Au8; 32]).unwrap();
+        let wrong_km = KeyManager::try_new("wrong-passphrase", &[0x7Au8; 32]).unwrap();
+        let tenant = TenantId::SYSTEM;
+        let col = CatalogColId(1);
+        let gen = GenerationId(3);
+        let covered = 42u32;
+        let name = "hnsw-t0-c1-g3-s00000000000000000010.bin";
+        let plain = b"GEHEIMER_HNSW_VEKTOR_SNAPSHOT_4711".to_vec();
+
+        let sealed =
+            encode_hnsw_snapshot(Some(&km), tenant, col, gen, covered, name, &plain).unwrap();
+        assert_eq!(&sealed[..8], HNSW_SNAPSHOT_MAGIC);
+        assert_eq!(sealed[8], HNSW_SNAPSHOT_VERSION);
+        assert_eq!(sealed[9], HNSW_SNAPSHOT_FLAG_AEAD);
+        assert_eq!(&sealed[10..12], &[0, 0]);
+        assert!(
+            !sealed.windows(plain.len()).any(|w| w == plain.as_slice()),
+            "versiegelter Snapshot darf keinen Klartext enthalten"
+        );
+
+        // Roundtrip mit passendem Schlüssel und AAD.
+        let opened =
+            decode_hnsw_snapshot(Some(&km), tenant, col, gen, covered, name, &sealed).unwrap();
+        assert_eq!(opened, plain);
+
+        // Falscher Name / geänderte AAD / falscher Schlüssel / fehlender Schlüssel -> fail-closed.
+        assert!(decode_hnsw_snapshot(
+            Some(&km),
+            tenant,
+            col,
+            gen,
+            covered,
+            "hnsw-t0-c1-g3-s00000000000000000011.bin",
+            &sealed
+        )
+        .is_err());
+        assert!(
+            decode_hnsw_snapshot(Some(&km), tenant, col, gen, covered + 1, name, &sealed).is_err()
+        );
+        assert!(decode_hnsw_snapshot(
+            Some(&km),
+            TenantId::try_new(9).unwrap(),
+            col,
+            gen,
+            covered,
+            name,
+            &sealed
+        )
+        .is_err());
+        assert!(
+            decode_hnsw_snapshot(Some(&wrong_km), tenant, col, gen, covered, name, &sealed)
+                .is_err()
+        );
+        assert!(decode_hnsw_snapshot(None, tenant, col, gen, covered, name, &sealed).is_err());
+        assert!(decode_hnsw_snapshot(Some(&km), tenant, col, gen, covered, name, &plain).is_err());
+
+        // Unverschlüsselter Store bleibt Identität.
+        let plain_out =
+            encode_hnsw_snapshot(None, tenant, col, gen, covered, name, &plain).unwrap();
+        assert_eq!(plain_out, plain);
+        assert_eq!(
+            decode_hnsw_snapshot(None, tenant, col, gen, covered, name, &plain_out).unwrap(),
+            plain
+        );
     }
 }

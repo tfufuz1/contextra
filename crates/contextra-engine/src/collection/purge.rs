@@ -22,7 +22,7 @@ use bytes::Bytes;
 use contextra_ports::erasure::ErasureError;
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
 use contextra_store::record::{
-    decode_manifest_key, decode_vector_into, manifest_key, record_key, record_prefix, vector_key,
+    decode_manifest_key, decode_vector_key, manifest_key, record_key, record_prefix, vector_key,
     ChunkRecord, DocumentManifest, MetadataScalar,
 };
 use contextra_types::{
@@ -511,8 +511,9 @@ pub(super) struct DocRecords {
     /// Dokumentschlüssel und Abschnittskennungen. Sie werden erst Marken, wenn das Dokument
     /// ganz verschwindet: Eine lebende Fassung trägt sie zu Recht.
     names: BTreeSet<Vec<u8>>,
-    /// Vektorschlüssel, deren Marken noch zu lesen sind ([`CollectionHandle::mark_vectors`]).
-    vector_keys: BTreeSet<Bytes>,
+    /// Vektorschlüssel mit zugehörigem `DocKey`, deren Marken noch zu lesen sind
+    /// ([`CollectionHandle::mark_vectors`]).
+    vector_keys: BTreeMap<Bytes, DocKey>,
 }
 
 impl DocRecords {
@@ -525,7 +526,7 @@ impl DocRecords {
     /// Nimmt einen Datensatz auf; ein schon bekannter Schlüssel zählt nicht doppelt.
     fn add(&mut self, key: Bytes, vector_key: Bytes, record: &ChunkRecord) {
         if self.keys.insert(key) {
-            self.vector_keys.insert(vector_key);
+            self.vector_keys.insert(vector_key, record.doc_key.clone());
             self.marks.push_text(&record.text);
             self.names.insert(record.doc_key.as_bytes().to_vec());
             self.names.insert(record.section_id.as_bytes().to_vec());
@@ -538,9 +539,9 @@ impl DocRecords {
     }
 
     /// Nimmt die Schlüssel eines gesperrten Datensatzes auf, den kein DEK mehr öffnet.
-    fn add_unopened(&mut self, key: Bytes, vector_key: Bytes) {
+    fn add_unopened(&mut self, key: Bytes, vector_key: Bytes, doc_key: DocKey) {
         if self.keys.insert(key) {
-            self.vector_keys.insert(vector_key);
+            self.vector_keys.insert(vector_key, doc_key);
         }
     }
 
@@ -1137,10 +1138,10 @@ impl CollectionHandle {
         }
         for gen in 0..=self.current_gen().0 {
             let gen = GenerationId(gen);
-            let mut vector_keys = Vec::new();
+            let mut vector_keys: Vec<(DocKey, Bytes)> = Vec::new();
             self.scan_generation(gen, |_, slot, record| {
                 shared = shared.saturating_add(marks.exclude_record(&record));
-                vector_keys.push(vector_key(self.tenant, self.col, gen, slot));
+                vector_keys.push((record.doc_key, vector_key(self.tenant, self.col, gen, slot)));
             })
             .await?;
             self.for_vectors(&vector_keys, |values| {
@@ -1152,20 +1153,34 @@ impl CollectionHandle {
         Ok(shared)
     }
 
-    /// Ruft `f` für jeden vorhandenen Vektor unter `keys` auf.
-    async fn for_vectors(&self, keys: &[Bytes], mut f: impl FnMut(&[f32])) -> Result<()> {
+    /// Ruft `f` für jeden vorhandenen Vektor unter `keys` auf (`0x01` oder versiegelt `0x81`).
+    async fn for_vectors(&self, keys: &[(DocKey, Bytes)], mut f: impl FnMut(&[f32])) -> Result<()> {
         if keys.is_empty() {
             return Ok(());
         }
         let reader = self.storage.open_batch_reader(u64::MAX).await;
-        let mut values = Vec::new();
         for batch in keys.chunks(VECTOR_BATCH) {
-            let refs: Vec<&[u8]> = batch.iter().map(|key| key.as_ref()).collect();
-            for raw in reader.get_many(&refs)?.into_iter().flatten() {
-                // `decode_vector_into` hängt an.
-                values.clear();
-                decode_vector_into(&raw, &mut values)?;
-                f(&values);
+            let refs: Vec<&[u8]> = batch.iter().map(|(_, key)| key.as_ref()).collect();
+            let found = reader.get_many(&refs)?;
+            let mut coords = Vec::with_capacity(batch.len());
+            let mut items = Vec::with_capacity(batch.len());
+            for ((doc_key, key), raw) in batch.iter().zip(found) {
+                if let Some(raw) = raw {
+                    coords.push(decode_vector_key(key));
+                    items.push((doc_key.clone(), raw));
+                }
+            }
+            if items.is_empty() {
+                continue;
+            }
+            let decoded =
+                crate::sealed::decode_vectors(&self.storage, self.tenant, self.col, items).await?;
+            for (coord, vec_res) in coords.into_iter().zip(decoded) {
+                let gated =
+                    coord.is_some_and(|(t, c, g, s)| self.erasure_gate.is_blocked(t, c, g, s));
+                if let Some((_dim, values)) = crate::sealed::unless_gated_vector(vec_res, gated)? {
+                    f(&values);
+                }
             }
         }
         Ok(())
@@ -1173,8 +1188,9 @@ impl CollectionHandle {
 
     /// Ergänzt die Vektormarken der gesammelten Datensätze. Muss vor dem Purge laufen.
     pub(super) async fn mark_vectors(&self, records: &mut DocRecords) -> Result<()> {
-        let keys: Vec<Bytes> = std::mem::take(&mut records.vector_keys)
+        let keys: Vec<(DocKey, Bytes)> = std::mem::take(&mut records.vector_keys)
             .into_iter()
+            .map(|(vk, dk)| (dk, vk))
             .collect();
         self.for_vectors(&keys, |values| records.marks.push_vector(values))
             .await
@@ -1571,7 +1587,7 @@ impl CollectionHandle {
                 Some(record) => out.add(key, vector, &record),
                 // Die Schlüssel stehen aus dem Quellendatensatz fest; ohne Klartext fehlen nur
                 // die Marken. Sie auszulassen ließe den Datensatz liegen.
-                None => out.add_unopened(key, vector),
+                None => out.add_unopened(key, vector, doc_key.clone()),
             }
         }
         Ok(out)
@@ -1643,9 +1659,11 @@ impl CollectionHandle {
                 let Some(record) = crate::sealed::unless_gated(record, gated)? else {
                     let vector =
                         vector_key(self.tenant, self.col, GenerationId(gen), ChunkSlot(slot));
-                    out.entry(doc_key.clone())
-                        .or_default()
-                        .add_unopened(key, vector);
+                    out.entry(doc_key.clone()).or_default().add_unopened(
+                        key,
+                        vector,
+                        doc_key.clone(),
+                    );
                     continue;
                 };
                 if record.doc_key == *doc_key {

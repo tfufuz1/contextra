@@ -24,9 +24,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use contextra_crypto::InstallKey;
-use contextra_ports::{CommitRequest, DeadlineTimer, StagedOp};
+use contextra_ports::{CommitOutcome, CommitRequest, DeadlineTimer, StagedOp};
 use contextra_store::record::{
-    decode_vector_into, manifest_key, record_key, vector_key, ChunkRecord, DocumentManifest,
+    manifest_key, record_key, vector_key, ChunkRecord, DocumentManifest,
 };
 use contextra_store::{BatchReader, LsmStorage};
 use contextra_types::{
@@ -39,7 +39,9 @@ use crate::apply::view_slot::ConsistentSnapshot;
 use crate::apply::views::CollectionView;
 use crate::apply::EngineApplier;
 use crate::commit::prepare::{
-    prepare_delete, prepare_manifest_without, prepare_write, WriteTarget, PARTIALLY_ERASED,
+    prepare_delete, prepare_manifest_without, prepare_sealed_manifest_without,
+    prepare_sealed_write_with_chunk_offset, prepare_write, PendingSealed, WriteTarget,
+    PARTIALLY_ERASED,
 };
 use crate::commit::{map_commit_outcome, DocumentWrite, ExpectedVersion, WriteOutcome};
 use crate::compute_pool::WorkClass;
@@ -370,99 +372,202 @@ impl CollectionHandle {
             .await
     }
 
+    /// Übergibt einen vorbereiteten Commit mit hinterlegten versiegelten Klartexten (`D-229`).
+    ///
+    /// Hinterlegt alle Klartexte **vor** `submit_commit`, verwirft sie bei sicherer Ablehnung
+    /// (`CommitOutcome::Rejected`) und behält sie bei `DurabilityOutcomeUnknown`.
+    pub(super) async fn submit_with_sealed(
+        &self,
+        request: CommitRequest,
+        pending: &PendingSealed,
+    ) -> CommitOutcome {
+        pending.register(&self.applier);
+        let outcome = self.storage.submit_commit(request).await;
+        if matches!(outcome, CommitOutcome::Rejected(_)) {
+            pending.forget(&self.applier);
+        }
+        outcome
+    }
+
     async fn upsert_batch_once(&self, writes: &[DocumentWrite]) -> Result<Vec<WriteOutcome>> {
-        enum BatchEntry<'a> {
+        enum BatchEntry {
             Unchanged(u64),
-            Committed {
-                doc_key: &'a DocKey,
-                next_version: u64,
-            },
+            Committed { doc_key: DocKey, next_version: u64 },
+        }
+
+        let seal = self.storage.seals_documents();
+        if seal {
+            let doc_keys: Vec<DocKey> = writes.iter().map(|w| w.doc_key.clone()).collect();
+            self.storage
+                .ensure_document_keys(self.tenant, self.col, &doc_keys)
+                .await?;
         }
 
         let snapshot = self.acquire_consistent_snapshot()?;
         let pin_seq = snapshot.pin.commit_seq().as_u64();
         let gen = snapshot.view.gen;
 
-        let mut batch_ops = Vec::new();
-        let mut entries = Vec::with_capacity(writes.len());
-        let mut chunk_offset = 0u32;
-        let mut total_record_bytes = 0usize;
-
+        let mut inputs = Vec::with_capacity(writes.len());
         for write in writes {
-            let m_key = manifest_key(self.tenant, self.col, &write.doc_key);
             let existing_manifest = self
-                .storage
-                .get_at_seq_tracked(TxId::new(0), &m_key, pin_seq)
+                .read_existing_manifest_at_seq(&write.doc_key, pin_seq)
                 .await?
-                .map(|raw| DocumentManifest::decode(&raw))
-                .transpose()?
                 .map(|m| self.without_retired(m));
-            let existing_version = existing_manifest.as_ref().map(|m| m.version);
             let vectors_changed = self
                 .vectors_changed(existing_manifest.as_ref(), write)
                 .await?;
-
-            let prepared = crate::commit::prepare::prepare_write_with_chunk_offset(
-                WriteTarget {
-                    tenant: self.tenant,
-                    col: self.col,
-                    gen,
-                    name: &self.name,
-                    dim: self.expected_dim,
-                },
-                write,
-                existing_manifest.as_ref(),
-                vectors_changed,
-                chunk_offset,
-            )?;
-
-            match prepared {
-                None => {
-                    entries.push(BatchEntry::Unchanged(existing_version.unwrap_or(0)));
-                }
-                Some(prep) => {
-                    let CommitRequest::SubmitBatch { ops } = prep.request else {
-                        return Err(ContextraError::Internal(
-                            "prepare_write lieferte unerwarteten CommitRequest".into(),
-                        ));
-                    };
-                    for op in &ops {
-                        if let contextra_ports::StagedOp::PutChunk { record_bytes, .. } = op {
-                            if record_bytes.len() > MAX_RECORD_BYTES {
-                                return Err(ContextraError::InvalidInput(
-                                    format!(
-                                        "Chunk-Record ({} B) überschreitet MAX_RECORD_BYTES ({MAX_RECORD_BYTES} B)",
-                                        record_bytes.len()
-                                    )
-                                    .into(),
-                                ));
-                            }
-                            total_record_bytes =
-                                total_record_bytes.saturating_add(record_bytes.len());
-                            if total_record_bytes > MAX_BATCH_WAL_BYTES {
-                                return Err(ContextraError::InvalidInput(
-                                    format!(
-                                        "Batch-Größe ({total_record_bytes} B) überschreitet MAX_BATCH_WAL_BYTES ({MAX_BATCH_WAL_BYTES} B)"
-                                    )
-                                    .into(),
-                                ));
-                            }
-                            chunk_offset = chunk_offset.checked_add(1).ok_or_else(|| {
-                                ContextraError::InvalidInput(
-                                    "Batch-Chunk-Anzahl überschreitet u32".into(),
-                                )
-                            })?;
-                        }
-                    }
-                    batch_ops.extend(ops);
-                    entries.push(BatchEntry::Committed {
-                        doc_key: &write.doc_key,
-                        next_version: prep.next_version,
-                    });
-                }
-            }
+            inputs.push((write, existing_manifest, vectors_changed));
         }
         drop(snapshot);
+
+        let (batch_ops, entries, pending_sealed) = if seal {
+            let tenant = self.tenant;
+            let col = self.col;
+            let name = self.name.clone();
+            let dim = self.expected_dim;
+            let owned_inputs: Vec<(DocumentWrite, Option<DocumentManifest>, bool)> = inputs
+                .into_iter()
+                .map(|(w, existing, vc)| (w.clone(), existing, vc))
+                .collect();
+            self.storage
+                .with_document_crypto(move |crypto| {
+                    let mut batch_ops = Vec::new();
+                    let mut entries = Vec::with_capacity(owned_inputs.len());
+                    let mut pending_sealed = PendingSealed::default();
+                    let mut chunk_offset = 0u32;
+                    let mut total_record_bytes = 0usize;
+
+                    for (write, existing_manifest, vectors_changed) in owned_inputs {
+                        let existing_version = existing_manifest.as_ref().map(|m| m.version);
+                        let prepared = prepare_sealed_write_with_chunk_offset(
+                            crypto,
+                            WriteTarget {
+                                tenant,
+                                col,
+                                gen,
+                                name: &name,
+                                dim,
+                            },
+                            &write,
+                            existing_manifest.as_ref(),
+                            vectors_changed,
+                            chunk_offset,
+                            MAX_RECORD_BYTES,
+                        )?;
+                        match prepared {
+                            None => {
+                                entries.push(BatchEntry::Unchanged(existing_version.unwrap_or(0)));
+                            }
+                            Some((prep, pending)) => {
+                                let CommitRequest::SubmitBatch { ops } = prep.request else {
+                                    return Err(ContextraError::Internal(
+                                        "prepare_sealed_write lieferte unerwarteten CommitRequest"
+                                            .into(),
+                                    ));
+                                };
+                                for op in &ops {
+                                    if let StagedOp::PutSealedChunk { record_bytes, .. } = op {
+                                        total_record_bytes =
+                                            total_record_bytes.saturating_add(record_bytes.len());
+                                        if total_record_bytes > MAX_BATCH_WAL_BYTES {
+                                            return Err(ContextraError::InvalidInput(
+                                                format!(
+                                                    "Batch-Größe ({total_record_bytes} B) überschreitet MAX_BATCH_WAL_BYTES ({MAX_BATCH_WAL_BYTES} B)"
+                                                )
+                                                .into(),
+                                            ));
+                                        }
+                                        chunk_offset = chunk_offset.checked_add(1).ok_or_else(
+                                            || {
+                                                ContextraError::InvalidInput(
+                                                    "Batch-Chunk-Anzahl überschreitet u32".into(),
+                                                )
+                                            },
+                                        )?;
+                                    }
+                                }
+                                batch_ops.extend(ops);
+                                pending_sealed.extend(pending);
+                                entries.push(BatchEntry::Committed {
+                                    doc_key: write.doc_key,
+                                    next_version: prep.next_version,
+                                });
+                            }
+                        }
+                    }
+                    Ok((batch_ops, entries, pending_sealed))
+                })
+                .await?
+        } else {
+            let mut batch_ops = Vec::new();
+            let mut entries = Vec::with_capacity(inputs.len());
+            let mut chunk_offset = 0u32;
+            let mut total_record_bytes = 0usize;
+
+            for (write, existing_manifest, vectors_changed) in inputs {
+                let existing_version = existing_manifest.as_ref().map(|m| m.version);
+                let prepared = crate::commit::prepare::prepare_write_with_chunk_offset(
+                    WriteTarget {
+                        tenant: self.tenant,
+                        col: self.col,
+                        gen,
+                        name: &self.name,
+                        dim: self.expected_dim,
+                    },
+                    write,
+                    existing_manifest.as_ref(),
+                    vectors_changed,
+                    chunk_offset,
+                )?;
+
+                match prepared {
+                    None => {
+                        entries.push(BatchEntry::Unchanged(existing_version.unwrap_or(0)));
+                    }
+                    Some(prep) => {
+                        let CommitRequest::SubmitBatch { ops } = prep.request else {
+                            return Err(ContextraError::Internal(
+                                "prepare_write lieferte unerwarteten CommitRequest".into(),
+                            ));
+                        };
+                        for op in &ops {
+                            if let StagedOp::PutChunk { record_bytes, .. } = op {
+                                if record_bytes.len() > MAX_RECORD_BYTES {
+                                    return Err(ContextraError::InvalidInput(
+                                        format!(
+                                            "Chunk-Record ({} B) überschreitet MAX_RECORD_BYTES ({MAX_RECORD_BYTES} B)",
+                                            record_bytes.len()
+                                        )
+                                        .into(),
+                                    ));
+                                }
+                                total_record_bytes =
+                                    total_record_bytes.saturating_add(record_bytes.len());
+                                if total_record_bytes > MAX_BATCH_WAL_BYTES {
+                                    return Err(ContextraError::InvalidInput(
+                                        format!(
+                                            "Batch-Größe ({total_record_bytes} B) überschreitet MAX_BATCH_WAL_BYTES ({MAX_BATCH_WAL_BYTES} B)"
+                                        )
+                                        .into(),
+                                    ));
+                                }
+                                chunk_offset = chunk_offset.checked_add(1).ok_or_else(|| {
+                                    ContextraError::InvalidInput(
+                                        "Batch-Chunk-Anzahl überschreitet u32".into(),
+                                    )
+                                })?;
+                            }
+                        }
+                        batch_ops.extend(ops);
+                        entries.push(BatchEntry::Committed {
+                            doc_key: write.doc_key.clone(),
+                            next_version: prep.next_version,
+                        });
+                    }
+                }
+            }
+            (batch_ops, entries, PendingSealed::default())
+        };
 
         if batch_ops.is_empty() {
             return Ok(entries
@@ -477,8 +582,10 @@ impl CollectionHandle {
         }
 
         let outcome = self
-            .storage
-            .submit_commit(CommitRequest::SubmitBatch { ops: batch_ops })
+            .submit_with_sealed(
+                CommitRequest::SubmitBatch { ops: batch_ops },
+                &pending_sealed,
+            )
             .await;
         let committed_seq = match map_commit_outcome(outcome, 0)? {
             WriteOutcome::Committed { seq, .. } => seq,
@@ -500,13 +607,13 @@ impl CollectionHandle {
                     doc_key,
                     next_version,
                 } => {
-                    let m_key = manifest_key(self.tenant, self.col, doc_key);
+                    let m_key = manifest_key(self.tenant, self.col, &doc_key);
                     let version = if let Some(raw) = self
                         .storage
                         .get_at_seq_tracked(TxId::new(0), &m_key, committed_seq.as_u64())
                         .await?
                     {
-                        DocumentManifest::decode(&raw)?.version
+                        crate::sealed::manifest_version(&raw)?
                     } else {
                         next_version
                     };
@@ -533,6 +640,12 @@ impl CollectionHandle {
                 )));
             }
         }
+        let seal = self.storage.seals_documents();
+        if seal {
+            self.storage
+                .ensure_document_keys(self.tenant, self.col, std::slice::from_ref(&write.doc_key))
+                .await?;
+        }
         let existing_manifest = self
             .read_existing_manifest_under_pin(&write.doc_key)
             .await?
@@ -542,26 +655,61 @@ impl CollectionHandle {
             .vectors_changed(existing_manifest.as_ref(), write)
             .await?;
 
-        let prepared = prepare_write(
-            WriteTarget {
-                tenant: self.tenant,
-                col: self.col,
-                gen: self.current_gen(),
-                name: &self.name,
-                dim: self.expected_dim,
-            },
-            write,
-            existing_manifest.as_ref(),
-            vectors_changed,
-        )?;
-
-        let Some(prepared) = prepared else {
-            return Ok(WriteOutcome::Unchanged {
-                version: existing_version.unwrap_or(0),
-            });
+        let gen = self.current_gen();
+        let (prepared, pending) = if seal {
+            let tenant = self.tenant;
+            let col = self.col;
+            let name = self.name.clone();
+            let dim = self.expected_dim;
+            let write_owned = write.clone();
+            let Some((prep, pending)) = self
+                .storage
+                .with_document_crypto(move |crypto| {
+                    prepare_sealed_write_with_chunk_offset(
+                        crypto,
+                        WriteTarget {
+                            tenant,
+                            col,
+                            gen,
+                            name: &name,
+                            dim,
+                        },
+                        &write_owned,
+                        existing_manifest.as_ref(),
+                        vectors_changed,
+                        0,
+                        MAX_RECORD_BYTES,
+                    )
+                })
+                .await?
+            else {
+                return Ok(WriteOutcome::Unchanged {
+                    version: existing_version.unwrap_or(0),
+                });
+            };
+            (prep, pending)
+        } else {
+            let Some(prep) = prepare_write(
+                WriteTarget {
+                    tenant: self.tenant,
+                    col: self.col,
+                    gen,
+                    name: &self.name,
+                    dim: self.expected_dim,
+                },
+                write,
+                existing_manifest.as_ref(),
+                vectors_changed,
+            )?
+            else {
+                return Ok(WriteOutcome::Unchanged {
+                    version: existing_version.unwrap_or(0),
+                });
+            };
+            (prep, PendingSealed::default())
         };
 
-        let outcome = self.storage.submit_commit(prepared.request).await;
+        let outcome = self.submit_with_sealed(prepared.request, &pending).await;
         let mut write_outcome = map_commit_outcome(outcome, prepared.next_version)?;
 
         if let WriteOutcome::Committed { seq, version } = &mut write_outcome {
@@ -574,7 +722,7 @@ impl CollectionHandle {
                 .get_at_seq_tracked(TxId::new(0), &m_key, seq.as_u64())
                 .await?
             {
-                *version = DocumentManifest::decode(&raw)?.version;
+                *version = crate::sealed::manifest_version(&raw)?;
             }
         }
 
@@ -582,7 +730,7 @@ impl CollectionHandle {
     }
 
     /// Prüft, ob nachgereichte oder geänderte Vektoren vorliegen, die im `content_hash`
-    /// nicht abgebildet sind (`EX-23`). Vergleicht mit dem Store (`B-717`).
+    /// nicht abgebildet sind (`EX-23`). Vergleicht mit dem Store (`B-717`, `D-229`).
     async fn vectors_changed(
         &self,
         existing: Option<&DocumentManifest>,
@@ -606,18 +754,27 @@ impl CollectionHandle {
             .open_batch_reader(u64::MAX)
             .await
             .get_many(&refs)?;
-        let mut values = Vec::new();
-        for (chunk, raw) in write.chunks.iter().zip(stored) {
-            let Some(offered) = chunk.vector.as_deref() else {
+        let mut item_indices = Vec::new();
+        let mut items = Vec::new();
+        for (idx, (chunk, raw)) in write.chunks.iter().zip(stored).enumerate() {
+            if chunk.vector.is_none() {
                 continue;
-            };
+            }
             let Some(raw) = raw else {
                 return Ok(true);
             };
-            // `decode_vector_into` hängt an.
-            values.clear();
-            decode_vector_into(&raw, &mut values)?;
-            if values.as_slice() != offered {
+            item_indices.push(idx);
+            items.push((write.doc_key.clone(), raw));
+        }
+        if items.is_empty() {
+            return Ok(false);
+        }
+        let decoded =
+            crate::sealed::decode_vectors(&self.storage, self.tenant, self.col, items).await?;
+        for (idx, vec_res) in item_indices.into_iter().zip(decoded) {
+            let (_dim, values) = vec_res?;
+            let offered = write.chunks.get(idx).and_then(|c| c.vector.as_deref());
+            if offered != Some(values.as_slice()) {
                 return Ok(true);
             }
         }
@@ -707,7 +864,14 @@ impl CollectionHandle {
         else {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         };
-        let manifest = DocumentManifest::decode(&raw_manifest)?;
+        let manifest = crate::sealed::decode_manifest(
+            &self.storage,
+            self.tenant,
+            self.col,
+            doc_key,
+            raw_manifest,
+        )
+        .await?;
 
         if !principal.allows(&manifest.acl_labels) {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
@@ -1171,7 +1335,7 @@ impl CollectionHandle {
             .doc_locks
             .purge_many(self.tenant, self.col, owners.iter())
             .await;
-        let mut ops = self.slot_ops(gen, &slots, owners).await?;
+        let (mut ops, pending) = self.slot_ops(gen, &slots, owners).await?;
         // Manifeste zuerst, damit die FCW-Bedingung vor den Retires entscheidet (ST-36).
         ops.extend(slots.iter().map(|&slot| StagedOp::Retire {
             tenant: self.tenant,
@@ -1181,8 +1345,14 @@ impl CollectionHandle {
         }));
         let affected_slots = slots.len();
         let blocked = BTreeMap::from([(gen, slots)]);
-        self.commit_erase_retire(CommitRequest::SubmitBatch { ops }, &blocked, 0, level)
-            .await?;
+        self.commit_erase_retire_with_sealed(
+            CommitRequest::SubmitBatch { ops },
+            &blocked,
+            0,
+            level,
+            &pending,
+        )
+        .await?;
         Ok(EraseOutcome {
             stage: if level == AwaitLevel::Accepted {
                 EraseStage::Retired
@@ -1236,28 +1406,68 @@ impl CollectionHandle {
         gen: GenerationId,
         slots: &[ChunkSlot],
         owners: BTreeSet<DocKey>,
-    ) -> Result<Vec<StagedOp>> {
+    ) -> Result<(Vec<StagedOp>, PendingSealed)> {
         let snapshot = self.acquire_consistent_snapshot()?;
         ensure_generation(gen, snapshot.view.gen)?;
         let pin_seq = snapshot.pin.commit_seq().as_u64();
         let erased: BTreeSet<ChunkSlot> = slots.iter().copied().collect();
-        let mut ops = Vec::with_capacity(owners.len().saturating_add(slots.len()));
+        let seal_all = self.storage.seals_documents();
+        let mut to_seal = Vec::new();
+        let mut plain = Vec::new();
         for doc_key in owners {
-            let Some(manifest) = self
-                .read_existing_manifest_at_seq(&doc_key, pin_seq)
+            let Some((manifest, was_sealed)) = self
+                .read_existing_manifest_at_seq_with_flag(&doc_key, pin_seq)
                 .await?
             else {
                 continue;
             };
+            let live = self.without_retired(manifest);
+            if seal_all || was_sealed {
+                to_seal.push((doc_key, live));
+            } else {
+                plain.push((doc_key, live));
+            }
+        }
+        drop(snapshot);
+
+        let mut ops = Vec::with_capacity(plain.len() + to_seal.len() + slots.len());
+        let mut pending = PendingSealed::default();
+        for (doc_key, live) in plain {
             ops.extend(prepare_manifest_without(
                 self.tenant,
                 self.col,
                 doc_key,
-                &self.without_retired(manifest),
+                &live,
                 &erased,
             )?);
         }
-        Ok(ops)
+        if !to_seal.is_empty() {
+            let doc_keys: Vec<DocKey> = to_seal.iter().map(|(dk, _)| dk.clone()).collect();
+            self.storage
+                .ensure_document_keys(self.tenant, self.col, &doc_keys)
+                .await?;
+            let tenant = self.tenant;
+            let col = self.col;
+            let (sealed_ops, sealed_pending) = self
+                .storage
+                .with_document_crypto(move |crypto| {
+                    let mut out_ops = Vec::with_capacity(to_seal.len());
+                    let mut out_pending = PendingSealed::default();
+                    for (doc_key, live) in to_seal {
+                        if let Some((op, p)) = prepare_sealed_manifest_without(
+                            crypto, tenant, col, doc_key, &live, &erased,
+                        )? {
+                            out_ops.push(op);
+                            out_pending.extend(p);
+                        }
+                    }
+                    Ok((out_ops, out_pending))
+                })
+                .await?;
+            ops.extend(sealed_ops);
+            pending.extend(sealed_pending);
+        }
+        Ok((ops, pending))
     }
 
     /// Entfernt bereits retirte Slots aus einem Manifest. Stände vor `EX-01` führen sie
@@ -1288,6 +1498,24 @@ impl CollectionHandle {
         next_version: u64,
         level: AwaitLevel,
     ) -> Result<CommitSeq> {
+        self.commit_erase_retire_with_sealed(
+            request,
+            slots,
+            next_version,
+            level,
+            &PendingSealed::default(),
+        )
+        .await
+    }
+
+    async fn commit_erase_retire_with_sealed(
+        &self,
+        request: CommitRequest,
+        slots: &BTreeMap<GenerationId, Vec<ChunkSlot>>,
+        next_version: u64,
+        level: AwaitLevel,
+        pending: &PendingSealed,
+    ) -> Result<CommitSeq> {
         let gate = level != AwaitLevel::Accepted;
         if gate {
             for (gen, slots) in slots {
@@ -1295,7 +1523,7 @@ impl CollectionHandle {
                     .block_slots(self.tenant, self.col, *gen, slots);
             }
         }
-        let outcome = self.storage.submit_commit(request).await;
+        let outcome = self.submit_with_sealed(request, pending).await;
         let seq = match map_commit_outcome(outcome, next_version) {
             Ok(WriteOutcome::Committed { seq, .. }) => seq,
             Ok(WriteOutcome::Unchanged { .. }) => {
@@ -1557,11 +1785,11 @@ impl CollectionHandle {
         }
     }
 
-    async fn read_existing_manifest_at_seq(
+    async fn read_existing_manifest_at_seq_with_flag(
         &self,
         doc_key: &DocKey,
         seq: u64,
-    ) -> Result<Option<DocumentManifest>> {
+    ) -> Result<Option<(DocumentManifest, bool)>> {
         let m_key = manifest_key(self.tenant, self.col, doc_key);
         let Some(raw_manifest) = self
             .storage
@@ -1570,8 +1798,27 @@ impl CollectionHandle {
         else {
             return Ok(None);
         };
-        let manifest = DocumentManifest::decode(&raw_manifest)?;
-        Ok(Some(manifest))
+        let was_sealed = crate::sealed::is_sealed_manifest(&raw_manifest);
+        let manifest = crate::sealed::decode_manifest(
+            &self.storage,
+            self.tenant,
+            self.col,
+            doc_key,
+            raw_manifest,
+        )
+        .await?;
+        Ok(Some((manifest, was_sealed)))
+    }
+
+    async fn read_existing_manifest_at_seq(
+        &self,
+        doc_key: &DocKey,
+        seq: u64,
+    ) -> Result<Option<DocumentManifest>> {
+        Ok(self
+            .read_existing_manifest_at_seq_with_flag(doc_key, seq)
+            .await?
+            .map(|(manifest, _)| manifest))
     }
 
     async fn read_existing_manifest_under_pin(

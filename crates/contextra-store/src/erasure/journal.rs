@@ -8,6 +8,7 @@
 //! enthält die gelöschten Schlüssel im Klartext, bis die Verdichtung des Journals ihn verwirft.
 
 use crate::io_seam::{write_all_at, StoreIo};
+use contextra_crypto::KeyManager;
 use contextra_ports::erasure::{DocScope, KeyPattern, KeyScope, ResolvedScope, Verdict};
 use contextra_ports::scanner::WitnessLayer;
 use contextra_ports::vfs::{VfsFile, VfsOpenOptions};
@@ -22,9 +23,69 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 const JOURNAL_MAGIC: &[u8; 8] = b"CTXERJ01";
-const JOURNAL_VERSION: u16 = 1;
+const JOURNAL_VERSION_PLAIN: u16 = 1;
+const JOURNAL_VERSION_ENC: u16 = 2;
 const JOURNAL_HEADER_LEN: usize = 16;
-const FRAME_HEADER_LEN: usize = 8; // len(4) + crc(4)
+const FRAME_HEADER_LEN_V1: usize = 8; // len(4) + crc(4)
+const FRAME_HEADER_LEN_V2: usize = 32; // ct_len(4) + nonce(12) + tag(16)
+const JOURNAL_FILE_KEY_INFO: &[u8] = b"erasure/journal.log";
+const JOURNAL_V2_AAD_DOMAIN: &[u8; 8] = b"CTXERJ02";
+const JOURNAL_V2_HDR_CHECK_INFO: &[u8] = b"CTXERJ02-hdr-key-check-v1";
+const JOURNAL_V2_HDR_CHECK_LEN: usize = 6;
+
+fn journal_v2_aad(frame_offset: u64, ct_len: u32) -> [u8; 20] {
+    let mut aad = [0u8; 20];
+    let bytes = JOURNAL_V2_AAD_DOMAIN
+        .iter()
+        .copied()
+        .chain(frame_offset.to_le_bytes())
+        .chain(ct_len.to_le_bytes());
+    for (dst, src) in aad.iter_mut().zip(bytes) {
+        *dst = src;
+    }
+    aad
+}
+
+fn journal_v2_key_check(
+    file_key: &KeyManager,
+) -> Result<[u8; JOURNAL_V2_HDR_CHECK_LEN], ErasureError> {
+    let derived = file_key
+        .derive_subkey(JOURNAL_V2_HDR_CHECK_INFO)
+        .map_err(|e| ErasureError::Io(format!("journal key check failed: {e}")))?;
+    let mut check = [0u8; JOURNAL_V2_HDR_CHECK_LEN];
+    for (dst, src) in check.iter_mut().zip(derived.iter().copied()) {
+        *dst = src;
+    }
+    Ok(check)
+}
+
+fn encode_journal_header_v1() -> [u8; JOURNAL_HEADER_LEN] {
+    let mut hdr = [0u8; JOURNAL_HEADER_LEN];
+    let bytes = JOURNAL_MAGIC
+        .iter()
+        .copied()
+        .chain(JOURNAL_VERSION_PLAIN.to_le_bytes());
+    for (dst, src) in hdr.iter_mut().zip(bytes) {
+        *dst = src;
+    }
+    hdr
+}
+
+fn encode_journal_header_v2(
+    file_key: &KeyManager,
+) -> Result<[u8; JOURNAL_HEADER_LEN], ErasureError> {
+    let check = journal_v2_key_check(file_key)?;
+    let mut hdr = [0u8; JOURNAL_HEADER_LEN];
+    let bytes = JOURNAL_MAGIC
+        .iter()
+        .copied()
+        .chain(JOURNAL_VERSION_ENC.to_le_bytes())
+        .chain(check);
+    for (dst, src) in hdr.iter_mut().zip(bytes) {
+        *dst = src;
+    }
+    Ok(hdr)
+}
 
 /// Dateiname des aktiven Journals im Erasure-Verzeichnis.
 pub(crate) const JOURNAL_FILE_NAME: &str = "journal.log";
@@ -566,7 +627,7 @@ pub(crate) enum JournalRecord {
 }
 
 impl JournalRecord {
-    pub(crate) fn encode_frame(&self, max_plan_bytes: u32) -> Result<Vec<u8>, ErasureError> {
+    fn encode_body(&self, max_plan_bytes: u32) -> Result<Vec<u8>, ErasureError> {
         let mut body = Vec::with_capacity(96);
         match self {
             Self::Requested {
@@ -784,11 +845,44 @@ impl JournalRecord {
                 "journal frame exceeds max_plan_bytes",
             ));
         }
+        Ok(body)
+    }
+
+    pub(crate) fn encode_frame(&self, max_plan_bytes: u32) -> Result<Vec<u8>, ErasureError> {
+        let body = self.encode_body(max_plan_bytes)?;
+        let body_len = u32::try_from(body.len())
+            .map_err(|_| ErasureError::InvalidTarget("journal frame exceeds u32"))?;
         let crc = crc32fast::hash(&body);
-        let mut frame = Vec::with_capacity(FRAME_HEADER_LEN + body.len());
+        let mut frame = Vec::with_capacity(FRAME_HEADER_LEN_V1 + body.len());
         frame.extend_from_slice(&body_len.to_le_bytes());
         frame.extend_from_slice(&crc.to_le_bytes());
         frame.extend_from_slice(&body);
+        Ok(frame)
+    }
+
+    pub(crate) fn encode_frame_v2(
+        &self,
+        max_plan_bytes: u32,
+        frame_offset: u64,
+        file_key: &KeyManager,
+    ) -> Result<Vec<u8>, ErasureError> {
+        let body = self.encode_body(max_plan_bytes)?;
+        let ct_len = u32::try_from(body.len())
+            .map_err(|_| ErasureError::InvalidTarget("journal frame exceeds u32"))?;
+        let aad = journal_v2_aad(frame_offset, ct_len);
+        let (ct, nonce, tag) = file_key
+            .encrypt_auto_nonce_with_aad(&aad, &body)
+            .map_err(|e| ErasureError::Io(format!("journal frame encryption failed: {e}")))?;
+        if ct.len() != body.len() {
+            return Err(ErasureError::Io(
+                "unexpected journal ciphertext length".into(),
+            ));
+        }
+        let mut frame = Vec::with_capacity(FRAME_HEADER_LEN_V2 + ct.len());
+        frame.extend_from_slice(&ct_len.to_le_bytes());
+        frame.extend_from_slice(&nonce);
+        frame.extend_from_slice(&tag);
+        frame.extend_from_slice(&ct);
         Ok(frame)
     }
 
@@ -1071,6 +1165,14 @@ pub(crate) struct Journal {
     reserve_bytes: u64,
     max_plan_bytes: u32,
     poisoned: Arc<AtomicBool>,
+    /// Abgeleiteter Dateischlüssel (`km.derive_file_key(b"erasure/journal.log")`),
+    /// `None` im unverschlüsselten Store.
+    file_key: Option<Arc<KeyManager>>,
+    /// Header-Version der aktuell auf Platte liegenden Datei (`1` oder `2`).
+    on_disk_version: u16,
+    /// Records aus einem geöffneten v1-Altbestand im verschlüsselten Store, bis `compact`
+    /// oder das erste `append_batch` das Journal atomar nach v2 umschreibt.
+    legacy_v1_records: Vec<JournalRecord>,
 }
 
 impl std::fmt::Debug for Journal {
@@ -1080,19 +1182,51 @@ impl std::fmt::Debug for Journal {
             .field("path", &self.path)
             .field("offset", &self.offset)
             .field("reserved_len", &self.reserved_len)
+            .field("encrypted", &self.file_key.is_some())
+            .field("on_disk_version", &self.on_disk_version)
             .field("poisoned", &self.poisoned.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
 }
 
 impl Journal {
-    /// Öffnet oder erstellt `<dir>/journal.log` und liest alle gültigen Frames (§5.4).
+    /// Öffnet oder erstellt `<dir>/journal.log` im Klartextmodus (`v1`) und liest alle gültigen Frames (§5.4).
+    #[cfg(test)]
     pub async fn open(
         io: StoreIo,
         dir: PathBuf,
         reserve_bytes: u64,
         max_plan_bytes: u32,
     ) -> Result<JournalOpenResult, ErasureError> {
+        Self::open_with_key(io, dir, reserve_bytes, max_plan_bytes, None).await
+    }
+
+    /// Öffnet oder erstellt `<dir>/journal.log` optional mit Store-DEK (`v2`, `AP3-6`).
+    ///
+    /// - Ohne Schlüssel (`None`): verlangt `v1`, lehnt `v2` fail-closed als korrupt ab.
+    /// - Mit Schlüssel (`Some`): schreibt immer `v2` (`journal.log` und `journal.new`); ein
+    ///   Altbestand im `v1`-Format wird gelesen und beim nächsten `compact` bzw. Schreibzugriff
+    ///   atomar nach `v2` umgeschrieben.
+    pub async fn open_with_key(
+        io: StoreIo,
+        dir: PathBuf,
+        reserve_bytes: u64,
+        max_plan_bytes: u32,
+        key_manager: Option<Arc<KeyManager>>,
+    ) -> Result<JournalOpenResult, ErasureError> {
+        let file_key = match key_manager {
+            Some(km) => Some(Arc::new(
+                km.derive_file_key(JOURNAL_FILE_KEY_INFO)
+                    .map_err(|e| ErasureError::Io(format!("journal key derivation failed: {e}")))?,
+            )),
+            None => None,
+        };
+        let default_version = if file_key.is_some() {
+            JOURNAL_VERSION_ENC
+        } else {
+            JOURNAL_VERSION_PLAIN
+        };
+
         io.create_dir_all(&dir)
             .await
             .map_err(|e| ErasureError::Io(e.to_string()))?;
@@ -1115,6 +1249,9 @@ impl Journal {
                     reserve_bytes,
                     max_plan_bytes,
                     poisoned: Arc::new(AtomicBool::new(false)),
+                    file_key,
+                    on_disk_version: default_version,
+                    legacy_v1_records: Vec::new(),
                 },
                 records: Vec::new(),
                 torn_tail_truncated: false,
@@ -1141,6 +1278,9 @@ impl Journal {
                     reserve_bytes,
                     max_plan_bytes,
                     poisoned: Arc::new(AtomicBool::new(false)),
+                    file_key,
+                    on_disk_version: default_version,
+                    legacy_v1_records: Vec::new(),
                 },
                 records: Vec::new(),
                 torn_tail_truncated: false,
@@ -1158,19 +1298,38 @@ impl Journal {
         }
 
         let magic_ok = bytes.get(..8) == Some(JOURNAL_MAGIC.as_slice());
-        let ver_ok = bytes
+        let file_version = bytes
             .get(8..10)
             .and_then(|s| s.first_chunk::<2>().copied())
-            .map(u16::from_le_bytes)
-            == Some(JOURNAL_VERSION);
-        if !magic_ok || !ver_ok {
-            return Ok(JournalOpenResult {
-                journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
-                records: Vec::new(),
-                torn_tail_truncated: false,
-                corrupt: true,
-            });
-        }
+            .map(u16::from_le_bytes);
+        let expected_v2_check = match file_key.as_deref() {
+            Some(fk) => Some(journal_v2_key_check(fk)?),
+            None => None,
+        };
+
+        let parsed_version = match (magic_ok, file_version, expected_v2_check) {
+            (true, Some(JOURNAL_VERSION_PLAIN), _) => JOURNAL_VERSION_PLAIN,
+            (true, Some(JOURNAL_VERSION_ENC), Some(expected_check))
+                if bytes.get(10..16) == Some(expected_check.as_slice()) =>
+            {
+                JOURNAL_VERSION_ENC
+            }
+            // v2 im unverschlüsselten Store, falscher Schlüssel, unbekannte Version oder defektes Magic: fail-closed.
+            _ => {
+                return Ok(JournalOpenResult {
+                    journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
+                    records: Vec::new(),
+                    torn_tail_truncated: false,
+                    corrupt: true,
+                });
+            }
+        };
+
+        let frame_overhead = if parsed_version == JOURNAL_VERSION_ENC {
+            FRAME_HEADER_LEN_V2
+        } else {
+            FRAME_HEADER_LEN_V1
+        };
 
         let mut pos = JOURNAL_HEADER_LEN;
         let mut records = Vec::new();
@@ -1180,7 +1339,11 @@ impl Journal {
             // Prüfen, ob wir in den vorallokierten Nullbereich am Ende eingetreten sind:
             // Ein gültiges Frame hat len >= 1. `len == 0` bedeutet Ende des geschriebenen Bereichs,
             // sofern der Rest der Datei genullt ist.
-            let Some(len_slice) = bytes.get(pos..pos + 4) else {
+            let Some(len_end) = pos.checked_add(4) else {
+                torn_tail_truncated = true;
+                break;
+            };
+            let Some(len_slice) = bytes.get(pos..len_end) else {
                 // Unvollständiger Frame-Header am Dateiende -> Torn Tail.
                 torn_tail_truncated = true;
                 break;
@@ -1192,8 +1355,8 @@ impl Journal {
                     break;
                 }
             };
-            let body_len = u32::from_le_bytes(len_arr);
-            if body_len == 0 {
+            let payload_len = u32::from_le_bytes(len_arr);
+            if payload_len == 0 {
                 // Prüfen, ob der gesamte Rest der Datei 0x00 ist (Pre-Allokation).
                 let rest = bytes.get(pos..).unwrap_or(&[]);
                 if rest.iter().all(|b| *b == 0) {
@@ -1208,11 +1371,11 @@ impl Journal {
                 });
             }
 
-            if body_len > max_plan_bytes {
+            if payload_len > max_plan_bytes {
                 // Prüfen, ob es ein Torn Tail am Ende ist oder mitten in der Datei.
                 let expected_end = pos
-                    .saturating_add(FRAME_HEADER_LEN)
-                    .saturating_add(body_len as usize);
+                    .saturating_add(frame_overhead)
+                    .saturating_add(payload_len as usize);
                 if expected_end >= bytes.len() {
                     torn_tail_truncated = true;
                     break;
@@ -1225,44 +1388,125 @@ impl Journal {
                 });
             }
 
-            let Some(crc_slice) = bytes.get(pos + 4..pos + 8) else {
+            let Some(body_start) = pos.checked_add(frame_overhead) else {
                 torn_tail_truncated = true;
                 break;
             };
-            let crc_arr: [u8; 4] = match crc_slice.try_into() {
-                Ok(a) => a,
-                Err(_) => {
-                    torn_tail_truncated = true;
-                    break;
-                }
-            };
-            let expected_crc = u32::from_le_bytes(crc_arr);
-            let frame_end = pos + FRAME_HEADER_LEN + (body_len as usize);
-
-            let Some(body) = bytes.get(pos + FRAME_HEADER_LEN..frame_end) else {
-                // Frame ragt über EOF hinaus -> Torn Tail.
+            let Some(frame_end) = body_start.checked_add(payload_len as usize) else {
                 torn_tail_truncated = true;
                 break;
             };
 
-            let actual_crc = crc32fast::hash(body);
-            if actual_crc != expected_crc {
-                // Falsche CRC: Ist dies der letzte Frame (oder folgt nur vorallokiertes Nullpadding)?
-                let tail = bytes.get(frame_end..).unwrap_or(&[]);
-                if tail.is_empty() || tail.iter().all(|b| *b == 0) {
+            let decoded_plain: Option<Vec<u8>>;
+            let body_slice: &[u8];
+
+            if parsed_version == JOURNAL_VERSION_ENC {
+                let Some(fk) = file_key.as_deref() else {
+                    return Ok(JournalOpenResult {
+                        journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
+                        records: Vec::new(),
+                        torn_tail_truncated: false,
+                        corrupt: true,
+                    });
+                };
+                let Some(nonce_end) = len_end.checked_add(12) else {
                     torn_tail_truncated = true;
                     break;
+                };
+                let Some(nonce_slice) = bytes.get(len_end..nonce_end) else {
+                    torn_tail_truncated = true;
+                    break;
+                };
+                let Some(tag_slice) = bytes.get(nonce_end..body_start) else {
+                    torn_tail_truncated = true;
+                    break;
+                };
+                let Some(ct) = bytes.get(body_start..frame_end) else {
+                    torn_tail_truncated = true;
+                    break;
+                };
+                let (Ok(nonce), Ok(tag)) = (
+                    <[u8; 12]>::try_from(nonce_slice),
+                    <[u8; 16]>::try_from(tag_slice),
+                ) else {
+                    torn_tail_truncated = true;
+                    break;
+                };
+                let Ok(frame_offset) = u64::try_from(pos) else {
+                    return Ok(JournalOpenResult {
+                        journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
+                        records: Vec::new(),
+                        torn_tail_truncated: false,
+                        corrupt: true,
+                    });
+                };
+                let aad = journal_v2_aad(frame_offset, payload_len);
+                match fk.decrypt_with_nonce_and_aad(&nonce, &aad, ct, &tag) {
+                    Ok(plain) => {
+                        decoded_plain = Some(plain);
+                        body_slice = match decoded_plain.as_deref() {
+                            Some(p) => p,
+                            None => &[],
+                        };
+                    }
+                    Err(_) => {
+                        let tail = bytes.get(frame_end..).unwrap_or(&[]);
+                        if tail.is_empty() || tail.iter().all(|b| *b == 0) {
+                            torn_tail_truncated = true;
+                            break;
+                        }
+                        return Ok(JournalOpenResult {
+                            journal: Self::corrupt_stub(
+                                io,
+                                dir,
+                                path,
+                                reserve_bytes,
+                                max_plan_bytes,
+                            ),
+                            records: Vec::new(),
+                            torn_tail_truncated: false,
+                            corrupt: true,
+                        });
+                    }
                 }
-                // Nach diesem fehlerhaften Frame folgen noch weitere Nicht-Null-Bytes -> Korruption!
-                return Ok(JournalOpenResult {
-                    journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
-                    records: Vec::new(),
-                    torn_tail_truncated: false,
-                    corrupt: true,
-                });
+            } else {
+                let Some(crc_slice) = bytes.get(len_end..body_start) else {
+                    torn_tail_truncated = true;
+                    break;
+                };
+                let crc_arr: [u8; 4] = match crc_slice.try_into() {
+                    Ok(a) => a,
+                    Err(_) => {
+                        torn_tail_truncated = true;
+                        break;
+                    }
+                };
+                let expected_crc = u32::from_le_bytes(crc_arr);
+                let Some(body) = bytes.get(body_start..frame_end) else {
+                    // Frame ragt über EOF hinaus -> Torn Tail.
+                    torn_tail_truncated = true;
+                    break;
+                };
+                let actual_crc = crc32fast::hash(body);
+                if actual_crc != expected_crc {
+                    // Falsche CRC: Ist dies der letzte Frame (oder folgt nur vorallokiertes Nullpadding)?
+                    let tail = bytes.get(frame_end..).unwrap_or(&[]);
+                    if tail.is_empty() || tail.iter().all(|b| *b == 0) {
+                        torn_tail_truncated = true;
+                        break;
+                    }
+                    // Nach diesem fehlerhaften Frame folgen noch weitere Nicht-Null-Bytes -> Korruption!
+                    return Ok(JournalOpenResult {
+                        journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
+                        records: Vec::new(),
+                        torn_tail_truncated: false,
+                        corrupt: true,
+                    });
+                }
+                body_slice = body;
             }
 
-            match JournalRecord::decode_body(body) {
+            match JournalRecord::decode_body(body_slice) {
                 Ok(rec) => {
                     records.push(rec);
                     pos = frame_end;
@@ -1281,7 +1525,13 @@ impl Journal {
         // Ein beschädigtes Längenfeld sieht aus wie ein abgerissener Tail. Liegt dahinter
         // noch ein gültiger Frame, würde die Kürzung bestätigte Datensätze vernichten.
         if torn_tail_truncated
-            && contains_valid_frame(bytes.get(pos..).unwrap_or(&[]), max_plan_bytes)
+            && contains_valid_frame(
+                bytes.get(pos..).unwrap_or(&[]),
+                pos as u64,
+                max_plan_bytes,
+                parsed_version,
+                file_key.as_deref(),
+            )
         {
             return Ok(JournalOpenResult {
                 journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
@@ -1325,7 +1575,7 @@ impl Journal {
                     &crate::io_seam::FramedFile {
                         bytes: &bytes,
                         header_len: JOURNAL_HEADER_LEN,
-                        frame_overhead: FRAME_HEADER_LEN,
+                        frame_overhead,
                         min_len: final_len,
                     },
                 )
@@ -1336,6 +1586,12 @@ impl Journal {
         )
         .await
         .map_err(|e| ErasureError::Io(e.to_string()))??;
+
+        let legacy_v1_records = if file_key.is_some() && parsed_version == JOURNAL_VERSION_PLAIN {
+            records.clone()
+        } else {
+            Vec::new()
+        };
 
         Ok(JournalOpenResult {
             journal: Self {
@@ -1348,6 +1604,9 @@ impl Journal {
                 reserve_bytes,
                 max_plan_bytes,
                 poisoned: Arc::new(AtomicBool::new(false)),
+                file_key,
+                on_disk_version: parsed_version,
+                legacy_v1_records,
             },
             records,
             torn_tail_truncated,
@@ -1372,7 +1631,21 @@ impl Journal {
             reserve_bytes,
             max_plan_bytes,
             poisoned: Arc::new(AtomicBool::new(true)),
+            file_key: None,
+            on_disk_version: JOURNAL_VERSION_PLAIN,
+            legacy_v1_records: Vec::new(),
         }
+    }
+
+    /// Schätzt die serialisierte Frame-Größe eines Records (inkl. v1- bzw. v2-Header).
+    pub fn estimate_frame_len(&self, rec: &JournalRecord) -> Result<usize, ErasureError> {
+        let body = rec.encode_body(self.max_plan_bytes)?;
+        let overhead = if self.file_key.is_some() {
+            FRAME_HEADER_LEN_V2
+        } else {
+            FRAME_HEADER_LEN_V1
+        };
+        Ok(overhead.saturating_add(body.len()))
     }
 
     pub fn is_poisoned(&self) -> bool {
@@ -1392,6 +1665,10 @@ impl Journal {
         if let Some(ref f) = self.file {
             return Ok(Arc::clone(f));
         }
+        let (hdr, version) = match self.file_key.as_deref() {
+            Some(fk) => (encode_journal_header_v2(fk)?, JOURNAL_VERSION_ENC),
+            None => (encode_journal_header_v1(), JOURNAL_VERSION_PLAIN),
+        };
         self.io.create_dir_all(&self.dir).await.map_err(|_| {
             self.poisoned.store(true, Ordering::Release);
             ErasureError::JournalPoisoned
@@ -1413,9 +1690,6 @@ impl Journal {
                     poisoned.store(true, Ordering::Release);
                     ErasureError::JournalPoisoned
                 })?;
-                let mut hdr = [0u8; JOURNAL_HEADER_LEN];
-                hdr[..8].copy_from_slice(JOURNAL_MAGIC);
-                hdr[8..10].copy_from_slice(&JOURNAL_VERSION.to_le_bytes());
                 write_all_at(&*f, &hdr, 0).map_err(|_| {
                     poisoned.store(true, Ordering::Release);
                     ErasureError::JournalPoisoned
@@ -1452,6 +1726,7 @@ impl Journal {
         self.file = Some(Arc::clone(&file_arc));
         self.offset = JOURNAL_HEADER_LEN as u64;
         self.reserved_len = target_len;
+        self.on_disk_version = version;
         Ok(file_arc)
     }
 
@@ -1462,18 +1737,38 @@ impl Journal {
         if self.is_poisoned() {
             return Err(ErasureError::JournalPoisoned);
         }
+        // Altbestand v1 im verschlüsselten Store: vor dem ersten neuen Eintrag atomar nach v2
+        // umschreiben, damit weder v1/v2 gemischt noch neue Records im Klartext geschrieben werden.
+        if self.file_key.is_some() && self.on_disk_version == JOURNAL_VERSION_PLAIN {
+            let mut migrated = Vec::with_capacity(self.legacy_v1_records.len() + records.len());
+            migrated.extend(self.legacy_v1_records.iter().cloned());
+            migrated.extend(records.iter().cloned());
+            return self.compact(&migrated).await;
+        }
         let f_arc = self.ensure_initialized().await?;
 
-        let mut buf = Vec::with_capacity(records.len() * 96);
-        for rec in records {
-            let frame = rec.encode_frame(self.max_plan_bytes)?;
-            buf.extend_from_slice(&frame);
+        let write_offset = self.offset;
+        let mut cur_offset = write_offset;
+        let mut buf = Vec::with_capacity(records.len() * 128);
+        if let Some(fk) = self.file_key.as_deref() {
+            for rec in records {
+                let frame = rec.encode_frame_v2(self.max_plan_bytes, cur_offset, fk)?;
+                cur_offset = cur_offset
+                    .checked_add(frame.len() as u64)
+                    .ok_or(ErasureError::JournalPoisoned)?;
+                buf.extend_from_slice(&frame);
+            }
+        } else {
+            for rec in records {
+                let frame = rec.encode_frame(self.max_plan_bytes)?;
+                cur_offset = cur_offset
+                    .checked_add(frame.len() as u64)
+                    .ok_or(ErasureError::JournalPoisoned)?;
+                buf.extend_from_slice(&frame);
+            }
         }
 
-        let write_offset = self.offset;
-        let new_offset = write_offset
-            .checked_add(buf.len() as u64)
-            .ok_or(ErasureError::JournalPoisoned)?;
+        let new_offset = cur_offset;
         let poisoned = Arc::clone(&self.poisoned);
         let need_extend = new_offset > self.reserved_len;
         let new_reserved = if need_extend {
@@ -1527,24 +1822,31 @@ impl Journal {
 
     /// Führt eine atomare Journal-Verdichtung (Rollover) durch (§5.5).
     ///
-    /// Schreibt `journal.new` mit den übergebenen Records, ruft `sync_all`, benennt atomar in
-    /// `journal.log` um
-    /// und synchronisiert das Verzeichnis.
+    /// Schreibt `journal.new` mit den übergebenen Records (bei gesetztem Schlüssel im v2-Format),
+    /// ruft `sync_all`, benennt atomar in `journal.log` um und synchronisiert das Verzeichnis.
     pub async fn compact(&mut self, records: &[JournalRecord]) -> Result<(), ErasureError> {
         if self.is_poisoned() {
             return Err(ErasureError::JournalPoisoned);
         }
 
-        let mut buf = Vec::with_capacity(JOURNAL_HEADER_LEN + records.len() * 96);
-        buf.extend_from_slice(JOURNAL_MAGIC);
-        buf.extend_from_slice(&JOURNAL_VERSION.to_le_bytes());
-        buf.extend_from_slice(&0u16.to_le_bytes());
-        buf.extend_from_slice(&0u32.to_le_bytes());
-
-        for rec in records {
-            let frame = rec.encode_frame(self.max_plan_bytes)?;
-            buf.extend_from_slice(&frame);
-        }
+        let mut buf = Vec::with_capacity(JOURNAL_HEADER_LEN + records.len() * 128);
+        let target_version = if let Some(fk) = self.file_key.as_deref() {
+            buf.extend_from_slice(&encode_journal_header_v2(fk)?);
+            for rec in records {
+                let frame_offset =
+                    u64::try_from(buf.len()).map_err(|_| ErasureError::JournalPoisoned)?;
+                let frame = rec.encode_frame_v2(self.max_plan_bytes, frame_offset, fk)?;
+                buf.extend_from_slice(&frame);
+            }
+            JOURNAL_VERSION_ENC
+        } else {
+            buf.extend_from_slice(&encode_journal_header_v1());
+            for rec in records {
+                let frame = rec.encode_frame(self.max_plan_bytes)?;
+                buf.extend_from_slice(&frame);
+            }
+            JOURNAL_VERSION_PLAIN
+        };
 
         let valid_end = buf.len() as u64;
         let target_len = valid_end.max(self.reserve_bytes);
@@ -1611,13 +1913,22 @@ impl Journal {
         self.file = Some(new_file_arc);
         self.offset = valid_end;
         self.reserved_len = target_len;
+        self.on_disk_version = target_version;
+        self.legacy_v1_records.clear();
         Ok(())
     }
 }
 
 /// Sucht an jeder Position hinter dem Bruch nach einem vollständigen Frame mit passender
-/// CRC und dekodierbarem Inhalt. Position 0 ist der bereits verworfene Frame selbst.
-fn contains_valid_frame(tail: &[u8], max_plan_bytes: u32) -> bool {
+/// Integritätsprüfung (v1: CRC-32; v2: AEAD mit Positions-AAD) und dekodierbarem Inhalt.
+/// Position 0 ist der bereits verworfene Frame selbst.
+fn contains_valid_frame(
+    tail: &[u8],
+    base_offset: u64,
+    max_plan_bytes: u32,
+    version: u16,
+    file_key: Option<&KeyManager>,
+) -> bool {
     (1..tail.len()).any(|start| {
         let Some(rest) = tail.get(start..) else {
             return false;
@@ -1625,18 +1936,44 @@ fn contains_valid_frame(tail: &[u8], max_plan_bytes: u32) -> bool {
         let Some((len_arr, rest)) = rest.split_first_chunk::<4>() else {
             return false;
         };
-        let body_len = u32::from_le_bytes(*len_arr);
-        if body_len == 0 || body_len > max_plan_bytes {
+        let payload_len = u32::from_le_bytes(*len_arr);
+        if payload_len == 0 || payload_len > max_plan_bytes {
             return false;
         }
-        let Some((crc_arr, rest)) = rest.split_first_chunk::<4>() else {
-            return false;
-        };
-        let Some(body) = rest.get(..body_len as usize) else {
-            return false;
-        };
-        crc32fast::hash(body) == u32::from_le_bytes(*crc_arr)
-            && JournalRecord::decode_body(body).is_ok()
+        if version == JOURNAL_VERSION_ENC {
+            let Some(fk) = file_key else {
+                return false;
+            };
+            let Some((nonce, rest)) = rest.split_first_chunk::<12>() else {
+                return false;
+            };
+            let Some((tag, rest)) = rest.split_first_chunk::<16>() else {
+                return false;
+            };
+            let Some(ct) = rest.get(..payload_len as usize) else {
+                return false;
+            };
+            let Ok(delta) = u64::try_from(start) else {
+                return false;
+            };
+            let Some(frame_offset) = base_offset.checked_add(delta) else {
+                return false;
+            };
+            let aad = journal_v2_aad(frame_offset, payload_len);
+            match fk.decrypt_with_nonce_and_aad(nonce, &aad, ct, tag) {
+                Ok(plain) => JournalRecord::decode_body(&plain).is_ok(),
+                Err(_) => false,
+            }
+        } else {
+            let Some((crc_arr, rest)) = rest.split_first_chunk::<4>() else {
+                return false;
+            };
+            let Some(body) = rest.get(..payload_len as usize) else {
+                return false;
+            };
+            crc32fast::hash(body) == u32::from_le_bytes(*crc_arr)
+                && JournalRecord::decode_body(body).is_ok()
+        }
     })
 }
 
@@ -2065,5 +2402,240 @@ mod tests {
 
         let after = std::fs::read(dir.path().join(JOURNAL_FILE_NAME)).unwrap();
         assert!(!after.windows(canary.len()).any(|w| w == canary));
+    }
+
+    /// `AP3-6`: Verschlüsseltes Journal (`v2`) schreibt weder in `journal.log` noch in
+    /// `journal.new` Klartext-`doc_key`-Bytes; falscher oder fehlender Schlüssel schlägt
+    /// fail-closed fehl; richtiger Schlüssel rekonstruiert alle Records exakt.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[tokio::test]
+    async fn test_jrn_enc_v2_roundtrip_no_plaintext_and_fail_closed() {
+        use contextra_ports::Vfs as _;
+        use contextra_testkit::crash_vfs::{CrashSeed, CrashVfs};
+        use std::path::Path;
+
+        let km = Arc::new(KeyManager::try_new("journal-passphrase", &[0x5Au8; 32]).unwrap());
+        let wrong_km =
+            Arc::new(KeyManager::try_new("wrong-journal-passphrase", &[0x5Au8; 32]).unwrap());
+        let canary = b"CANARY_SECRET_DOC_KEY_ENC_V2_4711";
+
+        let id = sample_id(0x99);
+        let scope = ResolvedScope {
+            id,
+            target_kind: TargetKind::Document,
+            keys: KeyScope::new(vec![(KeyPattern::Exact(canary.to_vec()), Verdict::In)]).unwrap(),
+            docs: vec![],
+            plan_hash: [0xAB; 32],
+            unprovenanced: 0,
+            expected_layers: Vec::new(),
+        };
+        let plan_blob = encode_resolved_scope(&scope).unwrap();
+        let mut records = all_sample_records();
+        records.push(JournalRecord::Planned {
+            id,
+            plan_hash: [0xAB; 32],
+            expected_layers: vec![WitnessLayer::LsmMemtable],
+            plan_blob,
+            unprovenanced: 0,
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let io = crate::io_seam::StoreEnv::system().io;
+
+        // 1. Schreiben im v2-Format: kein Klartext in journal.log.
+        {
+            let opened = Journal::open_with_key(
+                io.clone(),
+                dir.path().to_path_buf(),
+                4096,
+                16 * 1024 * 1024,
+                Some(Arc::clone(&km)),
+            )
+            .await
+            .unwrap();
+            assert!(!opened.corrupt);
+            let mut j = opened.journal;
+            j.append_batch(&records).await.unwrap();
+
+            let raw_after_append = std::fs::read(dir.path().join(JOURNAL_FILE_NAME)).unwrap();
+            assert_eq!(
+                u16::from_le_bytes(raw_after_append[8..10].try_into().unwrap()),
+                JOURNAL_VERSION_ENC
+            );
+            assert!(
+                !raw_after_append.windows(canary.len()).any(|w| w == canary),
+                "journal.log darf nach append_batch keinen Klartext-doc_key enthalten"
+            );
+
+            // Verdichtung mit noch offenem Planned-Record: bleibt v2 und ohne Klartext.
+            j.compact(&records).await.unwrap();
+            let raw_after_compact = std::fs::read(dir.path().join(JOURNAL_FILE_NAME)).unwrap();
+            assert_eq!(
+                u16::from_le_bytes(raw_after_compact[8..10].try_into().unwrap()),
+                JOURNAL_VERSION_ENC
+            );
+            assert!(
+                !raw_after_compact.windows(canary.len()).any(|w| w == canary),
+                "journal.log darf nach compact keinen Klartext-doc_key enthalten"
+            );
+        }
+
+        // 2. Öffnen ohne Schlüssel (None) -> fail-closed.
+        let no_key = Journal::open_with_key(
+            io.clone(),
+            dir.path().to_path_buf(),
+            4096,
+            16 * 1024 * 1024,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(
+            no_key.corrupt,
+            "v2 ohne Schlüssel muss fail-closed scheitern"
+        );
+        assert!(no_key.journal.is_poisoned());
+
+        // 3. Öffnen mit falschem Schlüssel -> fail-closed.
+        let wrong = Journal::open_with_key(
+            io.clone(),
+            dir.path().to_path_buf(),
+            4096,
+            16 * 1024 * 1024,
+            Some(Arc::clone(&wrong_km)),
+        )
+        .await
+        .unwrap();
+        assert!(
+            wrong.corrupt,
+            "v2 mit falschem Schlüssel muss fail-closed scheitern"
+        );
+        assert!(wrong.journal.is_poisoned());
+
+        // 4. Öffnen mit richtigem Schlüssel -> exakte Rekonstruktion aller Records.
+        let reopened = Journal::open_with_key(
+            io.clone(),
+            dir.path().to_path_buf(),
+            4096,
+            16 * 1024 * 1024,
+            Some(Arc::clone(&km)),
+        )
+        .await
+        .unwrap();
+        assert!(!reopened.corrupt);
+        assert!(!reopened.torn_tail_truncated);
+        assert_eq!(reopened.records, records);
+
+        // 5. Auch journal.new während compact enthält niemals Klartext-doc_key.
+        let vfs_dir = Path::new("/enc_journal");
+        let mut saw_journal_new = false;
+        for at in 1..=10u64 {
+            let vfs = CrashVfs::new(CrashSeed(at));
+            let vio = StoreIo::new(Arc::new(vfs.clone()));
+            vfs.create_dir_all(vfs_dir).unwrap();
+            vfs.sync_dir(Path::new("/")).unwrap();
+            let mut j = Journal::open_with_key(
+                vio,
+                vfs_dir.to_path_buf(),
+                4096,
+                16 * 1024 * 1024,
+                Some(Arc::clone(&km)),
+            )
+            .await
+            .unwrap()
+            .journal;
+            let start = vfs.op_count();
+            vfs.crash_after(start + at);
+            let _compact_res = j.compact(&records).await;
+            let tree = vfs.snapshot_tree();
+            for (path, file) in &tree.files {
+                if path.ends_with(JOURNAL_NEW_NAME) {
+                    saw_journal_new = true;
+                }
+                for bytes in [file.volatile.as_deref(), file.durable.as_deref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    assert!(
+                        !bytes.windows(canary.len()).any(|w| w == canary),
+                        "{path:?} enthält Klartext-doc_key bei Crash-Op {at}"
+                    );
+                }
+            }
+        }
+        assert!(
+            saw_journal_new,
+            "Positivkontrolle: journal.new muss während compact beobachtet worden sein"
+        );
+    }
+
+    /// `AP3-6`: Ein v1-Altbestand öffnet im verschlüsselten Store lesbar und wird beim nächsten
+    /// `compact` atomar auf verschlüsseltes v2 umgeschrieben.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[tokio::test]
+    async fn test_jrn_v1_legacy_migrates_to_v2_on_compact() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = crate::io_seam::StoreEnv::system().io;
+        let km = Arc::new(KeyManager::try_new("migrate-passphrase", &[0x3Cu8; 32]).unwrap());
+        let canary = b"CANARY_LEGACY_V1_MIGRATION_KEY";
+        let id = sample_id(0x42);
+        let scope = ResolvedScope {
+            id,
+            target_kind: TargetKind::Document,
+            keys: KeyScope::new(vec![(KeyPattern::Exact(canary.to_vec()), Verdict::In)]).unwrap(),
+            docs: vec![],
+            plan_hash: [0x44; 32],
+            unprovenanced: 0,
+            expected_layers: Vec::new(),
+        };
+        let rec = JournalRecord::Planned {
+            id,
+            plan_hash: [0x44; 32],
+            expected_layers: vec![WitnessLayer::LsmMemtable],
+            plan_blob: encode_resolved_scope(&scope).unwrap(),
+            unprovenanced: 0,
+        };
+
+        // Altbestand in v1 schreiben.
+        {
+            let mut j = Journal::open(io.clone(), dir.path().to_path_buf(), 512, 1024 * 1024)
+                .await
+                .unwrap()
+                .journal;
+            j.append_batch(std::slice::from_ref(&rec)).await.unwrap();
+        }
+        let plain_bytes = std::fs::read(dir.path().join(JOURNAL_FILE_NAME)).unwrap();
+        assert!(plain_bytes.windows(canary.len()).any(|w| w == canary));
+
+        // Mit Schlüssel öffnen -> liest v1 fehlerfrei, compact schreibt v2 ohne Klartext.
+        let opened = Journal::open_with_key(
+            io.clone(),
+            dir.path().to_path_buf(),
+            512,
+            1024 * 1024,
+            Some(Arc::clone(&km)),
+        )
+        .await
+        .unwrap();
+        assert!(!opened.corrupt);
+        assert_eq!(opened.records, vec![rec.clone()]);
+        let mut j = opened.journal;
+        j.compact(std::slice::from_ref(&rec)).await.unwrap();
+        drop(j);
+
+        let enc_bytes = std::fs::read(dir.path().join(JOURNAL_FILE_NAME)).unwrap();
+        assert_eq!(
+            u16::from_le_bytes(enc_bytes[8..10].try_into().unwrap()),
+            JOURNAL_VERSION_ENC
+        );
+        assert!(!enc_bytes.windows(canary.len()).any(|w| w == canary));
+
+        // Erneut öffnen mit Schlüssel -> identische Daten.
+        let reopened =
+            Journal::open_with_key(io, dir.path().to_path_buf(), 512, 1024 * 1024, Some(km))
+                .await
+                .unwrap();
+        assert!(!reopened.corrupt);
+        assert_eq!(reopened.records, vec![rec]);
     }
 }

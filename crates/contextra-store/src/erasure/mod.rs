@@ -30,6 +30,7 @@
 
 pub(crate) mod filter;
 pub(crate) mod gate;
+pub mod hold_coord;
 pub(crate) mod inventory;
 pub(crate) mod journal;
 pub(crate) mod pending;
@@ -412,21 +413,39 @@ impl StoreErasureKernel {
         }
         Ok((scope, attempt))
     }
-    /// Öffnet den Erasure-Kernel, validiert das Journal und rekonstruiert aktive Gates (§5.4).
+    /// Öffnet den Erasure-Kernel im Klartext-Journal-Modus (`v1`), validiert das Journal
+    /// und rekonstruiert aktive Gates (§5.4).
     ///
-    /// # Fehler
-    /// Liefert [`ErasureError::Io`] bei Basis-Verzeichnisfehlern.
-    /// Bei korruptem Journal startet der Kernel im Fail-Closed-Modus (`BootReport::fail_closed = true`).
-    ///
-    /// # Crash
-    /// Schneidet unvollständige Tail-Frames ab (CP-13). Löscht keine Dateien: verwaiste Temp-Dateien
-    /// gehen als Pfadliste zurück und werden mit [`Self::boot_cleanup`] abgeräumt.
+    /// Delegiert an [`Self::open_early_with_key`] mit `key_manager = None`.
+    #[cfg(test)]
     pub(crate) async fn open_early(
         cfg: StoreErasureConfig,
         data_dir: PathBuf,
         io: crate::io_seam::StoreIo,
         health: Arc<crate::lsm::health::HealthState>,
         clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
+    ) -> Result<(Self, BootReport, Vec<PathBuf>), ErasureError> {
+        Self::open_early_with_key(cfg, data_dir, io, health, clock, None).await
+    }
+
+    /// Öffnet den Erasure-Kernel optional mit Store-DEK (`v2`-Journal, `AP3-6`), validiert das
+    /// Journal und rekonstruiert aktive Gates (§5.4).
+    ///
+    /// # Fehler
+    /// Liefert [`ErasureError::Io`] bei Basis-Verzeichnisfehlern.
+    /// Bei korruptem Journal oder fehlendem/falschem Schlüssel startet der Kernel im
+    /// Fail-Closed-Modus (`BootReport::fail_closed = true`).
+    ///
+    /// # Crash
+    /// Schneidet unvollständige Tail-Frames ab (CP-13). Löscht keine Dateien: verwaiste Temp-Dateien
+    /// gehen als Pfadliste zurück und werden mit [`Self::boot_cleanup`] abgeräumt.
+    pub(crate) async fn open_early_with_key(
+        cfg: StoreErasureConfig,
+        data_dir: PathBuf,
+        io: crate::io_seam::StoreIo,
+        health: Arc<crate::lsm::health::HealthState>,
+        clock: Arc<parking_lot::RwLock<Arc<dyn contextra_ports::Clock>>>,
+        key_manager: Option<Arc<contextra_crypto::KeyManager>>,
     ) -> Result<(Self, BootReport, Vec<PathBuf>), ErasureError> {
         // Alt-Verzeichnis-Kompatibilität (SPEC §5.5): altes ledger.log protokollieren und ignorieren.
         let legacy_ledger = cfg.dir.join("ledger.log");
@@ -447,11 +466,12 @@ impl StoreErasureKernel {
             .await?,
         );
 
-        let j_open = Journal::open(
+        let j_open = Journal::open_with_key(
             io.clone(),
             cfg.dir.clone(),
             cfg.reserve_bytes,
             cfg.max_plan_bytes,
+            key_manager,
         )
         .await?;
 
@@ -1071,9 +1091,8 @@ impl ErasureKernel for StoreErasureKernel {
                 unprovenanced: plan.unprovenanced,
             };
 
-            let est_bytes = (r_req.encode_frame(self.cfg.max_plan_bytes)?.len()
-                + r_plan.encode_frame(self.cfg.max_plan_bytes)?.len())
-                as u64;
+            let est_bytes = (ks.journal.estimate_frame_len(&r_req)?
+                + ks.journal.estimate_frame_len(&r_plan)?) as u64;
 
             // (4) Platzbedarf prüfen
             if !ks
@@ -1505,7 +1524,9 @@ impl ErasureKernel for StoreErasureKernel {
 
             let layers_root = *root_hasher.finalize().as_bytes();
             let gated = gated_seq.is_some();
-            let purged = gated && all_zero_remaining && !missing_or_disabled;
+            // `D-222` Nr. 12: Ein Auftrag mit aktivem Legal Hold (`holds > 0`) darf im Siegel
+            // niemals `purged = true` erhalten.
+            let purged = gated && all_zero_remaining && !missing_or_disabled && holds == 0;
             let crypto_erased = gated && keys_destroyed;
             let guarantee = Guarantee::new(gated, purged, crypto_erased)?;
 
@@ -2417,5 +2438,93 @@ mod unfinished_tests {
             .unwrap()
             .unwrap();
         Arc::into_inner(storage).unwrap().close().await.unwrap();
+    }
+
+    /// `D-222` Nr. 12: Ein Auftrag mit `holds > 0` darf im Siegel niemals `purged = true`
+    /// erhalten, selbst wenn alle erwarteten Schichten `remaining == 0` melden.
+    #[tokio::test]
+    async fn seal_verweigert_purged_bei_aktivem_hold() {
+        use super::{StoreErasureConfig, StoreErasureKernel};
+        use contextra_ports::erasure::ErasureKernel;
+        use contextra_ports::scanner::ScanTechnique;
+        use contextra_types::{ErasureException, RequestContext, TxId};
+
+        let dir_store = tempfile::tempdir().unwrap();
+        let dir_kernel = tempfile::tempdir().unwrap();
+        let storage = LsmStorage::open(LsmConfig {
+            path: dir_store.path().to_path_buf(),
+            ..LsmConfig::default()
+        })
+        .await
+        .unwrap();
+        let deps = storage.store_deps_for_test();
+        let clock: Arc<dyn contextra_ports::Clock> =
+            Arc::new(contextra_ports::clock::SystemClock::new());
+        let clock_lock = Arc::new(parking_lot::RwLock::new(Arc::clone(&clock)));
+        let health = Arc::new(crate::lsm::health::HealthState::default());
+
+        let (kernel, report, _) = StoreErasureKernel::open_early(
+            StoreErasureConfig::for_data_dir(dir_kernel.path()),
+            dir_store.path().to_path_buf(),
+            deps.io.clone(),
+            health,
+            clock_lock,
+        )
+        .await
+        .unwrap();
+        assert!(!report.fail_closed);
+        kernel.attach_deps(deps);
+
+        let (req, plan) = auftrag();
+        let id = req.id;
+        kernel.accept(&req, &plan).await.unwrap();
+        kernel.publish_gate(id).await.unwrap();
+        kernel.begin_purge(id).await.unwrap();
+
+        {
+            let mut ks = kernel.state.lock().await;
+            ks.jobs.get_mut(&id).unwrap().holds = 1;
+        }
+
+        let ctx = RequestContext::new(TenantId::SYSTEM, TxId(1));
+        let mut witnesses = Vec::new();
+        for scanner in kernel.store_scanners() {
+            witnesses.push(
+                scanner
+                    .scan(&ctx, &plan, ScanTechnique::Structural, clock.as_ref())
+                    .unwrap(),
+            );
+        }
+        assert!(!witnesses.is_empty());
+        assert!(witnesses.iter().all(|w| w.remaining() == 0));
+
+        let receipt = kernel.seal(id, &witnesses).await.unwrap();
+        assert!(receipt.guarantee.gated);
+        assert!(
+            !receipt.guarantee.purged,
+            "mit aktivem Hold darf seal niemals purged=true vergeben"
+        );
+        assert!(
+            receipt
+                .exceptions
+                .iter()
+                .any(|e| matches!(e, ErasureException::LegalHold { .. })),
+            "LegalHold-Ausnahme fehlt: {:?}",
+            receipt.exceptions
+        );
+        assert_eq!(kernel.status(id).unwrap().state, ErasureState::Verifying);
+        assert!(kernel.complete(id).await.is_err());
+
+        // Gegenprobe: Sobald kein Hold mehr aktiv ist, siegelt derselbe Zeugenstand mit purged=true.
+        {
+            let mut ks = kernel.state.lock().await;
+            ks.jobs.get_mut(&id).unwrap().holds = 0;
+        }
+        let receipt_unheld = kernel.seal(id, &witnesses).await.unwrap();
+        assert!(receipt_unheld.guarantee.purged);
+        assert_eq!(kernel.status(id).unwrap().state, ErasureState::Sealed);
+
+        drop(kernel);
+        storage.close().await.unwrap();
     }
 }

@@ -114,6 +114,10 @@ impl CollectionHandle {
                 if let Some(lineage) = self.erasure.lineage.lock().get_mut(&(tenant, col)) {
                     lineage.forget(&doc_key);
                 }
+                self.erasure
+                    .retired_uris
+                    .lock()
+                    .remove(&(tenant, col, doc_key.clone()));
                 let hex = hex_key(&doc_key);
                 let kept = kept_key(&self.install_key, tenant, col, &hex)?;
                 let derived_kept = match self.storage.get_tracked(TxId::new(0), &kept).await? {
@@ -452,15 +456,68 @@ impl CollectionHandle {
         &self,
         cursor: Option<Bytes>,
     ) -> Result<(Vec<(Bytes, Bytes)>, Option<Bytes>)> {
+        self.intent_page_bounded(cursor, INTENT_PAGE).await
+    }
+
+    /// Eine Seite Absichten ab `cursor` mit höchstens `limit` Einträgen, samt Folgeposition.
+    async fn intent_page_bounded(
+        &self,
+        cursor: Option<Bytes>,
+        limit: usize,
+    ) -> Result<(Vec<(Bytes, Bytes)>, Option<Bytes>)> {
         let (page, next) = self
             .storage
-            .scan_prefix_bounded(INTENT_PREFIX, INTENT_PAGE, cursor.as_deref())
+            .scan_prefix_bounded(INTENT_PREFIX, limit, cursor.as_deref())
             .await?;
         let page = page
             .into_iter()
             .map(|(k, v)| (Bytes::copy_from_slice(&k), Bytes::copy_from_slice(&v)))
             .collect();
         Ok((page, next))
+    }
+
+    /// Eine Welle Absichten bis höchstens `wave_limit` Einträgen ab `cursor`, seitenweise
+    /// geladen (`INTENT_PAGE`).
+    async fn next_intent_wave(
+        &self,
+        mut cursor: Option<Bytes>,
+        wave_limit: usize,
+    ) -> Result<(Vec<(Bytes, Bytes)>, Option<Bytes>)> {
+        let cap = wave_limit.max(1);
+        let mut wave = Vec::new();
+        loop {
+            let remaining = cap.saturating_sub(wave.len());
+            if remaining == 0 {
+                return Ok((wave, cursor));
+            }
+            let page_limit = remaining.min(INTENT_PAGE);
+            let (page, next) = self.intent_page_bounded(cursor, page_limit).await?;
+            wave.extend(page);
+            match next {
+                Some(c) => cursor = Some(c),
+                None => return Ok((wave, None)),
+            }
+        }
+    }
+
+    /// Liest noch vorhandene Absichten zu offenen Journal-Aufträgen, damit deren Marken vor
+    /// [`Self::drive_open_jobs`] gesammelt werden können (`B-762`).
+    async fn open_job_intents(&self) -> Result<Vec<(Bytes, Bytes)>> {
+        let mut keys = BTreeSet::new();
+        for job in self.storage.erasure_kernel().open_jobs() {
+            for manifest in manifest_keys_of(&job) {
+                if let Some((tenant, col, doc_key)) = decode_manifest_key(&manifest) {
+                    keys.insert(intent_key(tenant, col, &doc_key));
+                }
+            }
+        }
+        let mut intents = Vec::new();
+        for key in keys {
+            if let Some(value) = self.storage.get_tracked(TxId::new(0), &key).await? {
+                intents.push((key, value));
+            }
+        }
+        Ok(intents)
     }
 
     async fn pending_documents(&self) -> Result<usize> {
@@ -507,65 +564,61 @@ impl CollectionHandle {
     /// zurückgestellte Verdichtungen nach. Ein hängender Auftrag hält die übrigen nicht auf;
     /// der erste Fehler wird am Ende gemeldet.
     pub(crate) async fn resume_erasures(&self) -> Result<()> {
+        self.resume_erasures_with_wave_limit(MAX_ERASE_BATCH_DOCS)
+            .await
+    }
+
+    /// Führt die Wiederaufnahme von `INTENT_PREFIX` in Wellen von höchstens `wave_limit`
+    /// Dokumenten aus (`B-748`): je Welle Absichten sammeln, Marken bestätigen, genau diese
+    /// Welle löschen und den Plattenscan für die Welle abschließen.
+    pub(crate) async fn resume_erasures_with_wave_limit(&self, wave_limit: usize) -> Result<()> {
         self.ensure_open()?;
-        // Marken fremder Löschungen sammeln, solange die Datensätze noch da sind (`B-762`).
         let mut check = self.erasure.resume_check.lock().await;
-        let marked = self.collect_resume_marks(&mut check).await;
-        let mut first_error = marked.err();
+        let mut first_error: Option<ContextraError> = None;
+
+        // Marken noch offener Journal-Aufträge sichern, bevor `drive_open_jobs` deren
+        // Datensätze physisch entfernt (`B-762`).
+        let open_intents = self.open_job_intents().await?;
+        if !open_intents.is_empty() {
+            if let Err(e) = self.collect_wave_marks(&open_intents, &mut check).await {
+                if matches!(e, ContextraError::Closed) {
+                    return Err(e);
+                }
+                first_error.get_or_insert(e);
+            }
+        }
         let driven = {
             let _run = self.erasure.run.lock().await;
             let (_, failed) = self.drive_open_jobs(None).await?;
             failed.into_iter().next().map(|(_, e)| e)
         };
         first_error = first_error.or(driven);
-        // Je Seite, Collection und Optionen ein Stapel. Der Cursor läuft auch an gescheiterten
-        // Absichten vorbei, damit sie spätere nicht verdecken.
-        // Absichten, die dieser Durchlauf absondern musste (`D-222` Nr. 10).
+        // Überhängende oder gerade über `drive_open_jobs` beendete Prüfungen abschließen
+        // (`B-746`), bevor die nächste Welle eigene Marken sammelt.
+        if !check.docs.is_empty() {
+            if let Err(e) = self.finish_resume_check(&mut check).await {
+                first_error.get_or_insert(e);
+            }
+        }
+
+        // Absichten in Wellen à höchstens `wave_limit` abarbeiten. Der Cursor läuft auch an
+        // gescheiterten Absichten vorbei, damit sie spätere Wellen nicht verdecken (`D-222` Nr. 10).
         let mut stuck = BTreeSet::new();
         let mut cursor = None;
         loop {
             self.ensure_running()?;
-            let (page, next) = self.intent_page(cursor).await?;
-            let mut groups: BTreeMap<Bytes, Vec<(TenantId, CatalogColId, DocKey)>> =
-                BTreeMap::new();
-            for (key, value) in page {
-                match decode_intent_key(&key) {
-                    Ok(doc) => groups.entry(value).or_default().push(doc),
-                    Err(e) => {
-                        stuck.insert(key);
-                        first_error.get_or_insert(e);
+            let (wave, next) = self.next_intent_wave(cursor, wave_limit).await?;
+            if !wave.is_empty() {
+                if let Err(e) = self.collect_wave_marks(&wave, &mut check).await {
+                    if matches!(e, ContextraError::Closed) {
+                        return Err(e);
                     }
+                    first_error.get_or_insert(e);
                 }
-            }
-            for (value, docs) in groups {
-                let (options, name) = match decode_intent(&value) {
-                    Ok(intent) => intent,
-                    Err(e) => {
-                        stuck.extend(
-                            docs.iter()
-                                .map(|(tenant, col, doc)| intent_key(*tenant, *col, doc)),
-                        );
-                        first_error.get_or_insert(e);
-                        continue;
-                    }
-                };
-                let mut by_col: BTreeMap<(TenantId, CatalogColId), Vec<DocKey>> = BTreeMap::new();
-                for (tenant, col, doc) in docs {
-                    by_col.entry((tenant, col)).or_default().push(doc);
-                }
-                for ((tenant, col), docs) in by_col {
-                    let handle = self.for_collection(tenant, col, name.clone());
-                    match handle.purge_intents(&docs, &options).await {
-                        Ok(unreadable) => {
-                            for (doc, e) in unreadable {
-                                stuck.insert(intent_key(tenant, col, &doc));
-                                first_error.get_or_insert(e);
-                            }
-                        }
-                        Err(e) => {
-                            first_error.get_or_insert(e);
-                        }
-                    }
+                self.purge_intent_wave(wave, &mut check, &mut stuck, &mut first_error)
+                    .await;
+                if let Err(e) = self.finish_resume_check(&mut check).await {
+                    first_error.get_or_insert(e);
                 }
             }
             if next.is_none() {
@@ -574,9 +627,6 @@ impl CollectionHandle {
             cursor = next;
         }
         *self.erasure.stuck.lock() = stuck;
-        if let Err(e) = self.finish_resume_check(&mut check).await {
-            first_error.get_or_insert(e);
-        }
         drop(check);
         if let Some(e) = first_error {
             return Err(e);
@@ -593,48 +643,106 @@ impl CollectionHandle {
         first_error.map_or(Ok(()), Err)
     }
 
-    /// Sammelt die Marken der Absichten, deren annehmende Instanz es nicht mehr gibt, und
-    /// bestätigt sie gegen die Platte (Positivkontrolle). Die Dokumente gelten danach als
-    /// ausstehend, bis [`Self::finish_resume_check`] lief. Höchstens
-    /// [`MAX_ERASE_BATCH_DOCS`] je Lauf; für die übrigen trägt das Siegel (`D-226`). Nicht
-    /// lesbare Dokumente meldet der Löschlauf selbst.
-    async fn collect_resume_marks(&self, check: &mut ResumeCheck) -> Result<()> {
-        let mut cursor = None;
+    /// Löscht genau die Absichten einer Welle. Unlesbare oder fehlerhafte Absichten werden in
+    /// `stuck` gesammelt und aus `check` entfernt, damit sie den Plattenscan der übrigen
+    /// Dokumente derselben Welle nicht blockieren.
+    async fn purge_intent_wave(
+        &self,
+        wave: Vec<(Bytes, Bytes)>,
+        check: &mut ResumeCheck,
+        stuck: &mut BTreeSet<Bytes>,
+        first_error: &mut Option<ContextraError>,
+    ) {
+        let mut groups: BTreeMap<Bytes, Vec<(TenantId, CatalogColId, DocKey)>> = BTreeMap::new();
+        for (key, value) in wave {
+            match decode_intent_key(&key) {
+                Ok(doc) => groups.entry(value).or_default().push(doc),
+                Err(e) => {
+                    stuck.insert(key);
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        for (value, docs) in groups {
+            let (options, name) = match decode_intent(&value) {
+                Ok(intent) => intent,
+                Err(e) => {
+                    for (tenant, col, doc) in docs {
+                        stuck.insert(intent_key(tenant, col, &doc));
+                        self.drop_stuck_from_check(check, (tenant, col, doc));
+                    }
+                    first_error.get_or_insert(e);
+                    continue;
+                }
+            };
+            let mut by_col: BTreeMap<(TenantId, CatalogColId), Vec<DocKey>> = BTreeMap::new();
+            for (tenant, col, doc) in docs {
+                by_col.entry((tenant, col)).or_default().push(doc);
+            }
+            for ((tenant, col), docs) in by_col {
+                let handle = self.for_collection(tenant, col, name.clone());
+                for chunk in docs.chunks(INTENT_PAGE) {
+                    match handle.purge_intents(chunk, &options).await {
+                        Ok(unreadable) => {
+                            for (doc, e) in unreadable {
+                                stuck.insert(intent_key(tenant, col, &doc));
+                                self.drop_stuck_from_check(check, (tenant, col, doc));
+                                first_error.get_or_insert(e);
+                            }
+                        }
+                        Err(e) => {
+                            first_error.get_or_insert(e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn drop_stuck_from_check(&self, check: &mut ResumeCheck, id: (TenantId, CatalogColId, DocKey)) {
+        if check.docs.remove(&id) {
+            self.erasure.awaiting_scan.lock().remove(&id);
+            if check.docs.is_empty() {
+                check.marks = ErasureMarks::default();
+            }
+        }
+    }
+
+    /// Sammelt die Marken der Absichten dieser Welle, deren annehmende Instanz es nicht mehr
+    /// gibt, und bestätigt sie gegen die Platte (Positivkontrolle). Die Dokumente gelten danach
+    /// als ausstehend, bis [`Self::finish_resume_check`] lief. Nicht lesbare Dokumente meldet
+    /// der Löschlauf selbst.
+    async fn collect_wave_marks(
+        &self,
+        wave: &[(Bytes, Bytes)],
+        check: &mut ResumeCheck,
+    ) -> Result<()> {
         let mut found = ErasureMarks::default();
         let mut docs = Vec::new();
-        loop {
-            let (page, next) = self.intent_page(cursor).await?;
-            for (key, value) in page {
-                let (Ok((tenant, col, doc)), Ok((_, name))) =
-                    (decode_intent_key(&key), decode_intent(&value))
-                else {
-                    continue;
-                };
-                let id = (tenant, col, doc);
-                if docs.len() >= MAX_ERASE_BATCH_DOCS
-                    || self.erasure.awaiting_scan.lock().contains(&id)
-                {
-                    continue;
+        for (key, value) in wave {
+            let (Ok((tenant, col, doc)), Ok((_, name))) =
+                (decode_intent_key(key), decode_intent(value))
+            else {
+                continue;
+            };
+            let id = (tenant, col, doc);
+            if self.erasure.awaiting_scan.lock().contains(&id) {
+                continue;
+            }
+            let handle = self.for_collection(tenant, col, name);
+            match handle.resume_marks(&id.2).await {
+                // Ohne eigene Textmarke wird nach dem Dokument nicht gesucht: Es bleibt
+                // beim Siegel, statt den Scan eines anderen als Grundlage zu nennen.
+                Ok(marks) if marks.text_len() == 0 => {}
+                Ok(marks) => {
+                    found.extend(marks);
+                    docs.push(id);
                 }
-                let handle = self.for_collection(tenant, col, name);
-                match handle.resume_marks(&id.2).await {
-                    // Ohne eigene Textmarke wird nach dem Dokument nicht gesucht: Es bleibt
-                    // beim Siegel, statt den Scan eines anderen als Grundlage zu nennen.
-                    Ok(marks) if marks.text_len() == 0 => {}
-                    Ok(marks) => {
-                        found.extend(marks);
-                        docs.push(id);
-                    }
-                    Err(ContextraError::Closed) => return Err(ContextraError::Closed),
-                    Err(e) => {
-                        tracing::warn!(error = %e, "Marken der Wiederaufnahme nicht lesbar");
-                    }
+                Err(ContextraError::Closed) => return Err(ContextraError::Closed),
+                Err(e) => {
+                    tracing::warn!(error = %e, "Marken der Wiederaufnahme nicht lesbar");
                 }
             }
-            if next.is_none() || docs.len() >= MAX_ERASE_BATCH_DOCS {
-                break;
-            }
-            cursor = next;
         }
         if docs.is_empty() {
             return Ok(());
@@ -850,4 +958,136 @@ fn manifest_keys_of(job: &JobView) -> impl Iterator<Item = Bytes> + '_ {
         .map(|(pattern, _)| pattern.bytes())
         .filter(|key| decode_manifest_key(key).is_some())
         .map(Bytes::copy_from_slice)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use contextra_store::record::{ManifestSource, RecordFlags};
+    use contextra_store::LsmConfig;
+    use contextra_types::{AwaitLevel, CollectionName};
+
+    use crate::{DocumentWrite, Engine, EngineConfig, ExpectedVersion, IngestChunk};
+
+    async fn open_test_collection() -> (tempfile::TempDir, Engine, CollectionHandle, CollectionName)
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await
+        .unwrap();
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+            .await
+            .unwrap();
+        (dir, engine, col, name)
+    }
+
+    fn test_write(name: &CollectionName, key: &str, text: &str, uri: &str) -> DocumentWrite {
+        DocumentWrite {
+            collection: name.clone(),
+            doc_key: DocKey::try_new(key.as_bytes().to_vec()).unwrap(),
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "s0".to_string(),
+                text: text.to_string(),
+                vector: None,
+                metadata: BTreeMap::new(),
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: uri.to_string(),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: BTreeSet::new(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: Vec::new(),
+            ingested_at_ms: 0,
+        }
+    }
+
+    /// `B-748` (1): Nach `erase(Purged)` vergisst `retired_uris` die URI eines weich gelöschten
+    /// Dokuments, sodass kein Memory-Leak und kein URI-Klartext im RAM verbleibt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn retired_uris_wird_nach_purged_geleert() {
+        let (_dir, _engine, col, name) = open_test_collection().await;
+        let doc = test_write(
+            &name,
+            "eigener-schluessel",
+            "vertraulicher inhalt fuer b748 test",
+            "mem://geheime-uri-b748",
+        );
+        col.insert(doc).await.unwrap();
+        let doc_key = DocKey::try_new(b"eigener-schluessel".to_vec()).unwrap();
+
+        col.delete(&doc_key, ExpectedVersion::Any).await.unwrap();
+        assert_eq!(col.erasure.retired_uris.lock().len(), 1);
+
+        let (_out, _marks) = col
+            .erase_with_marks(doc_key, AwaitLevel::Purged)
+            .await
+            .unwrap();
+        assert!(
+            col.erasure.retired_uris.lock().is_empty(),
+            "retired_uris muss nach Purged leer sein"
+        );
+    }
+
+    /// `B-748` (2): Wellen-Resume verarbeitet mehr Dokumente als `wave_limit` (hier 6 bei Limit 4)
+    /// in getrennten Wellen, sodass jedes Dokument per `PurgeBasis::ContentScan` belegt wird.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn wellen_wiederaufnahme_belegt_alle_dokumente_ueber_limit_per_content_scan() {
+        let (_dir, engine, col, name) = open_test_collection().await;
+        // Anfangslauf des Hintergrund-Workers abwarten, damit er auf `wake` wartet.
+        engine.resume_erasures().await.unwrap();
+
+        let mut docs = Vec::new();
+        for i in 0..6u32 {
+            let key_str = format!("welle-doc-{i:02}");
+            let text = format!("eindeutiger wellen inhalt dokument nummer {i:02}");
+            let uri = format!("mem://welle/{i:02}");
+            col.insert(test_write(&name, &key_str, &text, &uri))
+                .await
+                .unwrap();
+            docs.push(DocKey::try_new(key_str.into_bytes()).unwrap());
+        }
+
+        // Wie nach Abbruch vor dem Löschlauf und Neustart: Absichten stehen, `awaiting_scan` leer.
+        let run = col.erasure.run.lock().await;
+        col.retire_documents(&docs, AwaitLevel::Purged, &EraseOptions::default())
+            .await
+            .unwrap();
+        col.erasure.awaiting_scan.lock().clear();
+        drop(run);
+
+        assert_eq!(col.pending_documents().await.unwrap(), 6);
+        let (w1, next1) = col.next_intent_wave(None, 4).await.unwrap();
+        assert_eq!(w1.len(), 4);
+        assert!(next1.is_some());
+        let (w2, next2) = col.next_intent_wave(next1, 4).await.unwrap();
+        assert_eq!(w2.len(), 2);
+        assert!(next2.is_none());
+
+        col.resume_erasures_with_wave_limit(4).await.unwrap();
+        assert_eq!(col.pending_documents().await.unwrap(), 0);
+
+        for doc in &docs {
+            let evidence = col.erasure_evidence(doc).await.unwrap();
+            assert!(
+                matches!(
+                    evidence,
+                    ErasureEvidence::Purged {
+                        basis: PurgeBasis::ContentScan,
+                        ..
+                    }
+                ),
+                "Dokument {doc:?} muss per ContentScan belegt sein, bekam {evidence:?}"
+            );
+        }
+    }
 }
