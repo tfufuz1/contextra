@@ -11,6 +11,7 @@ pub(crate) mod view_slot;
 pub(crate) mod views;
 pub(crate) mod vis_table;
 
+use bytes::Bytes;
 use contextra_ports::{ApplyInvariantViolation, CommitApplier, DurableBatch, FrozenViews, WalOp};
 use contextra_store::record::{ChunkRecord, DocumentManifest};
 use contextra_types::{
@@ -33,9 +34,38 @@ pub struct EngineApplier {
     views: RwLock<ViewSlotMap>,
     /// Zuletzt angewendete Sequenz; Blattsperre, nie über einen anderen Aufruf gehalten.
     applied_seq: Mutex<CommitSeq>,
+    /// Klartext noch nicht angewendeter versiegelter Datensätze, Schlüssel ist der versiegelte
+    /// Wert: Der Applier entschlüsselt nicht selbst (ohne I/O, `D-229`). Blattsperre.
+    sealed: Mutex<BTreeMap<Bytes, ChunkRecord>>,
 }
 
 impl EngineApplier {
+    /// Hinterlegt den Klartext eines versiegelten Datensatzes, **bevor** sein Commit eingereicht
+    /// wird. Ohne ihn ist das Anwenden eine Invariantenverletzung.
+    // Der Schreiber folgt mit `D-229` Teilschritt 5.
+    #[allow(dead_code)]
+    pub(crate) fn expect_sealed(&self, sealed: Bytes, record: ChunkRecord) {
+        self.sealed.lock().insert(sealed, record);
+    }
+
+    /// Verwirft den Klartext eines sicher nicht festgeschriebenen Commits. Nach unbekanntem
+    /// Ausgang nicht aufrufen: Der Commit kann noch angewendet werden.
+    #[allow(dead_code)]
+    pub(crate) fn forget_sealed(&self, sealed: &[u8]) {
+        self.sealed.lock().remove(sealed);
+    }
+
+    /// Solange Inhalte ausstehen, darf kein Segment aus den Sichten entstehen: Es fehlten darin
+    /// Texte, die beim nächsten Öffnen niemand nachbaut.
+    fn ensure_content_complete(views: &[Arc<CollectionView>]) -> Result<()> {
+        if views.iter().any(|view| view.state.read().content_pending) {
+            return Err(ContextraError::Internal(
+                "freeze: versiegelte Inhalte noch nicht nachgebaut".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// `Err`, solange `seq` noch nicht angewendet ist (Vertrag von `freeze_at`/`freeze_delta`).
     fn ensure_applied(&self, seq: CommitSeq) -> Result<()> {
         let applied = self.applied_seq().as_u64();
@@ -55,6 +85,7 @@ impl EngineApplier {
         Self {
             views: RwLock::new(BTreeMap::new()),
             applied_seq: Mutex::new(CommitSeq::ZERO),
+            sealed: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -100,6 +131,7 @@ impl EngineApplier {
             return;
         };
         let mut st = view.state.write();
+        st.content_pending = false;
         st.manifests.clear();
         st.acl_by_label.clear();
         st.no_acl.clear();
@@ -295,9 +327,11 @@ fn rekey_view(
                 op_index: 0,
                 reason: format!("TextView::remap fehlgeschlagen: {e}").into(),
             })?;
+        st.content_pending = old_st.content_pending;
         st.metadata = old_st.metadata.remap(&moved);
         st.relations = old_st.relations.remap(&moved);
     }
+    new.set_security_index_ready(old.is_security_index_ready() && !old_st.content_pending);
     Ok(new)
 }
 
@@ -319,6 +353,7 @@ impl EngineApplier {
         &self,
         batch: &DurableBatch,
         mut prepared: Option<&mut BTreeMap<usize, PreparedPutRecord>>,
+        replay: bool,
     ) -> std::result::Result<(), ApplyInvariantViolation> {
         let seq = batch.commit_seq;
         let seq_u64 = seq.as_u64();
@@ -356,11 +391,13 @@ impl EngineApplier {
                     // Erst dekodieren (oder vorberechnetes Ergebnis aus dem Replay-Stapel nutzen),
                     // dann die Sicht ändern: ein defekter Datensatz bricht den Batch ab, statt
                     // den Slot ohne Text und Taint sichtbar zu machen (EN-7, B-716).
-                    let (rec, pre_analysis) = match prepared
+                    let content = match prepared
                         .as_deref_mut()
                         .and_then(|map| map.remove(&op_index))
                     {
-                        Some(PreparedPutRecord::Ready { rec, analysis }) => (rec, Some(analysis)),
+                        Some(PreparedPutRecord::Ready { rec, analysis }) => {
+                            Some((rec, Some(analysis)))
+                        }
                         Some(PreparedPutRecord::DecodeErr(msg)) => {
                             return Err(ApplyInvariantViolation {
                                 seq,
@@ -375,7 +412,19 @@ impl EngineApplier {
                                 reason: format!("Textindex: {msg}").into(),
                             });
                         }
-                        None => (
+                        None if crate::sealed::is_sealed(record_bytes) => {
+                            let known = self.sealed.lock().remove(record_bytes.as_ref());
+                            if known.is_none() && !replay {
+                                return Err(ApplyInvariantViolation {
+                                    seq,
+                                    op_index,
+                                    reason: "versiegelter Datensatz ohne hinterlegten Klartext"
+                                        .into(),
+                                });
+                            }
+                            known.map(|rec| (rec, None))
+                        }
+                        None => Some((
                             ChunkRecord::decode(record_bytes).map_err(|e| {
                                 ApplyInvariantViolation {
                                     seq,
@@ -384,12 +433,12 @@ impl EngineApplier {
                                 }
                             })?,
                             None,
-                        ),
+                        )),
                     };
                     let view = self.get_or_create_view(*tenant, *col, *gen);
                     view.observe_slot(*slot);
                     view.total_slots.fetch_add(1, Ordering::AcqRel);
-                    {
+                    if let Some((rec, pre_analysis)) = content {
                         let mut st = view.state.write();
                         if rec.flags.tainted {
                             st.tainted.insert(slot.as_u32());
@@ -411,6 +460,10 @@ impl EngineApplier {
                             op_index,
                             reason: format!("Textindex: {e}").into(),
                         })?;
+                    } else {
+                        // Ohne Inhalt fehlen Taint und Metadaten: bis zum Nachbau gesperrt.
+                        view.state.write().content_pending = true;
+                        view.set_security_index_ready(false);
                     }
                     // Sichtbarkeit erst nach Aktualisierung der Sekundärdaten publizieren (Release)
                     view.vis.record_insert(*slot, seq);
@@ -532,6 +585,10 @@ impl EngineApplier {
             }
             for (op_idx, op) in batch.ops.iter().enumerate() {
                 if let WalOp::PutRecord { record_bytes, .. } = op {
+                    // Versiegelte bereitet niemand vor; sie haben hier keinen Klartext.
+                    if crate::sealed::is_sealed(record_bytes) {
+                        continue;
+                    }
                     work.push((batch_idx, op_idx, record_bytes.as_ref()));
                 }
             }
@@ -549,7 +606,7 @@ impl EngineApplier {
         }
 
         for (batch_idx, batch) in batches.iter().enumerate() {
-            self.apply_batch_inner(batch, prepared_by_batch.get_mut(&batch_idx))?;
+            self.apply_batch_inner(batch, prepared_by_batch.get_mut(&batch_idx), true)?;
         }
         Ok(())
     }
@@ -579,7 +636,7 @@ impl CommitApplier for EngineApplier {
         &self,
         batch: &DurableBatch,
     ) -> std::result::Result<(), ApplyInvariantViolation> {
-        self.apply_batch_inner(batch, None)
+        self.apply_batch_inner(batch, None, false)
     }
 
     fn apply_batches_replay(
@@ -597,6 +654,7 @@ impl CommitApplier for EngineApplier {
         self.ensure_applied(seq)?;
         let views: Vec<Arc<CollectionView>> =
             self.views.read().values().map(|s| s.current()).collect();
+        Self::ensure_content_complete(&views)?;
         let collections = views.into_iter().map(|v| v.freeze(seq, None)).collect();
         Ok(FrozenViews { seq, collections })
     }
@@ -605,6 +663,7 @@ impl CommitApplier for EngineApplier {
         self.ensure_applied(seq)?;
         let views: Vec<Arc<CollectionView>> =
             self.views.read().values().map(|s| s.current()).collect();
+        Self::ensure_content_complete(&views)?;
         let collections = views
             .into_iter()
             .map(|v| v.freeze(seq, Some(since)))
@@ -768,7 +827,6 @@ mod decode_tests {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod freeze_delta_tests {
     use super::*;
-    use bytes::Bytes;
     use contextra_types::ChunkSlot;
 
     fn batch(seq: u64, ops: Vec<WalOp>) -> DurableBatch {

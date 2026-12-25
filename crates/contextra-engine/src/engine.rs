@@ -931,6 +931,10 @@ async fn reload_one_collection_single_scan(
         view.set_security_index_ready(false);
     }
 
+    // Beim Wiedereinspielen übergangene Inhalte: Ein Text aus Segmenten ist dann unvollständig.
+    if view.state.read().content_pending {
+        view.state.write().text = TextView::default();
+    }
     let applied_seq = applier.applied_seq();
     let mut derived_rebuild_needed = derived_rebuild_needed;
     let mut skip_text_rebuild = view.state.read().text.is_restored_from_segments();
@@ -942,16 +946,9 @@ async fn reload_one_collection_single_scan(
 
     let mut manifests = Vec::new();
     let mut kv_visible = roaring::RoaringBitmap::new();
-    let mut relations = RelationIndex::default();
-    let mut tainted = roaring::RoaringBitmap::new();
-    let mut text = TextView::default();
-    let mut metadata = MetadataIndex::default();
-    let mut live_batch: Vec<(contextra_types::ChunkSlot, String)> = if skip_text_rebuild {
-        Vec::new()
-    } else {
-        Vec::with_capacity(LOAD_TEXT_BATCH_SIZE)
-    };
-    let mut async_text: Vec<(contextra_types::ChunkSlot, String)> = Vec::new();
+    let mut content = ReloadContent::default();
+    // Versiegelte Datensätze werden nach dem Scan gesammelt geöffnet: je Schlüsseldatei einmal.
+    let mut sealed: Vec<(ChunkSlot, Bytes)> = Vec::new();
 
     // Genau ein BorrowingScan über die Manifeste (`:dm:`) und die Datensätze der aktuellen
     // Generation (`:g:{gen}:r:`). Vektoren (`:v:`) und abgelöste Generationen überspringt er
@@ -1010,31 +1007,36 @@ async fn reload_one_collection_single_scan(
             continue;
         }
         if let Some((_, _, _, slot)) = decode_record_key(key) {
-            let record = ChunkRecord::decode(value)?;
-            if record.flags.tainted {
-                tainted.insert(slot.as_u32());
+            if crate::sealed::is_sealed(value) {
+                sealed.push((slot, Bytes::copy_from_slice(value)));
+                continue;
             }
-            let is_visible = if derived_rebuild_needed {
-                // Annahme [A]: Bei gekürzter WAL / fehlendem Derived-Cache stammt `visible`
-                // aus den lebenden `:dm:`-Manifesten desselben Scans (`b'd' < b'g'`).
+            let record = ChunkRecord::decode(value)?;
+            // Annahme [A]: Bei gekürzter WAL / fehlendem Derived-Cache stammt `visible`
+            // aus den lebenden `:dm:`-Manifesten desselben Scans (`b'd' < b'g'`).
+            let visible = if derived_rebuild_needed {
                 kv_visible.contains(slot.as_u32())
             } else {
                 vis_from_view.contains(slot.as_u32())
             };
-            if is_visible {
-                metadata.insert(slot, &record.metadata);
-                relations.insert(slot, &record)?;
-                if !skip_text_rebuild {
-                    if derived_rebuild_needed {
-                        async_text.push((slot, record.text));
-                    } else {
-                        live_batch.push((slot, record.text));
-                        if live_batch.len() >= LOAD_TEXT_BATCH_SIZE {
-                            flush_text_batch(&mut text, &mut live_batch)?;
-                        }
-                    }
-                }
-            }
+            let text_mode = TextMode::of(skip_text_rebuild, derived_rebuild_needed);
+            content.absorb(slot, record, visible, text_mode)?;
+        }
+    }
+    drop(cursor);
+
+    if !sealed.is_empty() {
+        let (slots, values): (Vec<ChunkSlot>, Vec<Bytes>) = sealed.into_iter().unzip();
+        let records = crate::sealed::decode_records(storage, tenant, col, values).await?;
+        // Der Cursor liefert gesperrte Datensätze nicht; ein Fehler hier ist also keiner davon.
+        for (slot, record) in slots.into_iter().zip(records) {
+            let visible = if derived_rebuild_needed {
+                kv_visible.contains(slot.as_u32())
+            } else {
+                vis_from_view.contains(slot.as_u32())
+            };
+            let text_mode = TextMode::of(skip_text_rebuild, derived_rebuild_needed);
+            content.absorb(slot, record?, visible, text_mode)?;
         }
     }
 
@@ -1049,6 +1051,15 @@ async fn reload_one_collection_single_scan(
             .filter(|&slot| !view.vis.is_retired(ChunkSlot(slot)))
             .collect();
     }
+
+    let ReloadContent {
+        tainted,
+        metadata,
+        relations,
+        mut text,
+        mut live_batch,
+        async_text,
+    } = content;
 
     if derived_rebuild_needed {
         // Was `restore` und Wiedereinspielen an Text geliefert haben, ist hier nicht belegt
@@ -1086,6 +1097,68 @@ async fn reload_one_collection_single_scan(
         (metadata, relations),
     );
     Ok((scan_count, None))
+}
+
+/// Wohin der Text eines gelesenen Datensatzes geht.
+#[derive(Clone, Copy)]
+enum TextMode {
+    /// Die Segmente tragen ihn schon.
+    Skip,
+    /// Vor dem ersten Treffer.
+    Sync,
+    /// Im Hintergrund (`RankingAsync`).
+    Async,
+}
+
+impl TextMode {
+    fn of(skip: bool, derived_rebuild: bool) -> Self {
+        match (skip, derived_rebuild) {
+            (true, _) => Self::Skip,
+            (false, false) => Self::Sync,
+            (false, true) => Self::Async,
+        }
+    }
+}
+
+/// Sekundärdaten, die das Öffnen aus den Datensätzen aufbaut.
+#[derive(Default)]
+struct ReloadContent {
+    tainted: roaring::RoaringBitmap,
+    metadata: MetadataIndex,
+    relations: RelationIndex,
+    text: TextView,
+    live_batch: Vec<(ChunkSlot, String)>,
+    async_text: Vec<(ChunkSlot, String)>,
+}
+
+impl ReloadContent {
+    fn absorb(
+        &mut self,
+        slot: ChunkSlot,
+        record: ChunkRecord,
+        visible: bool,
+        text_mode: TextMode,
+    ) -> Result<()> {
+        if record.flags.tainted {
+            self.tainted.insert(slot.as_u32());
+        }
+        if !visible {
+            return Ok(());
+        }
+        self.metadata.insert(slot, &record.metadata);
+        self.relations.insert(slot, &record)?;
+        match text_mode {
+            TextMode::Skip => {}
+            TextMode::Async => self.async_text.push((slot, record.text)),
+            TextMode::Sync => {
+                self.live_batch.push((slot, record.text));
+                if self.live_batch.len() >= LOAD_TEXT_BATCH_SIZE {
+                    flush_text_batch(&mut self.text, &mut self.live_batch)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 const LOAD_TEXT_BATCH_SIZE: usize = 256;

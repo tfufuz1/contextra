@@ -35,6 +35,7 @@ pub(crate) mod erasure;
 pub mod maintenance;
 pub(crate) mod packer;
 pub mod relations;
+pub(crate) mod sealed;
 pub mod search;
 
 #[cfg(contextra_engine_loom)]

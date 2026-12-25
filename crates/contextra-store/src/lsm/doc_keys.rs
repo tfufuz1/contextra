@@ -1,5 +1,6 @@
 //! Fassade über die Dokument-DEKs (`D-229` Teilschritt 3, `L-7`): anlegen, versiegeln, öffnen.
-//! **Noch ruft kein Schreibpfad und kein Leser sie auf.**
+//! Die Leser der Engine öffnen darüber (`D-229` Teilschritt 4); **noch versiegelt kein
+//! Schreibpfad.**
 //!
 //! Je `(tenant, col, doc_key)` gibt es einen DEK. Der Umschlag bindet dessen Kennung, die
 //! Record-Art und `tenant ‖ col`, aber weder Generation noch Slot: Verdichtung und Cutover
@@ -15,6 +16,7 @@ use crate::record::{self, ChunkRecord, ManifestSource};
 use bytes::Bytes;
 use contextra_crypto::{CryptoError, KeyKind, RecordContext, RecordHeader, SubjectKeyStore};
 use contextra_types::{CatalogColId, ContextraError, DocKey, Result, TenantId};
+use std::collections::BTreeMap;
 
 const DOC_ID_DOMAIN: &[u8] = b"CTX-DOC-DEK-V1";
 /// Record-Arten in der AAD des Umschlags; Teil des Formats.
@@ -157,6 +159,72 @@ impl DocumentCrypto<'_> {
             return Err(integrity());
         }
         Ok(record)
+    }
+
+    /// Dekodiert einen Stapel gespeicherter Datensätze: unversiegelte unmittelbar, versiegelte mit
+    /// Sammelöffnen, sodass jede Schlüsseldatei höchstens einmal gelesen wird. Die Ergebnisse
+    /// stehen in der Reihenfolge von `values`; der Fehler eines Datensatzes steht an seiner
+    /// Stelle, damit der Leser entscheiden kann, ob dieser Datensatz gesperrt ist.
+    ///
+    /// # Errors
+    /// `Storage`/`Crypto`, wenn eine Schlüsseldatei nicht lesbar ist.
+    pub fn open_records(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        values: &[Bytes],
+    ) -> Result<Vec<Result<ChunkRecord>>> {
+        let mut done: Vec<(usize, Result<ChunkRecord>)> = Vec::with_capacity(values.len());
+        let mut sealed: BTreeMap<_, Vec<(usize, &[u8])>> = BTreeMap::new();
+        for (at, value) in values.iter().enumerate() {
+            if value.first() != Some(&record::SEALED_VALUE_VERSION) {
+                done.push((at, ChunkRecord::decode(value)));
+                continue;
+            }
+            let header = record::decode_sealed_value(value).and_then(|envelope| {
+                let dek_id = RecordHeader::parse(envelope)?.dek_id;
+                Ok((dek_id, envelope))
+            });
+            match header {
+                // Ein widerrufener DEK darf die übrigen Datensätze nicht mitreißen.
+                Ok((dek_id, envelope))
+                    if self.registry.id_of(KeyKind::Document, dek_id).is_some() =>
+                {
+                    sealed.entry(dek_id).or_default().push((at, envelope));
+                }
+                Ok(_) => done.push((at, Err(integrity()))),
+                Err(e) => done.push((at, Err(e))),
+            }
+        }
+        let dek_ids: Vec<_> = sealed.keys().copied().collect();
+        let logical_key = place(tenant, col);
+        self.registry.with_ciphers(&dek_ids, |dek_id, cipher| {
+            let Some(id) = self.registry.id_of(KeyKind::Document, dek_id) else {
+                return Err(CryptoError::IntegrityViolation);
+            };
+            let ctx = RecordContext {
+                subject_id_hash: id,
+                record_kind: KIND_CHUNK,
+                logical_key: &logical_key,
+            };
+            for &(at, envelope) in sealed.get(&dek_id).into_iter().flatten() {
+                let record = cipher
+                    .open(&ctx, envelope)
+                    .map_err(ContextraError::from)
+                    .and_then(|plain| ChunkRecord::decode(&plain))
+                    .and_then(|record| {
+                        if id == self.id(tenant, col, &record.doc_key) {
+                            Ok(record)
+                        } else {
+                            Err(integrity())
+                        }
+                    });
+                done.push((at, record));
+            }
+            Ok(())
+        })?;
+        done.sort_by_key(|&(at, _)| at);
+        Ok(done.into_iter().map(|(_, record)| record).collect())
     }
 
     /// Versiegelter Vektoreintrag unter dem DEK von `doc`.
@@ -342,6 +410,67 @@ mod tests {
             matches!(result, Err(ContextraError::Crypto(_))),
             "{result:?}"
         );
+        store.close().await.unwrap();
+    }
+
+    /// Im Sammelöffnen reißt ein unter fremdem Dokument-DEK gültig versiegelter Datensatz
+    /// (falscher `doc_key` im Klartext) die gültigen Nachbarn nicht mit.
+    #[tokio::test]
+    async fn open_records_lehnt_fremden_doc_key_unter_gueltigem_dek_isoliert_ab() {
+        let (tenant, col) = (TenantId(1), CatalogColId(1));
+        let a = DocKey::try_new(b"a".to_vec()).unwrap();
+        let b = DocKey::try_new(b"b".to_vec()).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let store = LsmStorage::open(LsmConfig {
+            path: tmp.path().to_path_buf(),
+            encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+                "p".to_string(),
+            ))),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        store
+            .ensure_document_keys(tenant, col, &[a.clone(), b.clone()])
+            .await
+            .unwrap();
+        let rec_a = ChunkRecord {
+            doc_key: a,
+            chunk_index: 0,
+            section_id: String::new(),
+            flags: RecordFlags::new(false, 1),
+            metadata: Default::default(),
+            text: "text-a".into(),
+        };
+        let rec_b = ChunkRecord {
+            doc_key: b.clone(),
+            chunk_index: 0,
+            section_id: String::new(),
+            flags: RecordFlags::new(false, 1),
+            metadata: Default::default(),
+            text: "text-b".into(),
+        };
+        let want_a = rec_a.clone();
+        let want_b = rec_b.clone();
+        let out = store
+            .with_document_crypto(move |c| {
+                let good_a = c.seal_record(tenant, col, &rec_a)?;
+                let good_b = c.seal_record(tenant, col, &rec_b)?;
+                let other_id = c.id(tenant, col, &b);
+                let mismatched_env = c.seal(other_id, KIND_CHUNK, tenant, col, &rec_a.encode()?)?;
+                let mismatched = record::encode_sealed_value(&mismatched_env);
+                c.open_records(tenant, col, &[good_a, mismatched, good_b])
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(out.len(), 3);
+        let mut results = out.into_iter();
+        assert_eq!(results.next().unwrap().unwrap(), want_a);
+        let err = results.next().unwrap();
+        assert!(matches!(err, Err(ContextraError::Crypto(_))), "{err:?}");
+        assert_eq!(results.next().unwrap().unwrap(), want_b);
+        assert!(results.next().is_none());
         store.close().await.unwrap();
     }
 }

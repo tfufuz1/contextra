@@ -3,8 +3,8 @@
 //! **Zweck:** Einmalige Hydration der Top-k-Treffer nach der Fusion (`I-ENG-3`, `AP-7`)
 //! mit ACL-Zweitprüfung.
 
+use contextra_store::record::record_key;
 use contextra_store::record::MetadataScalar;
-use contextra_store::record::{record_key, ChunkRecord};
 use contextra_store::LsmStorage;
 use contextra_types::{ChunkSlot, ContextraError, DocKey, Result, TxId};
 
@@ -67,10 +67,18 @@ pub async fn hydrate_once(
         raw_values.push(val);
     }
 
+    // Vor der Sicht-Sperre öffnen: Versiegelte Datensätze brauchen die Registratur (`await`).
+    let present: Vec<_> = raw_values.iter().flatten().cloned().collect();
+    let mut records = crate::sealed::decode_records(storage, scope.tenant, scope.view.col, present)
+        .await?
+        .into_iter();
+
     let state = scope.view.state.read();
     let mut results = Vec::with_capacity(filtered.len());
 
     for (hit, maybe_bytes) in filtered.into_iter().zip(raw_values.into_iter()) {
+        // Je gelesenem Wert steht genau ein Ergebnis an; auch ein gesperrter verbraucht seins.
+        let decoded = maybe_bytes.as_ref().and_then(|_| records.next());
         // Wurde der Slot während der laufenden Suche über G1 gesperrt/gelöscht, wird er
         // sauber übersprungen statt als Invariantenbruch gemeldet.
         if scope
@@ -81,12 +89,11 @@ pub async fn hydrate_once(
         }
         // Ein im Scope sichtbarer Slot ohne lesbaren Datensatz ist ein Invariantenbruch,
         // kein leerer Treffer (`D-93`, EN-7).
-        let bytes = maybe_bytes.ok_or_else(|| {
+        let record = decoded.ok_or_else(|| {
             ContextraError::Internal(
                 format!("sichtbarer Slot {} ohne ChunkRecord", hit.slot.0).into(),
             )
-        })?;
-        let record = ChunkRecord::decode(&bytes)?;
+        })??;
         let is_tainted = record.flags.tainted || state.tainted.contains(hit.slot.0);
         if scope.exclude_tainted && is_tainted {
             continue;

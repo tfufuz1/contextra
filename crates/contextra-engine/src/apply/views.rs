@@ -494,6 +494,9 @@ impl TextView {
 /// Veränderliche Sekundärsichten einer [`CollectionView`] (Single-Writer durch Applier-Task).
 #[derive(Default)]
 pub(crate) struct CollectionViewState {
+    /// Beim Wiedereinspielen lagen versiegelte Datensätze vor, deren Inhalt der Applier nicht
+    /// kennt. Das Öffnen baut Text, Metadaten und Relationen aus dem Store nach.
+    pub(crate) content_pending: bool,
     /// Slots mit vorhandenem Vektor (`PutVector` empfangen).
     pub(crate) has_vector: RoaringBitmap,
     /// Als tainted markierte Slots (`RecordFlags::tainted`).

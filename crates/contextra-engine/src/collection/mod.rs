@@ -724,7 +724,8 @@ impl CollectionHandle {
             return Err(ContextraError::NotFound(format!("{doc_key:?}").into()));
         }
 
-        let mut chunks = Vec::with_capacity(visible_slots.len());
+        let mut slots = Vec::with_capacity(visible_slots.len());
+        let mut values = Vec::with_capacity(visible_slots.len());
         for slot in visible_slots {
             let key = record_key(self.tenant, self.col, scope.view.gen, slot);
             if let Some(bytes) = self
@@ -732,8 +733,23 @@ impl CollectionHandle {
                 .get_at_seq_tracked(TxId::new(0), &key, scope.seq.as_u64())
                 .await?
             {
-                chunks.push(ChunkRecord::decode(&bytes)?);
+                slots.push(slot);
+                values.push(bytes);
             }
+        }
+        let records =
+            crate::sealed::decode_records(&self.storage, self.tenant, self.col, values).await?;
+        let mut chunks = Vec::with_capacity(records.len());
+        for (slot, record) in slots.into_iter().zip(records) {
+            let gated = scope
+                .gate
+                .is_blocked(self.tenant, self.col, scope.view.gen, slot);
+            chunks.extend(crate::sealed::unless_gated(record, gated)?);
+        }
+        if chunks.is_empty() && !manifest.chunk_slots.is_empty() {
+            return Err(ContextraError::NotFound(
+                "document gated during read".into(),
+            ));
         }
 
         Ok(LoadedDocument {
@@ -1202,7 +1218,12 @@ impl CollectionHandle {
                 .get_at_seq_tracked(TxId::new(0), &key, pin_seq)
                 .await?
             {
-                owners.insert(ChunkRecord::decode(&bytes)?.doc_key);
+                let record =
+                    crate::sealed::decode_record(&self.storage, self.tenant, self.col, bytes).await;
+                let gated = self
+                    .erasure_gate
+                    .is_blocked(self.tenant, self.col, gen, slot);
+                owners.extend(crate::sealed::unless_gated(record, gated)?.map(|r| r.doc_key));
             }
         }
         Ok(owners)
@@ -1562,7 +1583,7 @@ impl CollectionHandle {
             .await
     }
 
-    async fn wait_visible(&self, target: CommitSeq) -> Result<()> {
+    pub(crate) async fn wait_visible(&self, target: CommitSeq) -> Result<()> {
         let mut rx = self.storage.watch_visible_seq();
         loop {
             if *rx.borrow() >= target {

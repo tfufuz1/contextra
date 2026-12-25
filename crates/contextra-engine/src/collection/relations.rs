@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use contextra_ports::{CommitRequest, StagedOp};
-use contextra_store::record::{decode_vector_into, record_key, vector_key, ChunkRecord};
+use contextra_store::record::{decode_vector_into, record_key, vector_key};
 use contextra_types::{AwaitLevel, ChunkSlot, ContextraError, DocKey, GenerationId, Result, TxId};
 
 use super::{CollectionHandle, MAX_ANY_ATTEMPTS, MAX_ERASE_BATCH_DOCS};
@@ -128,7 +128,28 @@ impl CollectionHandle {
             }
             let key = record_key(self.tenant, self.col, GenerationId(gen), ChunkSlot(slot));
             let raw = self.storage.get_tracked(TxId::new(0), &key).await?;
-            let record = raw.map(|raw| ChunkRecord::decode(&raw)).transpose()?;
+            let record = match raw {
+                Some(raw) => {
+                    let record =
+                        crate::sealed::decode_record(&self.storage, self.tenant, self.col, raw)
+                            .await;
+                    let gated = self.erasure_gate.is_blocked(
+                        self.tenant,
+                        self.col,
+                        GenerationId(gen),
+                        ChunkSlot(slot),
+                    );
+                    match crate::sealed::unless_gated(record, gated)? {
+                        Some(record) => Some(record),
+                        // Gesperrt und nicht öffenbar ist nicht gelöscht: Die Kante bleibt.
+                        None => {
+                            out.insert(dependent);
+                            continue;
+                        }
+                    }
+                }
+                None => None,
+            };
             // Physisch gelöschte Fundstellen zählen nicht mehr und verlassen den Index.
             if record.is_none_or(|r| {
                 self.count_read();
@@ -288,7 +309,9 @@ impl CollectionHandle {
                         .into(),
                     )
                 })?;
-            let record = ChunkRecord::decode(&raw)?;
+            // Nicht überspringbar: Die Ableitung wird daraus neu geschrieben.
+            let record =
+                crate::sealed::decode_record(&self.storage, self.tenant, self.col, raw).await?;
             let mut chunk = IngestChunk {
                 chunk_index: record.chunk_index,
                 section_id: record.section_id,

@@ -537,6 +537,13 @@ impl DocRecords {
         }
     }
 
+    /// Nimmt die Schlüssel eines gesperrten Datensatzes auf, den kein DEK mehr öffnet.
+    fn add_unopened(&mut self, key: Bytes, vector_key: Bytes) {
+        if self.keys.insert(key) {
+            self.vector_keys.insert(vector_key);
+        }
+    }
+
     pub(super) fn absorb(&mut self, other: Self) {
         self.keys.extend(other.keys);
         self.marks.extend(other.marks);
@@ -1555,7 +1562,17 @@ impl CollectionHandle {
             };
             self.count_read();
             let vector = vector_key(self.tenant, self.col, gen, slot);
-            out.add(key, vector, &ChunkRecord::decode(&raw)?);
+            let record =
+                crate::sealed::decode_record(&self.storage, self.tenant, self.col, raw).await;
+            let gated = self
+                .erasure_gate
+                .is_blocked(self.tenant, self.col, gen, slot);
+            match crate::sealed::unless_gated(record, gated)? {
+                Some(record) => out.add(key, vector, &record),
+                // Die Schlüssel stehen aus dem Quellendatensatz fest; ohne Klartext fehlen nur
+                // die Marken. Sie auszulassen ließe den Datensatz liegen.
+                None => out.add_unopened(key, vector),
+            }
         }
         Ok(out)
     }
@@ -1614,7 +1631,23 @@ impl CollectionHandle {
                     continue;
                 };
                 self.count_read();
-                let record = ChunkRecord::decode(&raw)?;
+                let record =
+                    crate::sealed::decode_record(&self.storage, self.tenant, self.col, raw).await;
+                let gated = self.erasure_gate.is_blocked(
+                    self.tenant,
+                    self.col,
+                    GenerationId(gen),
+                    ChunkSlot(slot),
+                );
+                // Der Index entstand aus lesbaren Datensätzen; er benennt das Dokument.
+                let Some(record) = crate::sealed::unless_gated(record, gated)? else {
+                    let vector =
+                        vector_key(self.tenant, self.col, GenerationId(gen), ChunkSlot(slot));
+                    out.entry(doc_key.clone())
+                        .or_default()
+                        .add_unopened(key, vector);
+                    continue;
+                };
                 if record.doc_key == *doc_key {
                     let vector =
                         vector_key(self.tenant, self.col, GenerationId(gen), ChunkSlot(slot));
@@ -1686,6 +1719,8 @@ impl CollectionHandle {
                 .storage
                 .scan_prefix_bounded(&prefix, SCAN_PAGE, cursor.as_deref())
                 .await?;
+            let mut keys = Vec::with_capacity(page.len());
+            let mut values = Vec::with_capacity(page.len());
             for (key, value) in page {
                 let slot = key
                     .last_chunk::<4>()
@@ -1693,12 +1728,19 @@ impl CollectionHandle {
                     .ok_or_else(|| {
                         ContextraError::Serialization("Datensatzschlüssel ohne Slot".into())
                     })?;
+                keys.push((Bytes::copy_from_slice(&key), slot));
+                values.push(Bytes::copy_from_slice(&value));
+            }
+            let records =
+                crate::sealed::decode_records(&self.storage, self.tenant, self.col, values).await?;
+            for ((key, slot), record) in keys.into_iter().zip(records) {
                 self.count_read();
-                f(
-                    Bytes::copy_from_slice(&key),
-                    slot,
-                    ChunkRecord::decode(&value)?,
-                );
+                let gated = self
+                    .erasure_gate
+                    .is_blocked(self.tenant, self.col, gen, slot);
+                if let Some(record) = crate::sealed::unless_gated(record, gated)? {
+                    f(key, slot, record);
+                }
             }
             match next {
                 Some(c) => cursor = Some(c),

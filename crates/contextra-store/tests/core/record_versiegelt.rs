@@ -2,6 +2,7 @@
 //! Dekodierer lehnen die neuen Versionsbytes ab; ein fremder DEK, eine fremde Collection oder
 //! ein fremdes Dokument öffnet nichts.
 
+use bytes::Bytes;
 use contextra_store::lsm::{LsmConfig, LsmStorage};
 use contextra_store::record::{
     decode_sealed_value, decode_vector_into, ChunkRecord, DocumentManifest, ManifestSource,
@@ -269,4 +270,66 @@ async fn ohne_registratur_ist_die_faehigkeit_nicht_vorhanden() {
         store.close().await.unwrap();
         assert!(!dir.join("keys").exists());
     }
+}
+
+#[tokio::test]
+async fn open_records_gemischter_stapel_isoliert_fehler_und_haelt_reihenfolge() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+
+    let plain = Bytes::from(record("doc-plain").encode().unwrap());
+    let a = seal(&store, "doc-a").await;
+    let b = seal(&store, "doc-b").await;
+    let c = seal(&store, "doc-c").await;
+
+    let broken_envelope = Bytes::from_static(&[SEALED_VALUE_VERSION, 0x01, 0x02]);
+
+    // Unbekannter/widerrufener DEK: `dek_id` im Kopf auf nicht vergebene Kennung setzen.
+    let mut unknown_dek = a.record.clone();
+    unknown_dek[2..6].copy_from_slice(&0xFFFF_FFFE_u32.to_le_bytes());
+
+    // Fremder Dokument-DEK: `dek_id` von `doc-b` in den Umschlag von `doc-a` einsetzen
+    // (Schlüssel und AAD passen nicht zusammen).
+    let mut foreign_dek = a.record.clone();
+    foreign_dek[2..6].copy_from_slice(&b.record[2..6]);
+    assert_ne!(foreign_dek, a.record);
+
+    // Fremde Collection: gültig versiegelt in `CatalogColId(2)`, aber geöffnet in `C`.
+    let other_col = CatalogColId(2);
+    store
+        .ensure_document_keys(T, other_col, &[key("doc-foreign")])
+        .await
+        .unwrap();
+    let foreign_col = store
+        .with_document_crypto(move |c| c.seal_record(T, other_col, &record("doc-foreign")))
+        .await
+        .unwrap();
+
+    let batch = vec![
+        plain,
+        Bytes::from(a.record),
+        broken_envelope,
+        Bytes::from(unknown_dek),
+        Bytes::from(foreign_dek),
+        foreign_col,
+        Bytes::from(c.record),
+    ];
+
+    let out = store
+        .with_document_crypto(move |crypto| crypto.open_records(T, C, &batch))
+        .await
+        .unwrap();
+
+    assert_eq!(out.len(), 7);
+    let mut results = out.into_iter();
+    assert_eq!(results.next().unwrap().unwrap(), record("doc-plain"));
+    assert_eq!(results.next().unwrap().unwrap(), record("doc-a"));
+    crypto_error(results.next().unwrap());
+    crypto_error(results.next().unwrap());
+    crypto_error(results.next().unwrap());
+    crypto_error(results.next().unwrap());
+    assert_eq!(results.next().unwrap().unwrap(), record("doc-c"));
+    assert!(results.next().is_none());
+
+    store.close().await.unwrap();
 }
