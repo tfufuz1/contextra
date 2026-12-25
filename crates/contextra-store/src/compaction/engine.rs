@@ -6,6 +6,7 @@ use super::config::CompactionConfig;
 use super::deadline::DeadlineClock;
 use super::merge_operator::MergeOperator;
 use super::selection::TombstoneAge;
+use crate::lsm::catalog_state::ActiveGenerations;
 use crate::manifest::v3::DurableFileWitness;
 use crate::sstable::{BlockCache, SstableBuilder, SstableReader};
 use crate::txn::SnapshotRegistry;
@@ -204,6 +205,24 @@ fn tombstone_ages(ssts: &[Arc<SstableReader>]) -> Vec<TombstoneAge> {
         .collect()
 }
 
+/// Prüft, ob `key` ein Datensatz- oder Vektorschlüssel einer durch `CompactCutover`
+/// abgelösten Generation ist (`B-599`). Liefert `Some(cutover_seq)`, wenn `g < active_gen`.
+fn stale_generation_cutover(
+    active_gens: &std::collections::BTreeMap<
+        (contextra_types::TenantId, contextra_types::CatalogColId),
+        (contextra_types::GenerationId, contextra_types::CommitSeq),
+    >,
+    key: &[u8],
+) -> Option<contextra_types::CommitSeq> {
+    if active_gens.is_empty() {
+        return None;
+    }
+    let (tenant, col, gen, _) =
+        crate::record::decode_record_key(key).or_else(|| crate::record::decode_vector_key(key))?;
+    let &(active_gen, cutover_seq) = active_gens.get(&(tenant, col))?;
+    (gen < active_gen).then_some(cutover_seq)
+}
+
 // ANCHOR[contextra-store:COMP-ENG-001]
 /// Orchestriert die periodische Verdichtung und Bereinigung von SSTables.
 pub struct CompactionEngine {
@@ -222,6 +241,9 @@ pub struct CompactionEngine {
     pending_delete: Option<Arc<crate::erasure::pending::PendingDelete>>,
     /// Gestagete SSTs eines laufenden Generationswechsels (WPS-10); nie Compaction-Eingabe.
     staged_ssts: Option<Arc<crate::lsm::ops::cutover::StagedSsts>>,
+    /// Aktive Generation und letzte `cutover_seq` je Collection (`B-599`). Reine Blattsperre,
+    /// wird vor dem Merge einmal geklont und nie über `.await` gehalten.
+    active_generations: ActiveGenerations,
     catalog_mutex: Arc<crate::lsm::lock_order::OrderedMutex<()>>,
     /// Gesetzt für die Engine eines Stores: trägt den Commit-Abschnitt (WP-T2).
     spawner: Option<crate::lsm::lifetime::StoreSpawner>,
@@ -257,6 +279,9 @@ impl CompactionEngine {
             erase_filter: None,
             pending_delete: None,
             staged_ssts: None,
+            active_generations: Arc::new(parking_lot::RwLock::new(
+                std::collections::BTreeMap::new(),
+            )),
             catalog_mutex: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
                 crate::lsm::lock_order::RANK_CATALOG_MUTEX,
                 (),
@@ -337,6 +362,12 @@ impl CompactionEngine {
     ) -> Self {
         self.staged_ssts = Some(staged);
         self
+    }
+
+    /// Geteilter Stand der aktiven Generationen je Collection für die Bereinigung
+    /// abgelöster Generationen nach `CompactCutover` (`B-599`).
+    pub(crate) fn active_generations(&self) -> &ActiveGenerations {
+        &self.active_generations
     }
 
     /// Attaches a custom merge operator for compaction value merging (§4.12).
@@ -948,6 +979,9 @@ impl CompactionEngine {
                 None
             }
         });
+        // Schnappschuss der aktiven Generationen vor der Schleife (`B-599`): Blattsperre fällt
+        // sofort vor jedem `.await`.
+        let active_gens = self.active_generations.read().clone();
 
         while let Some(item) = heap.pop() {
             if let Some(ct) = cancel_token {
@@ -1092,10 +1126,22 @@ impl CompactionEngine {
                                         f.decide(item.key.as_ref(), raw_seq, is_tombstone)
                                             == crate::erasure::filter::Decision::Drop
                                     });
-                                    if !skip_erased {
+                                    let stale_gen =
+                                        stale_generation_cutover(&active_gens, &item.key);
+                                    let should_gc_old_gen = stale_gen.is_some_and(|cutover_seq| {
+                                        is_full_compaction
+                                            && cutover_seq.as_u64() <= min_snapshot_seq
+                                    });
+                                    if should_gc_old_gen {
+                                        if let Some(cutover_seq) = stale_gen {
+                                            history_floor = history_floor.max(cutover_seq.as_u64());
+                                        }
+                                    }
+                                    if !skip_erased && !should_gc_old_gen {
                                         builder
                                             .add(&item.key, &merged_bytes, item.seq, item.tx)
                                             .await?;
+                                        stale |= stale_gen.is_some();
                                         io_bucket.charge(entry_bytes).await;
                                     }
 
@@ -1150,16 +1196,28 @@ impl CompactionEngine {
                     // and no older SSTables exist: GC'ing it is safe.
                     let should_gc_tombstone =
                         is_tombstone && is_full_compaction && raw_seq <= min_snapshot_seq;
+                    let stale_gen = stale_generation_cutover(&active_gens, &item.key);
+                    let should_gc_old_gen = stale_gen.is_some_and(|cutover_seq| {
+                        is_full_compaction && cutover_seq.as_u64() <= min_snapshot_seq
+                    });
+                    let keep_stale_gen = stale_gen.is_some() && !should_gc_old_gen;
+                    if should_gc_old_gen {
+                        if let Some(cutover_seq) = stale_gen {
+                            history_floor = history_floor.max(cutover_seq.as_u64());
+                        }
+                    }
                     let skip_erased = erase_filter_opt.as_ref().is_some_and(|f| {
                         f.decide(item.key.as_ref(), raw_seq, is_tombstone)
                             == crate::erasure::filter::Decision::Drop
                     });
-                    if !should_gc_tombstone && !skip_erased {
+                    if !should_gc_tombstone && !should_gc_old_gen && !skip_erased {
                         let entry_bytes = (item.key.len() + item.value.len() + 16) as u64; // +16 für Overhead
                         builder
                             .add(&item.key, &item.value, item.seq, item.tx)
                             .await?;
-                        stale |= is_tombstone || written_key.as_ref() == Some(&item.key);
+                        stale |= is_tombstone
+                            || keep_stale_gen
+                            || written_key.as_ref() == Some(&item.key);
                         written_key = Some(item.key.clone());
 
                         io_bucket.charge(entry_bytes).await;
@@ -1251,5 +1309,65 @@ impl CompactionEngine {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod b599_tests {
+    use super::*;
+    use contextra_types::{CatalogColId, ChunkSlot, CommitSeq, DocKey, GenerationId, TenantId};
+
+    #[test]
+    fn stale_generation_cutover_erkennt_nur_alte_datensaetze_und_vektoren() {
+        let tenant = TenantId(1);
+        let col = CatalogColId(2);
+        let cutover = CommitSeq::from_wire(42);
+        let mut active = std::collections::BTreeMap::new();
+        active.insert((tenant, col), (GenerationId(1), cutover));
+
+        let old_rec = crate::record::record_key(tenant, col, GenerationId(0), ChunkSlot(0));
+        let old_vec = crate::record::vector_key(tenant, col, GenerationId(0), ChunkSlot(0));
+        let cur_rec = crate::record::record_key(tenant, col, GenerationId(1), ChunkSlot(0));
+        let cur_vec = crate::record::vector_key(tenant, col, GenerationId(1), ChunkSlot(0));
+        let other_col =
+            crate::record::record_key(tenant, CatalogColId(3), GenerationId(0), ChunkSlot(0));
+        let manifest =
+            crate::record::manifest_key(tenant, col, &DocKey::try_new(b"doc".to_vec()).unwrap());
+
+        assert_eq!(stale_generation_cutover(&active, &old_rec), Some(cutover));
+        assert_eq!(stale_generation_cutover(&active, &old_vec), Some(cutover));
+        assert_eq!(stale_generation_cutover(&active, &cur_rec), None);
+        assert_eq!(stale_generation_cutover(&active, &cur_vec), None);
+        assert_eq!(stale_generation_cutover(&active, &other_col), None);
+        assert_eq!(stale_generation_cutover(&active, &manifest), None);
+    }
+
+    #[test]
+    fn active_generations_accessor_shares_state() {
+        let engine = CompactionEngine::new(
+            CompactionConfig::default(),
+            Arc::new(SnapshotRegistry::new()),
+            crate::sstable::create_block_cache(1),
+            None,
+            Arc::new(contextra_ports::ResourceTracker::new(
+                contextra_ports::ResourceBudget {
+                    memory_limit: 1024 * 1024,
+                },
+            )),
+            None,
+        );
+        assert!(engine.active_generations().read().is_empty());
+        let cutover = CommitSeq::from_wire(9);
+        engine
+            .active_generations()
+            .write()
+            .insert((TenantId(1), CatalogColId(1)), (GenerationId(1), cutover));
+        assert_eq!(
+            engine
+                .active_generations()
+                .read()
+                .get(&(TenantId(1), CatalogColId(1))),
+            Some(&(GenerationId(1), cutover))
+        );
     }
 }

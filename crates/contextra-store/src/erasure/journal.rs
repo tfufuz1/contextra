@@ -1214,6 +1214,20 @@ impl Journal {
         max_plan_bytes: u32,
         key_manager: Option<Arc<KeyManager>>,
     ) -> Result<JournalOpenResult, ErasureError> {
+        Self::open_with_key_options(io, dir, reserve_bytes, max_plan_bytes, key_manager, false)
+            .await
+    }
+
+    /// Wie [`Self::open_with_key`], lehnt aber bei `reject_legacy_v1 == true` (und gesetztem
+    /// Schlüssel) ein v1-Klartextjournal fail-closed ab (`INCOMPAT_SEALED_SINCE_GENESIS`).
+    pub async fn open_with_key_options(
+        io: StoreIo,
+        dir: PathBuf,
+        reserve_bytes: u64,
+        max_plan_bytes: u32,
+        key_manager: Option<Arc<KeyManager>>,
+        reject_legacy_v1: bool,
+    ) -> Result<JournalOpenResult, ErasureError> {
         let file_key = match key_manager {
             Some(km) => Some(Arc::new(
                 km.derive_file_key(JOURNAL_FILE_KEY_INFO)
@@ -1308,13 +1322,18 @@ impl Journal {
         };
 
         let parsed_version = match (magic_ok, file_version, expected_v2_check) {
-            (true, Some(JOURNAL_VERSION_PLAIN), _) => JOURNAL_VERSION_PLAIN,
+            (true, Some(JOURNAL_VERSION_PLAIN), _)
+                if !(reject_legacy_v1 && file_key.is_some()) =>
+            {
+                JOURNAL_VERSION_PLAIN
+            }
             (true, Some(JOURNAL_VERSION_ENC), Some(expected_check))
                 if bytes.get(10..16) == Some(expected_check.as_slice()) =>
             {
                 JOURNAL_VERSION_ENC
             }
-            // v2 im unverschlüsselten Store, falscher Schlüssel, unbekannte Version oder defektes Magic: fail-closed.
+            // v2 im unverschlüsselten Store, v1 unter Strict-Mode, falscher Schlüssel,
+            // unbekannte Version oder defektes Magic: fail-closed.
             _ => {
                 return Ok(JournalOpenResult {
                     journal: Self::corrupt_stub(io, dir, path, reserve_bytes, max_plan_bytes),
@@ -1656,6 +1675,12 @@ impl Journal {
         self.poisoned.store(true, Ordering::Release);
     }
 
+    /// `true`, wenn ein verschlüsselter Store auf einem v1-Klartextjournal geöffnet wurde.
+    #[cfg(test)]
+    pub(crate) fn was_legacy_v1(&self) -> bool {
+        self.file_key.is_some() && self.on_disk_version == JOURNAL_VERSION_PLAIN
+    }
+
     #[cfg(test)]
     pub fn offset(&self) -> u64 {
         self.offset
@@ -1917,6 +1942,57 @@ impl Journal {
         self.legacy_v1_records.clear();
         Ok(())
     }
+}
+
+/// `true`, wenn `<dir>/journal.log` existiert und einen v1-Klartextkopf (`CTXERJ01`, v1) trägt.
+///
+/// Dient dem Strict-Mode (`INCOMPAT_SEALED_SINCE_GENESIS`): In einem ab Genesis versiegelten
+/// Store darf niemals ein v1-Klartextjournal liegen (`AP3-8`).
+pub(crate) async fn is_legacy_v1_on_disk(
+    io: &StoreIo,
+    dir: &std::path::Path,
+) -> contextra_types::Result<bool> {
+    let path = dir.join(JOURNAL_FILE_NAME);
+    if !io.exists(&path).await? {
+        return Ok(false);
+    }
+    let vfs = Arc::clone(io.vfs());
+    tokio::task::spawn_blocking(move || {
+        let file = match vfs.open(&path, &VfsOpenOptions::read_only()) {
+            Ok(file) => file,
+            Err(contextra_types::ContextraError::NotFound(_)) => return Ok(false),
+            Err(contextra_types::ContextraError::Io(e))
+                if e.kind() == std::io::ErrorKind::NotFound =>
+            {
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        };
+        let mut head = [0u8; JOURNAL_HEADER_LEN];
+        let mut filled = 0usize;
+        while let Some(rest) = head.get_mut(filled..).filter(|rest| !rest.is_empty()) {
+            let n = file
+                .read_at(rest, filled as u64)
+                .map_err(contextra_types::ContextraError::Io)?;
+            if n == 0 {
+                break;
+            }
+            filled = filled.saturating_add(n);
+        }
+        if filled < 10 {
+            return Ok(false);
+        }
+        let magic_ok = head.get(..8) == Some(JOURNAL_MAGIC.as_slice());
+        let version = head
+            .get(8..10)
+            .and_then(|s| s.first_chunk::<2>().copied())
+            .map(u16::from_le_bytes);
+        Ok(magic_ok && version == Some(JOURNAL_VERSION_PLAIN))
+    })
+    .await
+    .map_err(|e| {
+        contextra_types::ContextraError::Storage(format!("Journal-Versionsprüfung: {e}").into())
+    })?
 }
 
 /// Sucht an jeder Position hinter dem Bruch nach einem vollständigen Frame mit passender
@@ -2637,5 +2713,72 @@ mod tests {
                 .unwrap();
         assert!(!reopened.corrupt);
         assert_eq!(reopened.records, vec![rec]);
+    }
+
+    /// `AP3-8`: `reject_legacy_v1 == true` lehnt ein v1-Klartextjournal im verschlüsselten Store
+    /// fail-closed ab; `is_legacy_v1_on_disk` meldet `true` für v1 und `false` nach v2-Migration.
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[tokio::test]
+    async fn test_jrn_strict_rejects_legacy_v1() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = crate::io_seam::StoreEnv::system().io;
+        let km = Arc::new(KeyManager::try_new("strict-passphrase", &[0x5Au8; 32]).unwrap());
+        let rec = JournalRecord::GateIntent {
+            id: sample_id(0x99),
+            ts: 123,
+        };
+
+        assert!(!is_legacy_v1_on_disk(&io, dir.path()).await.unwrap());
+        {
+            let mut j = Journal::open(io.clone(), dir.path().to_path_buf(), 512, 1024 * 1024)
+                .await
+                .unwrap()
+                .journal;
+            j.append_batch(std::slice::from_ref(&rec)).await.unwrap();
+        }
+        assert!(is_legacy_v1_on_disk(&io, dir.path()).await.unwrap());
+
+        let strict = Journal::open_with_key_options(
+            io.clone(),
+            dir.path().to_path_buf(),
+            512,
+            1024 * 1024,
+            Some(Arc::clone(&km)),
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(strict.corrupt);
+        assert!(strict.journal.is_poisoned());
+
+        let compat = Journal::open_with_key(
+            io.clone(),
+            dir.path().to_path_buf(),
+            512,
+            1024 * 1024,
+            Some(Arc::clone(&km)),
+        )
+        .await
+        .unwrap();
+        assert!(!compat.corrupt);
+        assert!(compat.journal.was_legacy_v1());
+        let mut j = compat.journal;
+        j.compact(std::slice::from_ref(&rec)).await.unwrap();
+        drop(j);
+
+        assert!(!is_legacy_v1_on_disk(&io, dir.path()).await.unwrap());
+        let strict_ok = Journal::open_with_key_options(
+            io,
+            dir.path().to_path_buf(),
+            512,
+            1024 * 1024,
+            Some(km),
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(!strict_ok.corrupt);
+        assert!(!strict_ok.journal.was_legacy_v1());
+        assert_eq!(strict_ok.records, vec![rec]);
     }
 }

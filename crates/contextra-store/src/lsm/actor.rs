@@ -164,6 +164,9 @@ pub struct ActorInit {
     pub(crate) gate: Arc<StoreGate>,
     /// Dateisystem für WAL-Segmente (ST-15).
     pub(crate) io: crate::io_seam::StoreIo,
+    /// Strict-Mode (`INCOMPAT_SEALED_SINCE_GENESIS`, `AP3-8`): weist unversiegelte
+    /// Chunks, Records und Manifeste im Aktor mit `CryptoError::IntegrityViolation` ab.
+    pub sealed_since_genesis: bool,
     /// Signal an die Flush-Schleife; `None` = kein automatischer Flush (Unit-Tests).
     pub(crate) flush_trigger: Option<FlushTrigger>,
     #[cfg(feature = "fault-injection")]
@@ -467,6 +470,7 @@ impl Mfw5PipelineHandle {
             mutation_floor: init.initial_seq,
             gate: init.gate,
             io: init.io,
+            sealed_since_genesis: init.sealed_since_genesis,
             spawner: init.spawner.clone(),
             reserve: Arc::clone(&init.reserve),
             synced_prealloc: init.active_seg_offset,
@@ -912,6 +916,8 @@ struct WalWriterActorCtx {
     mutation_floor: CommitSeq,
     gate: Arc<StoreGate>,
     io: crate::io_seam::StoreIo,
+    /// Strict-Mode (`INCOMPAT_SEALED_SINCE_GENESIS`, `AP3-8`).
+    sealed_since_genesis: bool,
     /// Hintergrund-Pre-Warming für das nächste WAL-Segment (`B-544`), eliminiert 1-MiB-Stalls
     /// im Commit-Hotpath beim Segmentwechsel.
     next_prewarmed: Option<(u32, PrewarmHandle)>,
@@ -1041,6 +1047,11 @@ impl WalWriterActorCtx {
                     return Err(ContextraError::Erased);
                 }
                 for (doc_key, expected_version, manifest_bytes) in rewritten_manifests {
+                    if self.sealed_since_genesis
+                        && manifest_bytes.first() != Some(&crate::record::SEALED_MANIFEST_VERSION)
+                    {
+                        return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+                    }
                     push(
                         &mut txn,
                         WalOp::PutManifest {
@@ -1070,6 +1081,11 @@ impl WalWriterActorCtx {
                             record_bytes,
                             vector,
                         } => {
+                            if self.sealed_since_genesis {
+                                return Err(
+                                    contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                );
+                            }
                             let meta = txn
                                 .state()
                                 .col(tenant, col)
@@ -1109,12 +1125,28 @@ impl WalWriterActorCtx {
                             record_bytes,
                             vector,
                         } => {
+                            if self.sealed_since_genesis
+                                && record_bytes.first()
+                                    != Some(&crate::record::SEALED_VALUE_VERSION)
+                            {
+                                return Err(
+                                    contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                );
+                            }
                             let meta = txn
                                 .state()
                                 .col(tenant, col)
                                 .ok_or_else(|| col_not_found(tenant, col))?;
                             crate::record::decode_sealed_value(&record_bytes)?;
                             if let Some((dim, ref sealed_bytes)) = vector {
+                                if self.sealed_since_genesis
+                                    && sealed_bytes.first()
+                                        != Some(&crate::record::SEALED_VALUE_VERSION)
+                                {
+                                    return Err(
+                                        contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                    );
+                                }
                                 let Some((bound_dim, _)) = &meta.fingerprint else {
                                     return Err(ContextraError::invalid_input(
                                         "vector without bound embedding fingerprint",
@@ -1177,6 +1209,19 @@ impl WalWriterActorCtx {
                             doc_key,
                             manifest_bytes,
                         } => {
+                            if self.sealed_since_genesis
+                                && !matches!(
+                                    manifest_bytes.first().copied(),
+                                    Some(
+                                        crate::record::SEALED_MANIFEST_VERSION
+                                            | crate::record::STAGED_SEALED_MANIFEST_VERSION
+                                    )
+                                )
+                            {
+                                return Err(
+                                    contextra_crypto::CryptoError::IntegrityViolation.into(),
+                                );
+                            }
                             let resolved_bytes = match manifest_bytes.first().copied() {
                                 Some(crate::record::STAGED_MANIFEST_VERSION) => {
                                     let meta = txn
@@ -1262,6 +1307,26 @@ impl WalWriterActorCtx {
                             push(&mut txn, WalOp::KvDelete { key })?;
                         }
                     }
+                }
+            }
+        }
+        if self.sealed_since_genesis {
+            for op in &ops {
+                let unsealed = match op {
+                    WalOp::PutRecord { record_bytes, .. } => {
+                        record_bytes.first() != Some(&crate::record::SEALED_VALUE_VERSION)
+                    }
+                    WalOp::PutVector { .. } => true,
+                    WalOp::PutSealedVector { sealed_bytes, .. } => {
+                        sealed_bytes.first() != Some(&crate::record::SEALED_VALUE_VERSION)
+                    }
+                    WalOp::PutManifest { manifest_bytes, .. } => {
+                        manifest_bytes.first() != Some(&crate::record::SEALED_MANIFEST_VERSION)
+                    }
+                    _ => false,
+                };
+                if unsealed {
+                    return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
                 }
             }
         }
@@ -2842,6 +2907,7 @@ mod tests {
             spawner: lifetime.spawner(),
             gate: Arc::new(StoreGate::new()),
             io: crate::io_seam::StoreEnv::system().io,
+            sealed_since_genesis: false,
             flush_trigger: None,
             #[cfg(feature = "fault-injection")]
             faults: crate::wal::WalFaults::default(),

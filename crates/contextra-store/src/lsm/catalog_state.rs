@@ -18,6 +18,7 @@ use contextra_types::{
     Result, TenantId,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 type ColKey = (TenantId, CatalogColId);
 type DocMapKey = (TenantId, CatalogColId, DocKey);
@@ -187,6 +188,23 @@ pub(crate) fn generation_value(generation: GenerationId, next_slot: u32) -> Byte
     Bytes::from(v)
 }
 
+/// `true`, wenn `key` ein Generationsschlüssel `t:{tenant}:c:{col}:gen` ist (`B-599`).
+pub(crate) fn is_generation_key(key: &[u8]) -> bool {
+    matches!(decode_col_meta_key(key), Some((_, ColMetaKey::Generation)))
+}
+
+/// Geteilter Stand der aktiven Generation und letzten `cutover_seq` je Collection (`B-599`).
+///
+/// Reine Blattsperre (`parking_lot::RwLock`), nie über `.await` gehalten.
+pub(crate) type ActiveGenerations =
+    Arc<parking_lot::RwLock<BTreeMap<(TenantId, CatalogColId), (GenerationId, CommitSeq)>>>;
+
+/// Übernimmt den aktuellen Generationsstand aus `state` unter kurzer Blattsperre (`B-599`).
+pub(crate) fn sync_active_generations(target: &ActiveGenerations, state: &CatalogState) {
+    let snapshot = state.active_generations();
+    *target.write() = snapshot;
+}
+
 /// `true`, wenn der Schlüssel dem Store gehört (Katalog, Record, Manifest, `:fp`, `:gen`).
 /// Rohe `KvPut`/`KvDelete` darauf sind verboten (ST-04); die Prüfung nutzt dieselben
 /// Decoder wie [`CatalogState::apply`].
@@ -225,8 +243,24 @@ pub struct CatalogState {
     retired: BTreeMap<SlotKey, CommitSeq>,
     /// Abgeleitet aus `names`: nächste freie `CatalogColId` je Mandant.
     next_col_ids: BTreeMap<TenantId, u32>,
+    /// Sequenz des letzten `CompactCutover` je Collection (`B-599`).
+    cutover_seqs: CutoverSeqs,
     changed: ChangedKeys,
 }
+
+/// Sequenz des letzten `CompactCutover` je Collection (`B-599`). Nicht Teil der
+/// Katalog-KV-Zeilen; beim Öffnen konservativ auf `applied_seq` gesetzt. Für den Vergleich
+/// zweier Stände ohne Bedeutung.
+#[derive(Debug, Clone, Default)]
+struct CutoverSeqs(BTreeMap<ColKey, CommitSeq>);
+
+impl PartialEq for CutoverSeqs {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for CutoverSeqs {}
 
 /// Zeilen, die sich seit der letzten Flush-Barriere geändert haben, mit der Sequenz der letzten
 /// Änderung. Für den Vergleich zweier Stände ohne Bedeutung.
@@ -248,6 +282,8 @@ enum Undo {
     RetiredInserted(SlotKey),
     /// Slots, die der Wechsel weg von dieser Generation gegenstandslos macht.
     RetiredRemoved(GenerationId, Vec<(SlotKey, CommitSeq)>),
+    /// Vorherige `cutover_seq` einer Collection vor einem Generationswechsel (`B-599`).
+    Cutover(ColKey, Option<CommitSeq>),
     NextColId(TenantId, Option<u32>),
 }
 
@@ -270,6 +306,43 @@ impl CatalogState {
     /// Zustand einer Collection.
     pub(crate) fn col(&self, tenant: TenantId, col: CatalogColId) -> Option<&ColMeta> {
         self.cols.get(&(tenant, col))
+    }
+
+    /// Sequenz des letzten `CompactCutover` einer Collection (`CommitSeq::ZERO`, wenn keiner).
+    pub(crate) fn cutover_seq(&self, tenant: TenantId, col: CatalogColId) -> CommitSeq {
+        self.cutover_seqs
+            .0
+            .get(&(tenant, col))
+            .copied()
+            .unwrap_or(CommitSeq::ZERO)
+    }
+
+    /// Setzt für aus Katalog-KV geladene Collections mit `generation > 0`, für die noch kein
+    /// Cutover-Commit bekannt ist, konservativ `applied_seq` als `cutover_seq` (`B-599`).
+    pub(crate) fn init_loaded_cutover_seqs(&mut self, applied_seq: CommitSeq) {
+        for (&col_key, meta) in &self.cols {
+            if meta.generation > GenerationId::INITIAL {
+                self.cutover_seqs.0.entry(col_key).or_insert(applied_seq);
+            }
+        }
+    }
+
+    /// Liefert je Collection ihre aktive Generation und die zugehörige `cutover_seq` (`B-599`).
+    pub(crate) fn active_generations(
+        &self,
+    ) -> BTreeMap<(TenantId, CatalogColId), (GenerationId, CommitSeq)> {
+        self.cols
+            .iter()
+            .map(|(&col_key, meta)| {
+                let cutover_seq = self
+                    .cutover_seqs
+                    .0
+                    .get(&col_key)
+                    .copied()
+                    .unwrap_or(CommitSeq::ZERO);
+                (col_key, (meta.generation, cutover_seq))
+            })
+            .collect()
     }
 
     /// Stand eines Dokument-Manifests.
@@ -523,6 +596,9 @@ impl CatalogTxn<'_> {
                         mark(CatalogKey::Retired((*tenant, *col), *gen, *slot));
                     }
                 }
+                Undo::Cutover(col, _) => {
+                    state.cutover_seqs.0.insert(*col, seq);
+                }
                 // Der Name steht in der Collection-Zeile, die nächste freie Kennung folgt daraus.
                 Undo::Name(..) | Undo::NextColId(..) => {}
             }
@@ -764,6 +840,13 @@ impl CatalogTxn<'_> {
                     }
                     let old_generation = std::mem::replace(&mut meta.generation, generation);
                     meta.next_slot = u32::from_le_bytes(next);
+                    // Die Sequenz steht erst bei `commit` fest.
+                    let prev_cutover = self
+                        .state
+                        .cutover_seqs
+                        .0
+                        .insert((tenant, col), CommitSeq::ZERO);
+                    self.undo.push(Undo::Cutover((tenant, col), prev_cutover));
                     let removed: Vec<(SlotKey, CommitSeq)> = self
                         .state
                         .retired
@@ -850,6 +933,12 @@ impl Drop for CatalogTxn<'_> {
                     self.state.retired.remove(&k);
                 }
                 Undo::RetiredRemoved(_, ks) => self.state.retired.extend(ks),
+                Undo::Cutover(k, Some(v)) => {
+                    self.state.cutover_seqs.0.insert(k, v);
+                }
+                Undo::Cutover(k, None) => {
+                    self.state.cutover_seqs.0.remove(&k);
+                }
                 Undo::NextColId(t, Some(v)) => {
                     self.state.next_col_ids.insert(t, v);
                 }
@@ -1178,5 +1267,84 @@ mod tests {
         };
         assert!(s.apply_batch(SEQ, &[bad]).is_err());
         assert!(s.source(t(), CatalogColId(1), &dk()).is_none());
+    }
+
+    #[test]
+    fn is_generation_key_matches_only_gen_keys() {
+        assert!(is_generation_key(&generation_key(t(), CatalogColId(1))));
+        assert!(is_generation_key(b"t:42:c:7:gen"));
+        assert!(!is_generation_key(&fingerprint_key(t(), CatalogColId(1))));
+        assert!(!is_generation_key(&manifest_key(
+            t(),
+            CatalogColId(1),
+            &dk()
+        )));
+        assert!(!is_generation_key(b"t:1:c:1:g:0:r:\x00\x00\x00\x00"));
+        assert!(!is_generation_key(b"t:1:c:1:gen:extra"));
+        assert!(!is_generation_key(b""));
+    }
+
+    #[test]
+    fn active_generations_tracks_cutover_seq_and_rolls_back() {
+        let mut s = created();
+        let col = CatalogColId(1);
+        assert_eq!(s.cutover_seq(t(), col), CommitSeq::ZERO);
+        assert_eq!(
+            s.active_generations().get(&(t(), col)),
+            Some(&(GenerationId::INITIAL, CommitSeq::ZERO))
+        );
+
+        let cutover_seq = CommitSeq::from_wire(17);
+        s.apply_batch(
+            cutover_seq,
+            &[WalOp::KvPut {
+                key: generation_key(t(), col),
+                value: generation_value(GenerationId(1), 2),
+            }],
+        )
+        .unwrap();
+        assert_eq!(s.cutover_seq(t(), col), cutover_seq);
+        assert_eq!(
+            s.active_generations().get(&(t(), col)),
+            Some(&(GenerationId(1), cutover_seq))
+        );
+
+        let shared: ActiveGenerations = Arc::new(parking_lot::RwLock::new(BTreeMap::new()));
+        sync_active_generations(&shared, &s);
+        assert_eq!(
+            shared.read().get(&(t(), col)),
+            Some(&(GenerationId(1), cutover_seq))
+        );
+
+        // Fehlgeschlagener Folge-Batch rollt auch `cutover_seq` zurück.
+        let bad_ops = [
+            WalOp::KvPut {
+                key: generation_key(t(), col),
+                value: generation_value(GenerationId(2), 0),
+            },
+            WalOp::Retire {
+                tenant: t(),
+                col,
+                gen: GenerationId(2),
+                slot: ChunkSlot(99),
+            },
+        ];
+        assert!(s.apply_batch(CommitSeq::from_wire(25), &bad_ops).is_err());
+        assert_eq!(s.cutover_seq(t(), col), cutover_seq);
+        assert_eq!(
+            s.active_generations().get(&(t(), col)),
+            Some(&(GenerationId(1), cutover_seq))
+        );
+
+        // Geladener Katalog übernimmt `applied_seq` konservativ für `gen > 0`.
+        let mut back = reloaded(&s);
+        assert_eq!(back.cutover_seq(t(), col), CommitSeq::ZERO);
+        let applied = CommitSeq::from_wire(30);
+        back.init_loaded_cutover_seqs(applied);
+        assert_eq!(back.cutover_seq(t(), col), applied);
+        assert_eq!(
+            back.active_generations().get(&(t(), col)),
+            Some(&(GenerationId(1), applied))
+        );
     }
 }

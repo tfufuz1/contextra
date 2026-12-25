@@ -274,7 +274,8 @@ impl LsmStorage {
         let profile = config.profile.unwrap_or(DeploymentProfile::Standard);
         let clock = Arc::clone(&config.env.clock);
         let dir = config.path.clone();
-        blocking(move || {
+        let store_io_for_manifest = store_io.clone();
+        let access = blocking(move || {
             let vfs = Arc::clone(store_io.vfs());
             if inspect_keys_header(vfs.as_ref(), &dir)? != Some(KeysHeaderKind::V1) {
                 return Err(no_v1());
@@ -291,9 +292,17 @@ impl LsmStorage {
             };
             SubjectKeyStore::migrate_v1(vfs, &dir, context, &passphrase, identity.epoch_kek_id)?;
             store_io.vfs().sync_dir(Path::new(&dir))?;
-            Ok(())
+            Ok(access)
         })
-        .await
+        .await?;
+        // Im `MANIFEST` nur `INCOMPAT_DOC_DEK` setzen — niemals `INCOMPAT_SEALED_SINCE_GENESIS`,
+        // damit bestehende Klartext-Records des v1-Bestands weiterhin lesbar bleiben (`AP3-8`).
+        let manifest = access.open().await?;
+        manifest
+            .publish(ManifestEdit::default().enable_doc_dek())
+            .await?;
+        store_io_for_manifest.sync_dir(&config.path).await?;
+        Ok(())
     }
 }
 

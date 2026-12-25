@@ -34,6 +34,8 @@ pub(crate) fn manifest_version(value: &[u8]) -> Result<u64> {
 }
 
 /// Dekodiert einen Stapel; die Schlüsselregistratur wird nur für versiegelte Werte gebraucht.
+/// Im Strict-Mode (`INCOMPAT_SEALED_SINCE_GENESIS`) ergibt jeder unversiegelte Datensatz
+/// `Err(CryptoError::IntegrityViolation.into())` ohne Klartext-Rückfall.
 ///
 /// # Errors
 /// `CapabilityUnsupported` ohne Registratur, `Storage`/`Crypto` bei unlesbarer Schlüsseldatei;
@@ -44,10 +46,39 @@ pub(crate) async fn decode_records(
     col: CatalogColId,
     values: Vec<Bytes>,
 ) -> Result<Vec<Result<ChunkRecord>>> {
+    let strict = storage.is_sealed_since_genesis();
     if !values.iter().any(|value| is_sealed(value)) {
         return Ok(values
             .iter()
-            .map(|value| ChunkRecord::decode(value))
+            .map(|value| {
+                if strict {
+                    Err(contextra_crypto::CryptoError::IntegrityViolation.into())
+                } else {
+                    ChunkRecord::decode(value)
+                }
+            })
+            .collect());
+    }
+    if strict && values.iter().any(|value| !is_sealed(value)) {
+        let mask: Vec<bool> = values.iter().map(|v| is_sealed(v)).collect();
+        let sealed_only: Vec<Bytes> = values.into_iter().filter(|v| is_sealed(v)).collect();
+        let opened = storage
+            .with_document_crypto(move |crypto| crypto.open_records(tenant, col, &sealed_only))
+            .await?;
+        let mut iter = opened.into_iter();
+        return Ok(mask
+            .into_iter()
+            .map(|sealed| {
+                if sealed {
+                    iter.next().unwrap_or_else(|| {
+                        Err(ContextraError::Internal(
+                            "Datensatz ohne Dekodierergebnis".into(),
+                        ))
+                    })
+                } else {
+                    Err(contextra_crypto::CryptoError::IntegrityViolation.into())
+                }
+            })
             .collect());
     }
     storage
@@ -72,7 +103,8 @@ pub(crate) async fn decode_record(
 }
 
 /// Dekodiert einen Stapel Manifeste (`0x01` oder `0x82`); die Schlüsselregistratur wird nur für
-/// versiegelte Manifeste gebraucht.
+/// versiegelte Manifeste gebraucht. Im Strict-Mode (`INCOMPAT_SEALED_SINCE_GENESIS`) ergibt
+/// jedes unversiegelte Manifest `Err(CryptoError::IntegrityViolation.into())`.
 ///
 /// # Errors
 /// `CapabilityUnsupported` ohne Registratur, `Storage`/`Crypto` bei unlesbarer Schlüsseldatei;
@@ -83,10 +115,42 @@ pub(crate) async fn decode_manifests(
     col: CatalogColId,
     items: Vec<(DocKey, Bytes)>,
 ) -> Result<Vec<Result<DocumentManifest>>> {
+    let strict = storage.is_sealed_since_genesis();
     if !items.iter().any(|(_, value)| is_sealed_manifest(value)) {
         return Ok(items
             .iter()
-            .map(|(_, value)| DocumentManifest::decode(value))
+            .map(|(_, value)| {
+                if strict {
+                    Err(contextra_crypto::CryptoError::IntegrityViolation.into())
+                } else {
+                    DocumentManifest::decode(value)
+                }
+            })
+            .collect());
+    }
+    if strict && items.iter().any(|(_, value)| !is_sealed_manifest(value)) {
+        let mask: Vec<bool> = items.iter().map(|(_, v)| is_sealed_manifest(v)).collect();
+        let sealed_only: Vec<(DocKey, Bytes)> = items
+            .into_iter()
+            .filter(|(_, v)| is_sealed_manifest(v))
+            .collect();
+        let opened = storage
+            .with_document_crypto(move |crypto| crypto.open_manifests(tenant, col, &sealed_only))
+            .await?;
+        let mut iter = opened.into_iter();
+        return Ok(mask
+            .into_iter()
+            .map(|sealed| {
+                if sealed {
+                    iter.next().unwrap_or_else(|| {
+                        Err(ContextraError::Internal(
+                            "Manifest ohne Dekodierergebnis".into(),
+                        ))
+                    })
+                } else {
+                    Err(contextra_crypto::CryptoError::IntegrityViolation.into())
+                }
+            })
             .collect());
     }
     storage
@@ -106,6 +170,9 @@ pub(crate) async fn decode_manifest(
     value: Bytes,
 ) -> Result<DocumentManifest> {
     if !is_sealed_manifest(&value) {
+        if storage.is_sealed_since_genesis() {
+            return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+        }
         return DocumentManifest::decode(&value);
     }
     decode_manifests(storage, tenant, col, vec![(doc_key.clone(), value)])
@@ -115,7 +182,8 @@ pub(crate) async fn decode_manifest(
 }
 
 /// Dekodiert einen Stapel Vektoren (`0x01` oder `0x81`); die Schlüsselregistratur wird nur für
-/// versiegelte Vektoren gebraucht.
+/// versiegelte Vektoren gebraucht. Im Strict-Mode (`INCOMPAT_SEALED_SINCE_GENESIS`) ergibt
+/// jeder unversiegelte Vektor `Err(CryptoError::IntegrityViolation.into())`.
 ///
 /// # Errors
 /// `CapabilityUnsupported` ohne Registratur, `Storage`/`Crypto` bei unlesbarer Schlüsseldatei;
@@ -126,13 +194,41 @@ pub(crate) async fn decode_vectors(
     col: CatalogColId,
     items: Vec<(DocKey, Bytes)>,
 ) -> Result<Vec<Result<(u32, Vec<f32>)>>> {
+    let strict = storage.is_sealed_since_genesis();
     if !items.iter().any(|(_, value)| is_sealed(value)) {
         return Ok(items
             .iter()
             .map(|(_, value)| {
-                let mut out = Vec::new();
-                let dim = decode_vector_into(value, &mut out)?;
-                Ok((dim, out))
+                if strict {
+                    Err(contextra_crypto::CryptoError::IntegrityViolation.into())
+                } else {
+                    let mut out = Vec::new();
+                    let dim = decode_vector_into(value, &mut out)?;
+                    Ok((dim, out))
+                }
+            })
+            .collect());
+    }
+    if strict && items.iter().any(|(_, value)| !is_sealed(value)) {
+        let mask: Vec<bool> = items.iter().map(|(_, v)| is_sealed(v)).collect();
+        let sealed_only: Vec<(DocKey, Bytes)> =
+            items.into_iter().filter(|(_, v)| is_sealed(v)).collect();
+        let opened = storage
+            .with_document_crypto(move |crypto| crypto.open_vectors(tenant, col, &sealed_only))
+            .await?;
+        let mut iter = opened.into_iter();
+        return Ok(mask
+            .into_iter()
+            .map(|sealed| {
+                if sealed {
+                    iter.next().unwrap_or_else(|| {
+                        Err(ContextraError::Internal(
+                            "Vektor ohne Dekodierergebnis".into(),
+                        ))
+                    })
+                } else {
+                    Err(contextra_crypto::CryptoError::IntegrityViolation.into())
+                }
             })
             .collect());
     }
@@ -153,6 +249,9 @@ pub(crate) async fn decode_vector(
     value: Bytes,
 ) -> Result<(u32, Vec<f32>)> {
     if !is_sealed(&value) {
+        if storage.is_sealed_since_genesis() {
+            return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+        }
         let mut out = Vec::new();
         let dim = decode_vector_into(&value, &mut out)?;
         return Ok((dim, out));

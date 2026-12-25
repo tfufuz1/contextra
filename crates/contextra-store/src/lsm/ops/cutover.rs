@@ -130,14 +130,17 @@ impl LsmStorage {
         let snapshot_seq = guard.seq_no();
         ensure_not_erasing(self.erasure.gate_ref(), tenant, col)?;
 
+        let strict_sealed = self.is_sealed_since_genesis();
         enum StageManifest {
             Plain(DocumentManifest),
             Sealed(SealedDocumentManifest),
         }
         impl StageManifest {
-            fn decode(bytes: &[u8]) -> Result<Self> {
+            fn decode(bytes: &[u8], strict_sealed: bool) -> Result<Self> {
                 if bytes.first() == Some(&SEALED_MANIFEST_VERSION) {
                     Ok(Self::Sealed(SealedDocumentManifest::decode(bytes)?))
+                } else if strict_sealed {
+                    Err(contextra_crypto::CryptoError::IntegrityViolation.into())
                 } else {
                     Ok(Self::Plain(DocumentManifest::decode(bytes)?))
                 }
@@ -201,7 +204,11 @@ impl LsmStorage {
                 .get(&doc_key)
                 .copied()
                 .ok_or_else(|| stale(tenant, col))?;
-            docs.push((doc_key, version, StageManifest::decode(&value)?));
+            docs.push((
+                doc_key,
+                version,
+                StageManifest::decode(&value, strict_sealed)?,
+            ));
         }
         if docs.len() != expected.len() {
             return Err(stale(tenant, col));
@@ -264,6 +271,9 @@ impl LsmStorage {
                             .into(),
                         )
                     })?;
+                if strict_sealed && value.first() != Some(&crate::record::SEALED_VALUE_VERSION) {
+                    return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+                }
                 builder
                     .add(
                         &record_key(tenant, col, new_gen, new),
@@ -278,6 +288,10 @@ impl LsmStorage {
                 let key = vector_key(tenant, col, gen, old);
                 // Ein Datensatz ohne Vektor ist zulässig.
                 if let Some(value) = self.get_at_seq(&key, snapshot_seq).await? {
+                    if strict_sealed && value.first() != Some(&crate::record::SEALED_VALUE_VERSION)
+                    {
+                        return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+                    }
                     let key = vector_key(tenant, col, new_gen, new);
                     builder.add(&key, &value, STAGE_SEQ, STAGE_SEQ).await?;
                 }

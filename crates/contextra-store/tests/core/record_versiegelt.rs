@@ -467,15 +467,26 @@ async fn orphan_dek_bleibt_bei_quarantaene_datei_erhalten() {
     }
 }
 
-/// `AP3-6` (`B-304`): Neue verschlüsselte WAL-Segmente tragen Flag `0x03`; ein bestehendes
-/// Altsegment mit Flag `0x01` (roher Store-DEK) wird beim Öffnen versiegelt und neue Commits
-/// landen im Folgesegment `seg_id + 1` mit Flag `0x03`.
+/// `AP3-6` (`B-304`): Neue verschlüsselte WAL-Segmente tragen Flag `0x03`; in einem migrierten
+/// v1→v2-Store (ohne `SEALED_SINCE_GENESIS`) wird ein bestehendes Altsegment mit Flag `0x01`
+/// (roher Store-DEK) beim Öffnen versiegelt und neue Commits landen im Folgesegment `seg_id + 1`
+/// mit Flag `0x03`. Ein neuer `SEALED_SINCE_GENESIS`-Store lehnt `0x01` hingegen fail-closed ab.
 #[tokio::test]
 async fn wal_altsegment_0x01_bleibt_versiegelt_und_folge_segment_nutzt_0x03() {
     let tmp = tempfile::tempdir().unwrap();
+    contextra_crypto::KeyManager::create(
+        &RealFs,
+        tmp.path(),
+        &secret(),
+        &contextra_crypto::KdfParams::DEFAULT,
+    )
+    .unwrap();
     let store = LsmStorage::open(config(tmp.path())).await.unwrap();
     store.close().await.unwrap();
     drop(store);
+    LsmStorage::migrate_keys_v1(config(tmp.path()))
+        .await
+        .unwrap();
 
     // Store-DEK aus der Registratur laden und ein Altsegment (`wal_000001.wal`, Flag `0x01`) bauen.
     let manifest = std::fs::read(tmp.path().join("MANIFEST")).unwrap();
@@ -525,6 +536,8 @@ async fn wal_altsegment_0x01_bleibt_versiegelt_und_folge_segment_nutzt_0x03() {
 
     // Öffnen: Altsegment `0x01` wird eingespielt, neuer Commit startet auf `wal_000002.wal` (`0x03`).
     let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert!(store.uses_document_keys());
+    assert!(!store.is_sealed_since_genesis());
     assert_eq!(
         store.get(b"alt-key").await.unwrap(),
         Some(Bytes::from_static(b"alt-val"))
@@ -581,5 +594,165 @@ async fn wal_altsegment_0x01_bleibt_versiegelt_und_folge_segment_nutzt_0x03() {
         store.get(b"neu-key").await.unwrap(),
         Some(Bytes::from_static(b"neu-val"))
     );
+    store.close().await.unwrap();
+}
+
+/// `AP3-8`: Neue verschlüsselte Stores tragen `DOC_DEK | SEALED_SINCE_GENESIS`, unverschlüsselte
+/// keines davon, und ein migrierter v1→v2-Store trägt nur `DOC_DEK` (ohne `SEALED_SINCE_GENESIS`)
+/// und liest alte Klartext-Records neben neuen versiegelten.
+#[tokio::test]
+async fn neuer_verschluesselter_store_traegt_doc_dek_und_sealed_since_genesis() {
+    // 1. Neuer verschlüsselter Store -> beide Flags aktiv.
+    let enc_dir = tempfile::tempdir().unwrap();
+    let enc = LsmStorage::open(config(enc_dir.path())).await.unwrap();
+    assert!(enc.uses_document_keys());
+    assert!(enc.is_sealed_since_genesis());
+    assert!(enc.seals_documents());
+    enc.close().await.unwrap();
+    drop(enc);
+
+    let enc_reopened = LsmStorage::open(config(enc_dir.path())).await.unwrap();
+    assert!(enc_reopened.uses_document_keys());
+    assert!(enc_reopened.is_sealed_since_genesis());
+    enc_reopened.close().await.unwrap();
+
+    // 2. Neuer unverschlüsselter Store -> beide Flags aus.
+    let plain_dir = tempfile::tempdir().unwrap();
+    let plain = LsmStorage::open(LsmConfig {
+        path: plain_dir.path().to_path_buf(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert!(!plain.uses_document_keys());
+    assert!(!plain.is_sealed_since_genesis());
+    assert!(!plain.seals_documents());
+    plain.close().await.unwrap();
+
+    // 3. v1-Bestand -> erst ohne Flags, schreibt Klartext-Record, nach `migrate_keys_v1`
+    //    `uses_document_keys() && !is_sealed_since_genesis()`, liest Alt-Klartext neben Neu-Versiegelt.
+    let v1_dir = tempfile::tempdir().unwrap();
+    contextra_crypto::KeyManager::create(
+        &RealFs,
+        v1_dir.path(),
+        &secret(),
+        &contextra_crypto::KdfParams::DEFAULT,
+    )
+    .unwrap();
+    let v1 = LsmStorage::open(config(v1_dir.path())).await.unwrap();
+    assert!(!v1.uses_document_keys());
+    assert!(!v1.is_sealed_since_genesis());
+    ensure_collection(&v1).await;
+    let plain_rec_bytes = Bytes::from(record("alt-plain").encode().unwrap());
+    let plain_manifest = StagedDocumentManifest {
+        content_hash: [0x22; 32],
+        chunk_slots: vec![ChunkSlotRef::New(0)],
+        source: source(),
+        acl_labels: Default::default(),
+        embedding_fingerprint: b"fp-v1".to_vec(),
+        ingested_at_ms: 1_700_000_000_000,
+        version: 1,
+    };
+    let out = v1
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![
+                StagedOp::PutChunk {
+                    tenant: T,
+                    col: C,
+                    record_bytes: plain_rec_bytes.clone(),
+                    vector: None,
+                },
+                StagedOp::PutManifest {
+                    tenant: T,
+                    col: C,
+                    expected_version: None,
+                    doc_key: key("alt-plain"),
+                    manifest_bytes: Bytes::from(plain_manifest.encode().unwrap()),
+                },
+            ],
+        })
+        .await;
+    assert!(matches!(out, CommitOutcome::Committed(_)), "{out:?}");
+    v1.close().await.unwrap();
+    drop(v1);
+
+    LsmStorage::migrate_keys_v1(config(v1_dir.path()))
+        .await
+        .unwrap();
+    let migrated = LsmStorage::open(config(v1_dir.path())).await.unwrap();
+    assert!(migrated.uses_document_keys());
+    assert!(!migrated.is_sealed_since_genesis());
+
+    let sealed_new = commit_sealed_doc(&migrated, "neu-sealed").await;
+    let old_key = contextra_store::record::record_key(T, C, GenerationId(0), ChunkSlot(0));
+    let new_key = contextra_store::record::record_key(T, C, GenerationId(0), ChunkSlot(1));
+    let old_raw = migrated.get(&old_key).await.unwrap().unwrap();
+    let new_raw = migrated.get(&new_key).await.unwrap().unwrap();
+    assert_eq!(old_raw, plain_rec_bytes);
+    assert_eq!(new_raw.as_ref(), sealed_new.record.as_slice());
+
+    let opened = migrated
+        .with_document_crypto(move |c| c.open_records(T, C, &[old_raw, new_raw]))
+        .await
+        .unwrap();
+    assert_eq!(opened.len(), 2);
+    assert_eq!(opened[0].as_ref().unwrap(), &record("alt-plain"));
+    assert_eq!(opened[1].as_ref().unwrap(), &record("neu-sealed"));
+    migrated.close().await.unwrap();
+}
+
+/// `AP3-8` Strict-Mode: Ein `SEALED_SINCE_GENESIS`-Store lehnt unversiegelte `PutChunk`- und
+/// unversiegelte `PutManifest`-Operationen im Aktor mit `Rejected(Crypto(_))` ab.
+#[tokio::test]
+async fn sealed_since_genesis_lehnt_unversiegelten_record_ab() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = LsmStorage::open(config(tmp.path())).await.unwrap();
+    assert!(store.is_sealed_since_genesis());
+    ensure_collection(&store).await;
+
+    let plain_rec_bytes = Bytes::from(record("unsealed").encode().unwrap());
+    let outcome = store
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::PutChunk {
+                tenant: T,
+                col: C,
+                record_bytes: plain_rec_bytes,
+                vector: None,
+            }],
+        })
+        .await;
+    assert!(
+        matches!(outcome, CommitOutcome::Rejected(ContextraError::Crypto(_))),
+        "erwartet Rejected(Crypto(_)), erhalten: {outcome:?}"
+    );
+
+    let plain_manifest = StagedDocumentManifest {
+        content_hash: [0x33; 32],
+        chunk_slots: vec![],
+        source: source(),
+        acl_labels: Default::default(),
+        embedding_fingerprint: b"fp-v1".to_vec(),
+        ingested_at_ms: 1_700_000_000_000,
+        version: 1,
+    };
+    let manifest_outcome = store
+        .submit_commit(CommitRequest::SubmitBatch {
+            ops: vec![StagedOp::PutManifest {
+                tenant: T,
+                col: C,
+                expected_version: None,
+                doc_key: key("unsealed-m"),
+                manifest_bytes: Bytes::from(plain_manifest.encode().unwrap()),
+            }],
+        })
+        .await;
+    assert!(
+        matches!(
+            manifest_outcome,
+            CommitOutcome::Rejected(ContextraError::Crypto(_))
+        ),
+        "erwartet Rejected(Crypto(_)) für unversiegeltes Manifest, erhalten: {manifest_outcome:?}"
+    );
+
     store.close().await.unwrap();
 }

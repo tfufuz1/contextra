@@ -240,6 +240,32 @@ impl CollectionHandle {
         &self.name
     }
 
+    /// `true`, wenn der Store ab Genesis strikt mit Dokument-DEKs versiegelt ist
+    /// (`INCOMPAT_SEALED_SINCE_GENESIS`, `D-229`).
+    #[must_use]
+    pub fn is_sealed_since_genesis(&self) -> bool {
+        self.storage.is_sealed_since_genesis()
+    }
+
+    /// Leitet bei `INCOMPAT_SEALED_SINCE_GENESIS` den geschlüsselten Dokumentschlüssel
+    /// (`HMAC-SHA256`, 64 Hex-Zeichen) für `uri` ab (`D-229`, `#A3`); sonst `None`.
+    pub fn derive_uri_doc_key(&self, uri: &str) -> Result<Option<DocKey>> {
+        if !self.is_sealed_since_genesis() {
+            return Ok(None);
+        }
+        let mac = self.install_key.uri_doc_key(uri)?;
+        let mut hex = String::with_capacity(mac.len() * 2);
+        for byte in mac {
+            use std::fmt::Write;
+            if write!(&mut hex, "{byte:02x}").is_err() {
+                return Err(ContextraError::Internal(
+                    "Hex-Kodierung für URI-DocKey fehlgeschlagen".into(),
+                ));
+            }
+        }
+        Ok(Some(DocKey::try_new(hex.into_bytes())?))
+    }
+
     /// `Closed`, sobald die Instanz geschlossen wurde (`PS-F06`).
     fn ensure_open(&self) -> Result<()> {
         if self.storage.is_closed() {

@@ -318,10 +318,33 @@ impl LsmStorage {
         self.closed.load(Ordering::SeqCst)
     }
 
+    /// `true`, wenn der Store Dokument-DEKs verwendet (`INCOMPAT_DOC_DEK` oder internes Flag, `D-229`).
+    #[must_use]
+    pub fn uses_document_keys(&self) -> bool {
+        self.key_registry.is_some()
+            && (self.manifest.state().doc_dek() || self.config.seal_documents_internal)
+    }
+
+    /// `true`, wenn der Store ab Generation 1 strikt mit Dokument-DEKs versiegelt angelegt wurde
+    /// (`INCOMPAT_SEALED_SINCE_GENESIS`, `D-229`).
+    #[must_use]
+    pub fn is_sealed_since_genesis(&self) -> bool {
+        self.key_registry.is_some() && self.manifest.state().sealed_since_genesis()
+    }
+
     /// `true`, wenn Schreibpfade Dokumente mit Dokument-DEKs versiegeln (`D-229`).
     #[must_use]
     pub fn seals_documents(&self) -> bool {
-        self.key_registry.is_some() && self.config.seal_documents_internal
+        self.uses_document_keys()
+    }
+
+    /// Leitet den Installationsschlüssel deterministisch aus dem Store-Schlüssel ab (`#A3`),
+    /// ohne eine Klartextdatei anzulegen; `None` im unverschlüsselten Store.
+    pub fn derive_install_key(&self) -> Result<Option<contextra_crypto::InstallKey>> {
+        match self.flush_ctx.deps.key_manager.as_deref() {
+            Some(km) => Ok(Some(contextra_crypto::InstallKey::from_store_key(km)?)),
+            None => Ok(None),
+        }
     }
 
     /// Fail-closed-Prüfung für Schreib-APIs.

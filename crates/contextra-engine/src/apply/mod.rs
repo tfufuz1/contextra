@@ -23,7 +23,7 @@ use metadata::MetadataIndex;
 use parking_lot::{Mutex, RwLock};
 use roaring::RoaringBitmap;
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use view_slot::{SyncArc, ViewSlotCell};
 use views::{CollectionView, TextView};
@@ -44,9 +44,16 @@ pub struct EngineApplier {
     /// Klartext-Quelle (`ManifestSource`) noch nicht angewendeter versiegelter Manifeste (`D-229`),
     /// geschlüsselt nach `SealedDocumentManifest::sealed_source`. Blattsperre.
     sealed_manifests: Mutex<BTreeMap<Bytes, ManifestSource>>,
+    /// Strict-Mode (`INCOMPAT_SEALED_SINCE_GENESIS`, `AP3-8`): lehnt im Live-Pfad unversiegelte
+    /// `PutRecord`/`PutVector`/`PutManifest` fail-closed ab.
+    sealed_since_genesis: AtomicBool,
 }
 
 impl EngineApplier {
+    /// Schaltet den Strict-Mode für `INCOMPAT_SEALED_SINCE_GENESIS` ein oder aus (`AP3-8`).
+    pub(crate) fn set_sealed_since_genesis(&self, enabled: bool) {
+        self.sealed_since_genesis.store(enabled, Ordering::Release);
+    }
     /// Hinterlegt den Klartext eines versiegelten Datensatzes, **bevor** sein Commit eingereicht
     /// wird. Ohne ihn ist das Anwenden eine Invariantenverletzung.
     pub(crate) fn expect_sealed(&self, sealed: Bytes, record: ChunkRecord) {
@@ -112,6 +119,7 @@ impl EngineApplier {
             sealed: Mutex::new(BTreeMap::new()),
             sealed_vectors: Mutex::new(BTreeMap::new()),
             sealed_manifests: Mutex::new(BTreeMap::new()),
+            sealed_since_genesis: AtomicBool::new(false),
         }
     }
 
@@ -307,6 +315,14 @@ impl EngineApplier {
                     pending,
                 )
             } else {
+                if self.sealed_since_genesis.load(Ordering::Acquire) {
+                    return Err(ApplyInvariantViolation {
+                        seq,
+                        op_index,
+                        reason: "unversiegeltes Cutover-Manifest in SEALED_SINCE_GENESIS-Store"
+                            .into(),
+                    });
+                }
                 let manifest = DocumentManifest::decode(manifest_bytes).map_err(|e| {
                     ApplyInvariantViolation {
                         seq,
@@ -537,16 +553,28 @@ impl EngineApplier {
                             }
                             known.map(|rec| (rec, None))
                         }
-                        None => Some((
-                            ChunkRecord::decode(record_bytes).map_err(|e| {
-                                ApplyInvariantViolation {
+                        None => {
+                            if self.sealed_since_genesis.load(Ordering::Acquire) {
+                                return Err(ApplyInvariantViolation {
                                     seq,
                                     op_index,
-                                    reason: format!("ungültiger ChunkRecord im WAL: {e}").into(),
-                                }
-                            })?,
-                            None,
-                        )),
+                                    reason:
+                                        "unversiegelter PutRecord in SEALED_SINCE_GENESIS-Store"
+                                            .into(),
+                                });
+                            }
+                            Some((
+                                ChunkRecord::decode(record_bytes).map_err(|e| {
+                                    ApplyInvariantViolation {
+                                        seq,
+                                        op_index,
+                                        reason: format!("ungültiger ChunkRecord im WAL: {e}")
+                                            .into(),
+                                    }
+                                })?,
+                                None,
+                            ))
+                        }
                     };
                     let view = self.get_or_create_view(*tenant, *col, *gen);
                     view.observe_slot(*slot);
@@ -588,6 +616,13 @@ impl EngineApplier {
                     dim,
                     values,
                 } => {
+                    if self.sealed_since_genesis.load(Ordering::Acquire) {
+                        return Err(ApplyInvariantViolation {
+                            seq,
+                            op_index,
+                            reason: "unversiegelter PutVector in SEALED_SINCE_GENESIS-Store".into(),
+                        });
+                    }
                     let Some(view) = self.view(*tenant, *col) else {
                         return Err(ApplyInvariantViolation {
                             seq,
@@ -732,6 +767,14 @@ impl EngineApplier {
                             pending,
                         )
                     } else {
+                        if self.sealed_since_genesis.load(Ordering::Acquire) {
+                            return Err(ApplyInvariantViolation {
+                                seq,
+                                op_index,
+                                reason: "unversiegelter PutManifest in SEALED_SINCE_GENESIS-Store"
+                                    .into(),
+                            });
+                        }
                         let m = DocumentManifest::decode(manifest_bytes).map_err(|e| {
                             ApplyInvariantViolation {
                                 seq,

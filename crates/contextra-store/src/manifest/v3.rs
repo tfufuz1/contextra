@@ -64,6 +64,12 @@ const MAX_EXTENSIONS: usize = 4_096;
 
 const INCOMPAT_SINGLE_TRUTH_8R: u32 = 0x0001;
 const INCOMPAT_ENCRYPTED: u32 = 0x0002;
+pub(crate) const INCOMPAT_DOC_DEK: u32 = 0x0004;
+pub(crate) const INCOMPAT_SEALED_SINCE_GENESIS: u32 = 0x0008;
+const KNOWN_INCOMPAT: u32 = INCOMPAT_SINGLE_TRUTH_8R
+    | INCOMPAT_ENCRYPTED
+    | INCOMPAT_DOC_DEK
+    | INCOMPAT_SEALED_SINCE_GENESIS;
 /// Ende des Felds `incompat_flags`.
 const FLAGS_END: usize = 56;
 
@@ -343,6 +349,8 @@ pub(crate) struct ManifestV3 {
     store_id: [u8; 16],
     profile: ProfileId,
     encrypted: bool,
+    doc_dek: bool,
+    sealed_since_genesis: bool,
     next_sst_id: u64,
     checkpoint: WalCheckpoint,
     confirmed: WalPosition,
@@ -355,6 +363,17 @@ pub(crate) struct ManifestV3 {
 }
 
 impl ManifestV3 {
+    /// `true`, wenn der Store Dokument-DEKs führt (`INCOMPAT_DOC_DEK`).
+    pub(crate) fn doc_dek(&self) -> bool {
+        self.doc_dek
+    }
+
+    /// `true`, wenn der Store ab Generation 1 strikt versiegelt angelegt wurde
+    /// (`INCOMPAT_SEALED_SINCE_GENESIS`).
+    pub(crate) fn sealed_since_genesis(&self) -> bool {
+        self.sealed_since_genesis
+    }
+
     /// Ab hier spielt die Recovery das WAL ein; `retired_hwm_seq` steht vollständig in SSTables.
     pub(crate) fn checkpoint(&self) -> WalCheckpoint {
         self.checkpoint
@@ -407,6 +426,14 @@ impl ManifestV3 {
         let checks = [
             (self.generation >= 1, "generation ist 0"),
             (self.store_id != [0; 16], "store_id fehlt"),
+            (
+                !self.doc_dek || self.encrypted,
+                "DOC_DEK setzt Verschlüsselung voraus",
+            ),
+            (
+                !self.sealed_since_genesis || self.doc_dek,
+                "SEALED_SINCE_GENESIS setzt DOC_DEK voraus",
+            ),
             (
                 start == 0 || start >= MFW5_HEADER_LEN as u64,
                 "WAL-Schnitt liegt im Segmentkopf",
@@ -474,6 +501,12 @@ impl ManifestV3 {
         let mut flags = INCOMPAT_SINGLE_TRUTH_8R;
         if self.encrypted {
             flags |= INCOMPAT_ENCRYPTED;
+        }
+        if self.doc_dek {
+            flags |= INCOMPAT_DOC_DEK;
+        }
+        if self.sealed_since_genesis {
+            flags |= INCOMPAT_SEALED_SINCE_GENESIS;
         }
 
         let mut out = Vec::with_capacity(total);
@@ -554,12 +587,12 @@ impl ManifestV3 {
         let store_id = r.array()?;
         let profile = ProfileId::try_from(r.u32()?).map_err(|_| corrupt("unbekanntes Profil"))?;
         let flags = r.u32()?;
-        if flags & !(INCOMPAT_SINGLE_TRUTH_8R | INCOMPAT_ENCRYPTED) != 0
-            || flags & INCOMPAT_SINGLE_TRUTH_8R == 0
-        {
+        if flags & !KNOWN_INCOMPAT != 0 || flags & INCOMPAT_SINGLE_TRUTH_8R == 0 {
             return Err(unsupported(format!("MANIFEST v3, incompat={flags:#x}")));
         }
         let encrypted = flags & INCOMPAT_ENCRYPTED != 0;
+        let doc_dek = flags & INCOMPAT_DOC_DEK != 0;
+        let sealed_since_genesis = flags & INCOMPAT_SEALED_SINCE_GENESIS != 0;
         authenticate(body, mac, encrypted, mac_key)?;
 
         let next_sst_id = r.u64()?;
@@ -594,6 +627,8 @@ impl ManifestV3 {
             store_id,
             profile,
             encrypted,
+            doc_dek,
+            sealed_since_genesis,
             next_sst_id,
             checkpoint: WalCheckpoint {
                 min_replay_seg_id,
@@ -759,6 +794,8 @@ pub(crate) struct ManifestEdit {
     confirmed: Option<WalPosition>,
     /// Epoche des Schlüsselregisters (`D-215`: nach `keys.hdr`, vor dem Nullen).
     epoch_kek_id: Option<NonZeroU64>,
+    /// Schaltet `INCOMPAT_DOC_DEK` ein (v1→v2-Übernahme; setzt niemals `SEALED_SINCE_GENESIS`).
+    enable_doc_dek: bool,
     extensions: Vec<(u16, Option<Vec<u8>>)>,
 }
 
@@ -817,6 +854,13 @@ impl ManifestEdit {
     /// Verankert die Epoche des Schlüsselregisters; sie darf nie zurückgehen.
     pub(crate) fn epoch_kek_id(mut self, epoch: NonZeroU64) -> Self {
         self.epoch_kek_id = Some(epoch);
+        self
+    }
+
+    /// Schaltet `INCOMPAT_DOC_DEK` für einen migrierten Store frei (`D-229`).
+    /// Setzt **niemals** `INCOMPAT_SEALED_SINCE_GENESIS`.
+    pub(crate) fn enable_doc_dek(mut self) -> Self {
+        self.enable_doc_dek = true;
         self
     }
 
@@ -973,12 +1017,8 @@ fn read_full(file: &dyn VfsFile, buf: &mut [u8]) -> Result<usize> {
 }
 
 impl ManifestStore {
-    /// Legt Generation 1 an. `store_id` kommt aus dem `Rng` des Stores und ändert sich nie.
-    ///
-    /// Nur unter der Verzeichnissperre und nur für ein leeres Verzeichnis aufrufen.
-    ///
-    /// # Errors
-    /// `InvalidInput`, wenn schon ein `MANIFEST` existiert oder `store_id` null ist.
+    /// Legt Generation 1 ohne Dokument-DEK-Flags an (Kompatibilität für Unit-Tests).
+    #[cfg(test)]
     pub(crate) fn create(
         io: StoreIo,
         dir: &Path,
@@ -986,6 +1026,27 @@ impl ManifestStore {
         profile: ProfileId,
         mac_key: Option<ManifestMacKey>,
         now_unix_ms: u64,
+    ) -> Result<Self> {
+        Self::create_with_flags(io, dir, store_id, profile, mac_key, now_unix_ms, false)
+    }
+
+    /// Legt Generation 1 an. `store_id` kommt aus dem `Rng` des Stores und ändert sich nie.
+    /// Bei `sealed_since_genesis == true` werden `INCOMPAT_DOC_DEK | INCOMPAT_SEALED_SINCE_GENESIS`
+    /// gesetzt.
+    ///
+    /// Nur unter der Verzeichnissperre und nur für ein leeres Verzeichnis aufrufen.
+    ///
+    /// # Errors
+    /// `InvalidInput`, wenn schon ein `MANIFEST` existiert, `store_id` null ist oder
+    /// `sealed_since_genesis` ohne Verschlüsselung verlangt wird.
+    pub(crate) fn create_with_flags(
+        io: StoreIo,
+        dir: &Path,
+        store_id: [u8; 16],
+        profile: ProfileId,
+        mac_key: Option<ManifestMacKey>,
+        now_unix_ms: u64,
+        sealed_since_genesis: bool,
     ) -> Result<Self> {
         if io.vfs().exists(&dir.join(FILE_NAME))? {
             return Err(ContextraError::invalid_input("MANIFEST existiert bereits"));
@@ -999,6 +1060,8 @@ impl ManifestStore {
             store_id,
             profile,
             encrypted: mac_key.is_some(),
+            doc_dek: sealed_since_genesis,
+            sealed_since_genesis,
             next_sst_id: 1,
             checkpoint: WalCheckpoint {
                 min_replay_seg_id: start.seg_id,
@@ -1157,6 +1220,12 @@ impl ManifestStore {
                 return refuse("MANIFEST: Schlüssel-Epoche liefe rückwärts".into());
             }
             next.epoch_kek_id = Some(epoch);
+        }
+        if edit.enable_doc_dek {
+            if !next.encrypted {
+                return refuse("MANIFEST: DOC_DEK setzt einen verschlüsselten Store voraus".into());
+            }
+            next.doc_dek = true;
         }
         for (tag, value) in edit.extensions {
             next.extensions.retain(|e| e.tag != tag);

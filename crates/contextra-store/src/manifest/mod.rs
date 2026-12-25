@@ -115,6 +115,16 @@ impl ManifestState {
     pub(crate) fn confirmed_wal(&self) -> WalPosition {
         self.manifest.confirmed_wal()
     }
+
+    /// `true`, wenn das `MANIFEST` `INCOMPAT_DOC_DEK` trägt.
+    pub(crate) fn doc_dek(&self) -> bool {
+        self.manifest.doc_dek()
+    }
+
+    /// `true`, wenn das `MANIFEST` `INCOMPAT_SEALED_SINCE_GENESIS` trägt.
+    pub(crate) fn sealed_since_genesis(&self) -> bool {
+        self.manifest.sealed_since_genesis()
+    }
 }
 
 /// Wie weit das WAL mit `fsync` bestätigt ist. Der WAL-Aktor meldet es, jede Veröffentlichung
@@ -197,13 +207,33 @@ impl ManifestAccess {
         })
     }
 
-    /// Legt das `MANIFEST` eines neuen Stores an.
+    /// Legt das `MANIFEST` eines neuen Stores ohne Dokument-DEK-Flags an (Test-Kompatibilität).
+    #[cfg(test)]
     pub(crate) async fn create(self, store_id: [u8; 16], profile: ProfileId) -> Result<Manifest> {
+        self.create_with_flags(store_id, profile, false).await
+    }
+
+    /// Legt das `MANIFEST` eines neuen Stores an. Bei `sealed_since_genesis == true` werden
+    /// `INCOMPAT_DOC_DEK | INCOMPAT_SEALED_SINCE_GENESIS` gesetzt.
+    pub(crate) async fn create_with_flags(
+        self,
+        store_id: [u8; 16],
+        profile: ProfileId,
+        sealed_since_genesis: bool,
+    ) -> Result<Manifest> {
         blocking(move || {
             let deadline = DeadlineClock::resume(Arc::clone(&self.clock), 0);
             let now = deadline.now_unix_ms();
             let (io, mac_key) = (self.io.clone(), self.mac_key.clone());
-            let store = v3::ManifestStore::create(io, &self.dir, store_id, profile, mac_key, now)?;
+            let store = v3::ManifestStore::create_with_flags(
+                io,
+                &self.dir,
+                store_id,
+                profile,
+                mac_key,
+                now,
+                sealed_since_genesis,
+            )?;
             Manifest::new(self, store, deadline)
         })
         .await

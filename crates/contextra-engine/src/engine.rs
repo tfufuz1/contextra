@@ -454,9 +454,24 @@ impl Engine {
             Arc::clone(&applier) as Arc<dyn contextra_ports::CommitApplier>,
         )
         .await?;
-        // Über das `Vfs` des Stores, damit Fehlerinjektion den Schreibweg erfasst (`B-746`).
-        let install_key = InstallKey::load_or_create(storage.vfs().as_ref(), &dir)
-            .map_err(ContextraError::from)?;
+        applier.set_sealed_since_genesis(storage.is_sealed_since_genesis());
+        // `#A3`: Neue verschlüsselte Stores leiten `install.key` deterministisch aus dem
+        // Store-Schlüssel ab, ohne eine Klartextdatei anzulegen. Eine bereits existierende
+        // Bestandsdatei `install.key` bleibt für Altdaten-Kompatibilität vorrangig.
+        // Unverschlüsselte Stores nutzen weiter `InstallKey::load_or_create` über das `Vfs` (`B-746`).
+        let install_key = match storage.derive_install_key()? {
+            Some(derived) => {
+                let path = dir.join(contextra_crypto::install::INSTALL_KEY_FILE);
+                if storage.vfs().exists(&path)? {
+                    InstallKey::load_or_create(storage.vfs().as_ref(), &dir)
+                        .map_err(ContextraError::from)?
+                } else {
+                    derived
+                }
+            }
+            None => InstallKey::load_or_create(storage.vfs().as_ref(), &dir)
+                .map_err(ContextraError::from)?,
+        };
         let install_key = Arc::new(install_key);
 
         let storage = Arc::new(storage);
@@ -535,6 +550,13 @@ impl Engine {
     /// auswerten, sonst erfährt es nichts über verworfene Schreibreste.
     pub fn open_report(&self) -> &OpenReport {
         self.storage.open_report()
+    }
+
+    /// `true`, wenn der Store ab Genesis strikt mit Dokument-DEKs versiegelt ist
+    /// (`INCOMPAT_SEALED_SINCE_GENESIS`, `D-229`).
+    #[must_use]
+    pub fn is_sealed_since_genesis(&self) -> bool {
+        self.storage.is_sealed_since_genesis()
     }
 
     /// Legt eine Collection an oder öffnet sie, falls sie schon existiert, und bindet
@@ -989,6 +1011,9 @@ async fn reload_one_collection_single_scan(
                 }
                 sealed_manifests.push((doc_key, Bytes::copy_from_slice(value)));
             } else {
+                if storage.is_sealed_since_genesis() {
+                    return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+                }
                 let manifest = DocumentManifest::decode(value)?;
                 if manifest.gen == view.gen {
                     for &slot in &manifest.chunk_slots {
@@ -1021,6 +1046,9 @@ async fn reload_one_collection_single_scan(
             if crate::sealed::is_sealed(value) {
                 sealed.push((slot, Bytes::copy_from_slice(value)));
                 continue;
+            }
+            if storage.is_sealed_since_genesis() {
+                return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
             }
             let record = ChunkRecord::decode(value)?;
             // Annahme [A]: Bei gekürzter WAL / fehlendem Derived-Cache stammt `visible`

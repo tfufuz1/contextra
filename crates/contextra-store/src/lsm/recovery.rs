@@ -461,12 +461,27 @@ impl LsmStorage {
                     }
                 };
                 let profile = config.profile.map_or(ProfileId::STANDARD, ProfileId::from);
-                access.create(store_id, profile).await?
+                let sealed_since_genesis = keys.as_ref().is_some_and(|k| k.registry.is_some());
+                access
+                    .create_with_flags(store_id, profile, sealed_since_genesis)
+                    .await?
             }
             StoreOpenKind::Existing => access.open().await?,
         };
         // `D-215`: Erst das `MANIFEST` mit der Epoche, dann die alten Schlüsselplätze nullen.
         let key_registry = keys.and_then(|k| k.registry);
+        // `AP3-8`: v1-Downgrade verhindern (`INCOMPAT_DOC_DEK` erfordert `keys.hdr` v2).
+        if manifest.state().doc_dek() && key_registry.is_none() {
+            return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+        }
+        let sealed_since_genesis = manifest.state().sealed_since_genesis();
+        // `AP3-8`: Strict-Mode bei `INCOMPAT_SEALED_SINCE_GENESIS` verbietet ein v1-Klartextjournal.
+        if sealed_since_genesis
+            && crate::erasure::journal::is_legacy_v1_on_disk(&store_io, &config.path.join("erasure"))
+                .await?
+        {
+            return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+        }
         if let Some(registry) = &key_registry {
             super::keys::anchor_pending(registry, &manifest).await?;
         }
@@ -879,6 +894,30 @@ impl LsmStorage {
                 )?
                 .with_facts(facts)
             };
+            // `AP3-8`: Bei `INCOMPAT_SEALED_SINCE_GENESIS` muss jedes WAL-Segment den abgeleiteten
+            // WAL-Domänenschlüssel (`MFW5_FLAG_DERIVED_WAL_KEY`) tragen — vor `harden_last_segment`
+            // und vor jedem Replay-Frame prüfen.
+            if sealed_since_genesis {
+                let file = store_io
+                    .vfs()
+                    .open(seg_path, &contextra_ports::VfsOpenOptions::read_only())?;
+                let mut head = [0u8; crate::wal::mfw5::MFW5_HEADER_LEN];
+                let mut filled = 0usize;
+                while let Some(rest) = head.get_mut(filled..).filter(|rest| !rest.is_empty()) {
+                    let n = file.read_at(rest, filled as u64).map_err(ContextraError::Io)?;
+                    if n == 0 {
+                        break;
+                    }
+                    filled = filled.saturating_add(n);
+                }
+                if let Ok(hdr) =
+                    crate::wal::mfw5::Mfw5Header::decode(head.get(..filled).unwrap_or_default())
+                {
+                    if !hdr.uses_derived_wal_key() {
+                        return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+                    }
+                }
+            }
             if last_written_id == Some(*seg_id) {
                 harden_last_segment(open_reader, &mut open_report).await?;
             }
@@ -907,6 +946,29 @@ impl LsmStorage {
                         return Err(ContextraError::UnsupportedStoreVersion {
                             found: "legacy __tx_intent key in WAL".into(),
                         });
+                    }
+                    // `AP3-8`: Strict-Mode bei `INCOMPAT_SEALED_SINCE_GENESIS` — unversiegelte
+                    // Records, Vektoren oder Manifeste im WAL sind Integritätsverletzungen.
+                    if sealed_since_genesis {
+                        let unsealed = batch.ops.iter().any(|op| match op {
+                            WalOp::PutRecord { record_bytes, .. } => {
+                                record_bytes.first()
+                                    != Some(&crate::record::SEALED_VALUE_VERSION)
+                            }
+                            WalOp::PutVector { .. } => true,
+                            WalOp::PutSealedVector { sealed_bytes, .. } => {
+                                sealed_bytes.first()
+                                    != Some(&crate::record::SEALED_VALUE_VERSION)
+                            }
+                            WalOp::PutManifest { manifest_bytes, .. } => {
+                                manifest_bytes.first()
+                                    != Some(&crate::record::SEALED_MANIFEST_VERSION)
+                            }
+                            _ => false,
+                        });
+                        if unsealed {
+                            return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+                        }
                     }
                     // SB-31: ablehnen statt später bei jedem Flush zu scheitern; nichts wird verworfen.
                     crate::limits::check_replayable(&batch.ops, batch.commit_seq.as_u64())?;
@@ -1058,6 +1120,9 @@ impl LsmStorage {
             }
 
             let (hdr, seg_rep) = reader.finish();
+            if sealed_since_genesis && !hdr.uses_derived_wal_key() {
+                return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
+            }
             let legacy_encrypted = hdr.is_encrypted() && !hdr.uses_derived_wal_key();
             open_report.frames_replayed = open_report
                 .frames_replayed
@@ -1321,6 +1386,7 @@ impl LsmStorage {
             spawner: lifetime.spawner(),
             gate: Arc::clone(erasure.gate_ref()),
             io: store_io.clone(),
+            sealed_since_genesis,
             flush_trigger: Some(super::actor::FlushTrigger {
                 notify: Arc::clone(&flush_notify),
                 // `SB-32`: spätestens bei halbem Schreibanteil flushen, sonst läuft das Budget
