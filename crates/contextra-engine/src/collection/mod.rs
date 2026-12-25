@@ -1963,15 +1963,16 @@ mod tests {
         view.observe_slot(ChunkSlot(127));
         assert!(!col.vector_index_idle());
 
-        let mut q = SearchQuery::new(TenantId::SYSTEM, 5);
-        q.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
-        let _ = col.search(q).await;
-
-        // 200 Versuche à 50 ms = 10 s (keine Wanduhr im Testcode, `Clock`-Regel).
+        // Jede Suche stößt neu an: Belegt ein Nachbartest den `L2`-Permit des prozessweiten
+        // Pools, verfällt ein einzelner Anstoß folgenlos.
+        // 1200 Versuche à 50 ms = 60 s (keine Wanduhr im Testcode, `Clock`-Regel).
         let mut versuche = 0;
         while !col.vector_index_idle() {
             versuche += 1;
-            assert!(versuche <= 200, "HNSW-Aufbau nicht angestoßen");
+            assert!(versuche <= 1200, "HNSW-Aufbau nicht angestoßen");
+            let mut q = SearchQuery::new(TenantId::SYSTEM, 5);
+            q.vector = Some(vec![1.0, 0.0, 0.0, 0.0]);
+            col.search(q).await.unwrap();
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }

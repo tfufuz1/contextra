@@ -6,6 +6,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Änderungen wirken auf:** Fassade, `bench`.
 - **Neue Kennungen:** `B-700` bis `B-749` (bis `B-749` vergeben, keine frei).
 
+**HNSW-Tests auf wenigen Kernen (`B-772`), erledigt 2026-12-25:** Der prozessweite `ComputePool` hat bei 3 Kernen einen `L2`-Permit; hielt ein Nachbartest ihn, verfiel der einzige Anstoß (`try_spawn_background`), und `hnsw_build_runs_without_tokio_runtime` wartete vergeblich (macOS). Die Tests stoßen jetzt wie der Betrieb wiederholt an; `hnsw_build_recovers_after_busy_pool` stellt den belegten Permit nach. Produktcode unverändert.
+
 ## Offen
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |

@@ -1119,8 +1119,23 @@ mod tests {
     async fn hnsw_catches_up_without_blocking_commit() {
         let v = view();
         fill(&v, MIN_VECTORS + 100);
-        maybe_spawn_hnsw_build(&v);
-        assert!(v.state.read().vectors.building, "Job muss geplant sein");
+        // Ein belegter `L2`-Permit (Nachbartests) lässt den Anstoß verfallen, siehe `wait_for_hnsw`.
+        for _ in 0..1200 {
+            maybe_spawn_hnsw_build(&v);
+            let st = v.state.read();
+            if st.vectors.building || st.vectors.hnsw_covered() > 0 {
+                break;
+            }
+            drop(st);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        {
+            let st = v.state.read();
+            assert!(
+                st.vectors.building || st.vectors.hnsw_covered() > 0,
+                "Job muss geplant sein"
+            );
+        }
         // Weiter schreiben, während der Job läuft.
         fill_range(&v, MIN_VECTORS + 100, 50);
         for _ in 0..600 {
@@ -1179,13 +1194,7 @@ mod tests {
         let v = view();
         let n = MIN_VECTORS + 500;
         fill(&v, n);
-        maybe_spawn_hnsw_build(&v);
-        for _ in 0..600 {
-            if v.state.read().vectors.hnsw_covered() > 0 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
+        wait_for_hnsw(&v);
         // Tail oberhalb des Präfixes: noch nicht im Graphen.
         fill_range(&v, n, 200);
         let total = n + 200;
@@ -1222,14 +1231,48 @@ mod tests {
     fn hnsw_build_runs_without_tokio_runtime() {
         let v = view();
         fill(&v, MIN_VECTORS + 100);
-        maybe_spawn_hnsw_build(&v);
-        for _ in 0..600 {
+        wait_for_hnsw(&v);
+    }
+
+    /// Stößt den Aufbau an, bis ein Segment steht. Der `L2`-Permit des prozessweiten Pools kann
+    /// von Nachbartests belegt sein (bei 3 Kernen gibt es genau einen); ein Anstoß verfällt dann
+    /// folgenlos, und im Betrieb plant die nächste Suche oder der nächste Commit neu.
+    fn wait_for_hnsw(v: &Arc<CollectionView>) {
+        for _ in 0..1200 {
+            maybe_spawn_hnsw_build(v);
             if v.state.read().vectors.hnsw_covered() > 0 {
-                break;
+                return;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        assert!(v.state.read().vectors.hnsw_covered() > 0);
+        panic!("HNSW-Aufbau nach 120 s nicht fertig");
+    }
+
+    /// Ein bei belegtem `L2`-Permit verfallener Anstoß hinterlässt keinen hängenden Zustand.
+    #[test]
+    fn hnsw_build_recovers_after_busy_pool() {
+        let pool = crate::compute_pool::default_pool().unwrap();
+        let gate = Arc::new(parking_lot::RwLock::new(()));
+        let closed = gate.write();
+        let mut held = 0;
+        // Alle freien Permits belegen; Nachbartests können welche halten, dann sind es weniger.
+        loop {
+            let gate = Arc::clone(&gate);
+            if !pool.try_spawn_background(move || drop(gate.read())) {
+                break;
+            }
+            held += 1;
+        }
+        let v = view();
+        fill(&v, MIN_VECTORS + 100);
+        maybe_spawn_hnsw_build(&v);
+        {
+            let st = v.state.read();
+            assert!(!st.vectors.building, "verfallener Anstoß ({held} belegt)");
+            assert_eq!(st.vectors.hnsw_covered(), 0);
+        }
+        drop(closed);
+        wait_for_hnsw(&v);
     }
 
     /// F-11: Wird die Engine ohne `close` verworfen, bricht der Aufbau trotzdem ab.
