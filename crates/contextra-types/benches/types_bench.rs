@@ -3,8 +3,9 @@
 //! Jede Messung ruft produktiven Code mit durch `black_box` verdeckten Eingaben auf.
 
 use contextra_types::{
-    open_crc, seal_crc, ByteReader, ByteWriter, CodecFault, DocId, FilterExpr, SeqBitTombstone,
-    TenantRef, TokenBudget, TombstoneSemanticsCheck,
+    open_crc, seal_crc, ByteReader, ByteWriter, CodecFault, DetMap, DistanceMetric, DocId,
+    Embedding, EraseTarget, FilterExpr, SeqBitTombstone, TenantId, TenantRef, TokenBudget,
+    TombstoneSemanticsCheck,
 };
 use criterion::{black_box, criterion_group, criterion_main, BatchSize, Criterion};
 use serde_json::json;
@@ -60,6 +61,47 @@ fn bench_budget(c: &mut Criterion) {
             BatchSize::SmallInput,
         )
     });
+    let budget = TokenBudget::new(200_000, 4_096);
+    // Ohne `settle` erstattet `Drop` sofort: ein voller Reservierungszyklus je Durchlauf.
+    c.bench_function("budget/reserve_and_refund", |b| {
+        b.iter(|| budget.reserve(black_box(128)).map(drop))
+    });
+}
+
+/// Skalare Referenz der Distanz (die SIMD-Kerne misst `contextra-simd`) bei 768 Dimensionen.
+fn bench_vector(c: &mut Criterion) {
+    let a: Vec<f32> = (0..768u16).map(|i| f32::from(i) * 0.001).collect();
+    let b: Vec<f32> = a.iter().rev().copied().collect();
+    for (name, metric) in [
+        ("vector/cosine_768", DistanceMetric::Cosine),
+        ("vector/euclidean_768", DistanceMetric::Euclidean),
+        ("vector/dot_768", DistanceMetric::DotProduct),
+    ] {
+        c.bench_function(name, |bench| {
+            bench.iter(|| metric.compute(black_box(&a), black_box(&b)))
+        });
+    }
+    let embedding = Embedding::new(a);
+    c.bench_function("vector/normalize_768", |bench| {
+        bench.iter(|| black_box(&embedding).normalize())
+    });
+}
+
+fn bench_det_map(c: &mut Criterion) {
+    let map: DetMap<u64, u64> = (0..1_024).map(|i| (i, i)).collect();
+    c.bench_function("det/map_get_u64", |b| {
+        b.iter(|| black_box(&map).get(&black_box(513)).copied())
+    });
+}
+
+fn bench_erasure(c: &mut Criterion) {
+    let target = EraseTarget::Tenant {
+        tenant: TenantId::SYSTEM,
+    };
+    let key = [7u8; 32];
+    c.bench_function("erasure/target_hash", |b| {
+        b.iter(|| black_box(&target).target_hash(black_box(&key)))
+    });
 }
 
 /// Codec (Schritt 7): typischer Datensatz aus Feldern fester Breite, Text und Blob,
@@ -106,6 +148,9 @@ criterion_group!(
     bench_tombstone,
     bench_ids,
     bench_filter,
-    bench_budget
+    bench_budget,
+    bench_vector,
+    bench_det_map,
+    bench_erasure
 );
 criterion_main!(benches);
