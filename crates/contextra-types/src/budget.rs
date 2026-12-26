@@ -8,6 +8,7 @@ pub use crate::constants::DEADLINE_CHECK_STRIDE;
 
 /// Komponente, die bei Fristablauf oder Engpass ein Degradierungssignal auslöst (`D-186`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum DegradedSignal {
     /// Wartezeit auf einen Such-Slot war erschöpft.
     AdmissionQueue,
@@ -17,10 +18,14 @@ pub enum DegradedSignal {
     Text,
     /// Vektorsuche lieferte ein Teilergebnis.
     Vector,
+    /// Die Graph-Suche wurde abgebrochen oder ausgelassen.
+    Graph,
     /// Einbetten der Suchanfrage fiel aus oder überschritt die Frist.
     Embedder,
     /// Nachladen von Treffertexten wurde wegen Fristablauf gekürzt.
     Hydration,
+    /// Ein Index holt noch auf und ist nur teilweise sichtbar.
+    IndexCatchingUp,
 }
 
 /// Geteiltes Suchbudget mit harter Frist und 80-%-Signalgrenze (`B-45a`, `D-186`).
@@ -55,7 +60,35 @@ impl SearchBudget {
     /// `true`, wenn `now_ns >= deadline_ns` oder über `cancel` abgebrochen wurde.
     #[must_use]
     pub fn is_expired(&self, now_ns: u64) -> bool {
-        now_ns >= self.deadline_ns || self.cancel.load(Ordering::Acquire)
+        now_ns >= self.deadline_ns || self.is_cancelled()
+    }
+
+    /// Wie [`Self::is_expired`], aber mit der früheren Grenze der Signalsuche: Der Rest des
+    /// Budgets gehört Fusion und Hydration.
+    #[must_use]
+    pub fn signal_expired(&self, now_ns: u64) -> bool {
+        now_ns >= self.signal_deadline_ns || self.is_expired(now_ns)
+    }
+
+    /// Verbleibende Zeit bis zur Gesamtfrist; `0` nach Ablauf oder Abbruch.
+    #[must_use]
+    pub fn remaining_ns(&self, now_ns: u64) -> u64 {
+        if self.is_cancelled() {
+            0
+        } else {
+            self.deadline_ns.saturating_sub(now_ns)
+        }
+    }
+
+    /// Bricht die Suche ab; wirkt auf alle Klone.
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+
+    /// `true` nach [`Self::cancel`] an diesem oder einem Klon.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Acquire)
     }
 }
 
@@ -76,6 +109,27 @@ mod tests {
     fn budget_saturiert_bei_ueberlauf() {
         let budget = SearchBudget::new(u64::MAX - 10, Duration::from_secs(10));
         assert_eq!(budget.deadline_ns, u64::MAX);
+    }
+
+    #[test]
+    fn signalgrenze_liegt_vor_der_gesamtfrist() {
+        let budget = SearchBudget::new(0, Duration::from_nanos(100));
+        assert!(!budget.signal_expired(79));
+        assert!(budget.signal_expired(80));
+        assert!(!budget.is_expired(80));
+        assert_eq!(budget.remaining_ns(80), 20);
+        assert_eq!(budget.remaining_ns(101), 0);
+    }
+
+    #[test]
+    fn cancel_beendet_beide_grenzen() {
+        let budget = SearchBudget::new(0, Duration::from_secs(1));
+        let klon = budget.clone();
+        assert!(!klon.is_cancelled());
+        budget.cancel();
+        assert!(klon.is_cancelled());
+        assert!(klon.signal_expired(0) && klon.is_expired(0));
+        assert_eq!(klon.remaining_ns(0), 0);
     }
 
     #[test]
