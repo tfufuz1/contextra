@@ -41,6 +41,10 @@ mod hex {
                 s.len()
             )));
         }
+        // `from_str_radix` nähme sonst ein Vorzeichen an (`+5`).
+        if !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(serde::de::Error::custom("invalid hex digit"));
+        }
         let mut bytes = [0u8; 32];
         for (i, slot) in bytes.iter_mut().enumerate() {
             let start = i * 2;
@@ -115,7 +119,7 @@ pub struct MemoryLink {
 }
 
 /// Represents a canonical node in the knowledge graph.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 // ANCHOR[contextra-types:MISC-ENTITY]
 pub struct Entity {
     /// Unique entity ID.
@@ -127,6 +131,32 @@ pub struct Entity {
     /// Flexible key-value attribute metadata map.
     #[serde(default)]
     pub attributes: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+// Name, Typ, Attribute und Kantenbeschriftung sind Inhalt: in `Debug` nur ihr Umfang.
+impl std::fmt::Debug for Entity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Entity")
+            .field("id", &self.id)
+            .field("name_bytes", &self.name.len())
+            .field("entity_type_bytes", &self.entity_type.len())
+            .field("attributes", &self.attributes.len())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for Edge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Edge")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("label_bytes", &self.label.len())
+            .field("weight", &self.weight)
+            .field("tx_valid_from", &self.tx_valid_from)
+            .field("tx_valid_to", &self.tx_valid_to)
+            .field("source_doc_id", &self.source_doc_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Entity {
@@ -178,7 +208,7 @@ impl Entity {
 /// (`tx_valid_from`/`tx_valid_to`, `business_valid_from`/`business_valid_to`).
 /// Im Gegensatz dazu ist `contextra_graph::csr::types::Edge` (bzw. `CsrEdge`) ein speicherkompakter
 /// Adjazenz-Eintrag der CSR-Graphengine für hochperformante SIMD-Traversierungen.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 // ANCHOR[contextra-types:MISC-EDGE]
 pub struct Edge {
     /// Source entity identifier.

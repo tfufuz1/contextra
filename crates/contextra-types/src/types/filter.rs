@@ -30,7 +30,7 @@ pub const MAX_FILTER_NODES: usize = 128;
 pub const MAX_FILTER_VALUES: usize = 256;
 
 /// Metadata filter expressions for pre/post filtering.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 // ANCHOR[contextra-types:FILTER-EXPR]
 pub enum FilterExpr {
@@ -106,6 +106,37 @@ pub enum FilterExpr {
 }
 
 /// Zahl in exakter Darstellung: ganze Zahlen als `i128` (deckt `i64` und `u64` ab), sonst `f64`.
+// Vergleichswerte sind Nutzdaten (Namen, Kennungen): `Debug` zeigt Operator und Feld, bei
+// Listen die Länge, nie die Werte.
+impl std::fmt::Debug for FilterExpr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (op, field, values) = match self {
+            Self::Eq { field, .. } => ("Eq", field, 1),
+            Self::Ne { field, .. } => ("Ne", field, 1),
+            Self::Gt { field, .. } => ("Gt", field, 1),
+            Self::Gte { field, .. } => ("Gte", field, 1),
+            Self::Lt { field, .. } => ("Lt", field, 1),
+            Self::Lte { field, .. } => ("Lte", field, 1),
+            Self::In { field, values } => ("In", field, values.len()),
+            Self::NotIn { field, values } => ("NotIn", field, values.len()),
+            Self::Exists { field, exists } => {
+                return f
+                    .debug_struct("Exists")
+                    .field("field", field)
+                    .field("exists", exists)
+                    .finish();
+            }
+            Self::And(l, r) => return f.debug_tuple("And").field(l).field(r).finish(),
+            Self::Or(l, r) => return f.debug_tuple("Or").field(l).field(r).finish(),
+            Self::Not(inner) => return f.debug_tuple("Not").field(inner).finish(),
+        };
+        f.debug_struct(op)
+            .field("field", field)
+            .field("values", &values)
+            .finish()
+    }
+}
+
 enum ExactNum {
     Int(i128),
     Float(f64),

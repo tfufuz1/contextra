@@ -100,11 +100,20 @@ impl DistanceMetric {
 }
 
 /// Vector embedding representation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 // ANCHOR[contextra-types:DOC-EMBEDDING]
 pub struct Embedding {
     /// Raw vector data elements.
     pub data: Vec<f32>,
+}
+
+// Vektoren sind aus Inhalten abgeleitet und gehören nicht in Protokolle.
+impl std::fmt::Debug for Embedding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Embedding")
+            .field("dim", &self.data.len())
+            .finish()
+    }
 }
 
 impl Embedding {
