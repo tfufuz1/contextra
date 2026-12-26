@@ -17,6 +17,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-415` | P3 | `search.rs:search_stoppable`: `k1` ist nach oben offen; ab etwa `f64::MAX` werden Werte `NaN` und die Rangfolge sinnlos. | Prüflauf | `D-100` | Statisch geprüft |
 | `B-416` | P3 | `tail.rs:SegmentPostings::from_decoded`: Ein Term mit leerer Liste bliebe samt Klartext im RAM (kein Schreiber erzeugt ihn heute). | Prüflauf | `SPEC §9.2.1` | Statisch geprüft |
 | `B-417` | P3 | `search.rs:search_stoppable`: Der Merge kostet Kandidaten × Terme; `analyze_query` lässt bis 100.000 Terme zu. Heap-Merge (Summanden weiter in Term-Reihenfolge) erst mit Messung an `tail_search_30k`. | Messung | `D-204` | Statisch geprüft |
+| `B-418` | P3 | `tests/`: Ohne Feature `domain-vocabs` übersetzen die Integrationstests nicht (ungeschützte Importe der Fachvokabulare). | Prüflauf | `D-195` | Verifiziert |
 
 ## Spezifikationen
 
