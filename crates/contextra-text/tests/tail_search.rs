@@ -193,6 +193,14 @@ fn k_und_parameter_werden_geprueft() {
     for p in [
         Bm25Params { k1: -1.0, b: 0.5 },
         Bm25Params {
+            k1: f64::MAX,
+            b: 0.5,
+        },
+        Bm25Params {
+            k1: f64::INFINITY,
+            b: 0.5,
+        },
+        Bm25Params {
             k1: f64::NAN,
             b: 0.5,
         },
@@ -358,4 +366,124 @@ fn search_stoppable_meldet_die_kuerzung() {
     let (treffer, gekuerzt) = suche(false);
     assert!(!gekuerzt);
     assert_eq!(treffer, run(&sources, "alpha", &allowed, 10));
+}
+
+/// B-416: Ein Term ohne Posting bleibt nicht im Segment.
+#[test]
+fn term_ohne_posting_wird_nicht_behalten() {
+    let segment = SegmentPostings::from_decoded(&[], &[("geheim".into(), Vec::new())]).unwrap();
+    let q = analyze_query("geheim", &AnalyzerConfig::default()).unwrap();
+    let term = q.iter().find(|t| t.as_str() == "geheim").unwrap();
+    assert!(segment.postings(term).is_none());
+}
+
+/// Löschpfad: Nach `remove` kennt weder Tail noch Segment den nur dort vorkommenden Term.
+#[test]
+fn entfernen_laesst_keinen_term_zurueck() {
+    let docs = [
+        (0, "alpha kappa".to_string()),
+        (1, "alpha sigma".to_string()),
+    ];
+    let mut tail = tail_of(&docs);
+    let (postings, lengths) = tail.freeze(|_| true);
+    let mut segment = SegmentPostings::from_decoded(&lengths, &postings).unwrap();
+
+    let dead: RoaringBitmap = [1u32].into_iter().collect();
+    tail.remove(&dead);
+    segment.remove(&dead);
+
+    for (postings, lengths) in [tail.freeze(|_| true), segment.freeze(|_| true)] {
+        assert!(!postings.iter().any(|(t, _)| t == "sigma"), "{postings:?}");
+        assert_eq!(lengths, vec![(ChunkSlot(0), 2)]);
+    }
+    assert_eq!(segment.totals(), tail.totals());
+}
+
+#[test]
+fn posting_ohne_laenge_ist_corrupt_statt_bewertet() {
+    struct OhneLaenge(TextTail);
+    impl PostingSource for OhneLaenge {
+        fn postings(
+            &self,
+            term: &contextra_text::Term,
+        ) -> Option<contextra_text::PostingCursor<'_>> {
+            self.0.postings(term)
+        }
+        fn doc_len(&self, _: ChunkSlot) -> Option<u32> {
+            None
+        }
+    }
+    let source = OhneLaenge(tail_of(&[(0, "alpha".into())]));
+    let q = analyze_query("alpha", &AnalyzerConfig::default()).unwrap();
+    let allowed: RoaringBitmap = [0u32].into_iter().collect();
+    let stats = CorpusStats { n: 1, total_len: 1 };
+    let res = search(&[&source], &q, &allowed, &stats, &Bm25Params::default(), 1);
+    assert!(matches!(res, Err(TextError::Corrupt(_))), "{res:?}");
+}
+
+#[test]
+fn fehler_werden_in_die_passende_contextra_variante_uebersetzt() {
+    use contextra_types::ContextraError as E;
+    assert!(matches!(
+        E::from(TextError::InvalidInput("x".into())),
+        E::InvalidInput(_)
+    ));
+    assert!(matches!(
+        E::from(TextError::CapacityExceeded {
+            requested: 2,
+            maximum: 1
+        }),
+        E::InvalidInput(_)
+    ));
+    assert!(matches!(
+        E::from(TextError::StateConflict(1)),
+        E::Internal(_)
+    ));
+    assert!(matches!(E::from(TextError::Corrupt("x")), E::Storage(_)));
+}
+
+/// `D-204`: Ein Abbruch erst beim Bewerten liefert die bis dahin besten Treffer und meldet das.
+#[test]
+fn abbruch_beim_bewerten_liefert_teiltreffer() {
+    let docs: Vec<(u32, String)> = (0..200).map(|i| (i, "alpha".to_string())).collect();
+    let tail = tail_of(&docs);
+    let allowed: RoaringBitmap = (0..200).collect();
+    let query = analyze_query("alpha", &AnalyzerConfig::default()).unwrap();
+    // Drei Prüfungen fallen in die Sammelphase, die vierte in die Bewertung.
+    let aufrufe = std::cell::Cell::new(0u32);
+    let ab_der_vierten = || {
+        aufrufe.set(aufrufe.get() + 1);
+        aufrufe.get() > 3
+    };
+    let (treffer, gekuerzt) = contextra_text::search_stoppable(
+        &[&tail],
+        &query,
+        &allowed,
+        &tail.totals(),
+        &Bm25Params::default(),
+        500,
+        &ab_der_vierten,
+    )
+    .unwrap();
+    assert!(gekuerzt);
+    assert!(
+        !treffer.is_empty() && treffer.len() < 200,
+        "{}",
+        treffer.len()
+    );
+}
+
+/// `remap` lässt Terme und Längen entfallen, deren Slot keine Zuordnung hat oder unbekannt ist.
+#[test]
+fn remap_ohne_zuordnung_behaelt_keinen_term() {
+    let tail = tail_of(&[(0, "alpha".into()), (1, "sigma".into())]);
+    let moved = tail.remap(&[(0, 4), (9, 2)].into_iter().collect()).unwrap();
+    assert_eq!(
+        moved.freeze(|_| true),
+        (
+            vec![("alpha".to_string(), vec![(ChunkSlot(4), 1)])],
+            vec![(ChunkSlot(4), 1)]
+        )
+    );
+    assert_eq!(moved.totals(), CorpusStats { n: 1, total_len: 1 });
 }

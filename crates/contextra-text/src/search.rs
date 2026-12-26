@@ -19,6 +19,9 @@ use crate::tail::{PostingCursor, PostingSource};
 /// `contextra_types::MAX_SEARCH_K` (1.000), weil der Aufrufer Fusionsfenster abfragt (B-409).
 pub const LOCAL_MAX_SEARCH_K: usize = 10_000;
 
+/// Obergrenze für `k1`: Weit darüber laufen Zähler und Nenner über, die Werte werden `NaN`.
+const MAX_K1: f64 = 1e6;
+
 /// BM25-Parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bm25Params {
@@ -179,7 +182,8 @@ pub fn search_stoppable(
         )));
     }
     let Bm25Params { k1, b } = *params;
-    if !(k1.is_finite() && k1 >= 0.0 && (0.0..=1.0).contains(&b)) {
+    // `contains` ist für NaN falsch, ein eigener Endlichkeitstest entfällt.
+    if !((0.0..=MAX_K1).contains(&k1) && (0.0..=1.0).contains(&b)) {
         return Err(TextError::InvalidInput(format!(
             "ungültige BM25-Parameter k1={k1}, b={b}"
         )));

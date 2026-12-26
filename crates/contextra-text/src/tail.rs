@@ -411,6 +411,8 @@ impl SegmentPostings {
                 return Err(TextError::Corrupt("Term doppelt"));
             }
         }
+        // Ein Term ohne Dokument darf nicht als Klartext liegen bleiben (B-416).
+        map.retain(|_, list| !list.is_empty());
         let stats = CorpusStats {
             n: u64::try_from(lengths.len()).unwrap_or(u64::MAX),
             total_len: lengths.iter().map(|&(_, l)| u64::from(l)).sum(),
