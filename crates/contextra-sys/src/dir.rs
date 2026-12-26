@@ -5,8 +5,10 @@
 //! `UnsupportedOnPlatform`.
 
 #[cfg(unix)]
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 #[cfg(unix)]
@@ -24,11 +26,16 @@ pub enum DirSyncStatus {
 /// Synchronisiert ein Verzeichnis und unterscheidet `Synced` und `UnsupportedOnPlatform` (`D-84`).
 ///
 /// Ein `Err` ist ein echter I/O-Fehler. Ein fehlendes Verzeichnis ist auf allen Plattformen
-/// `NotFound`. Nach einem gescheiterten `fsync` darf der Aufrufer nicht erneut synchronisieren.
+/// `NotFound`, eine Datei an seiner Stelle `NotADirectory`. Nach einem gescheiterten `fsync` darf
+/// der Aufrufer nicht erneut synchronisieren.
 pub fn sync_dir(path: &Path) -> io::Result<DirSyncStatus> {
     #[cfg(unix)]
     {
-        let dir = File::open(path)?;
+        // Ohne `O_DIRECTORY` gälte auch der Sync einer Datei als gesicherter Verzeichniseintrag.
+        let dir = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY)
+            .open(path)?;
         durable_flush_file(&dir, true)?;
         Ok(DirSyncStatus::Synced)
     }
@@ -67,6 +74,18 @@ mod tests {
         assert_eq!(status, DirSyncStatus::Synced);
         #[cfg(windows)]
         assert_eq!(status, DirSyncStatus::UnsupportedOnPlatform);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "Dateisystemzugriff")]
+    fn sync_dir_auf_datei_ist_ein_fehler() {
+        let d = tempfile::tempdir().unwrap();
+        let datei = d.path().join("datei");
+        std::fs::write(&datei, b"x").unwrap();
+        assert_eq!(
+            sync_dir(&datei).unwrap_err().kind(),
+            io::ErrorKind::NotADirectory
+        );
     }
 
     #[test]
