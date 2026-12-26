@@ -14,6 +14,7 @@ use proptest::prelude::*;
 
 // ANCHOR[contextra-text:TEST-156]
 // Testfall `test_legal_compounds_decomposition_at_least_20_cases`: Prüft das Verhalten und Invarianten der Textverarbeitung.
+#[cfg(feature = "domain-vocabs")]
 #[test]
 fn test_legal_compounds_decomposition_at_least_20_cases() {
     let splitter = GermanCompoundSplitter::new_with_all_domains();
@@ -61,6 +62,7 @@ fn test_legal_compounds_decomposition_at_least_20_cases() {
 
 // ANCHOR[contextra-text:TEST-157]
 // Testfall `test_medical_compounds_decomposition_at_least_20_cases`: Prüft das Verhalten und Invarianten der Textverarbeitung.
+#[cfg(feature = "domain-vocabs")]
 #[test]
 fn test_medical_compounds_decomposition_at_least_20_cases() {
     let splitter = GermanCompoundSplitter::new_with_all_domains();

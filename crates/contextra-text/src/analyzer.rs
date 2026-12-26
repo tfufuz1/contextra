@@ -18,10 +18,13 @@ use crate::error::{Result, TextError};
 use crate::morphology::{normalize_umlauts, GermanCompoundSplitter};
 
 /// Version der Termbildung. Jede Änderung, die andere Terme erzeugt, hebt sie an.
-pub const ANALYZER_VERSION: u16 = 4;
+pub const ANALYZER_VERSION: u16 = 5;
 
 /// Längste Eingabe in Bytes, die der Komposita-Zerleger annimmt.
 const SPLITTER_MAX_BYTES: usize = 128;
+
+/// Längste IBAN nach ISO 13616; weitere Zifferngruppen gehören nicht mehr dazu (B-414).
+const IBAN_MAX_CHARS: usize = 34;
 
 const STOPWORDS_DE: &str = "aber am an auch auf bei beim bin bis da das dass dem den der des die \
     durch ein eine einem einen einer eines er es für hat haben ich im in ist kann können mehr mit \
@@ -203,7 +206,7 @@ pub fn analyze(text: &str, cfg: &AnalyzerConfig, out: &mut Analysis) -> Result<(
         if is_iban_head(core) {
             let mut iban = core.to_string();
             let mut groups = Vec::new();
-            while let Some(next) = chunks.next_if(|c| is_iban_group(c)) {
+            while let Some(next) = chunks.next_if(|c| is_iban_group(c) && iban_passt(&iban, c)) {
                 let group = next.trim_matches(is_surrounding_punctuation);
                 iban.push_str(group);
                 groups.push(group);
@@ -464,7 +467,7 @@ fn is_symbolic_identifier(chunk: &str) -> bool {
 /// Ländercode plus zwei Prüfziffern, danach nur Buchstaben und Ziffern.
 fn is_iban_head(chunk: &str) -> bool {
     let mut chars = chunk.chars();
-    chunk.len() <= 34
+    chunk.len() <= IBAN_MAX_CHARS
         && chars
             .by_ref()
             .take(2)
@@ -473,6 +476,12 @@ fn is_iban_head(chunk: &str) -> bool {
             == 2
         && chars.by_ref().take(2).filter(char::is_ascii_digit).count() == 2
         && chars.all(|c| c.is_ascii_alphanumeric())
+}
+
+/// Passt die nächste Gruppe noch in eine IBAN? Gruppen sind reines ASCII, Bytes = Zeichen.
+fn iban_passt(iban: &str, chunk: &str) -> bool {
+    let group = chunk.trim_matches(is_surrounding_punctuation);
+    iban.len().saturating_add(group.len()) <= IBAN_MAX_CHARS
 }
 
 /// Folgegruppe einer gruppiert geschriebenen IBAN.
@@ -484,6 +493,9 @@ fn is_iban_group(chunk: &str) -> bool {
 }
 
 /// `§ 4 Abs. 2 Satz 1` ergibt `§4`, `§4abs2`, `§4abs2satz1`. Linear, ohne Rückverfolgung.
+///
+/// Jede Gliederungsebene kommt je `§` nur einmal vor: Ohne diese Grenze wüchse die Kette mit
+/// jeder Wiederholung und ihre Kopien quadratisch mit der Eingabe (B-413).
 fn paragraph_references(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for after in text.split('§').skip(1) {
@@ -493,6 +505,7 @@ fn paragraph_references(text: &str) -> Vec<String> {
         };
         let mut reference = format!("§{number}");
         out.push(reference.clone());
+        let mut seen: Vec<&str> = Vec::new();
         loop {
             let mut ahead = rest.trim_start();
             let keyword = take_while(&mut ahead, char::is_alphabetic).to_lowercase();
@@ -502,6 +515,10 @@ fn paragraph_references(text: &str) -> Vec<String> {
                 "nr" | "nummer" => "nr",
                 _ => break,
             };
+            if seen.contains(&keyword) {
+                break;
+            }
+            seen.push(keyword);
             ahead = ahead.strip_prefix('.').unwrap_or(ahead).trim_start();
             let Some(number) = take_number(&mut ahead) else {
                 break;

@@ -54,6 +54,35 @@ fn paragraphenangabe_ganz_und_in_teilen() {
     }
 }
 
+/// B-413: Wiederholte Gliederungsebenen verlängern die Kette nicht, sonst wüchsen die Kopien
+/// quadratisch mit der Eingabe.
+#[test]
+fn wiederholte_gliederung_waechst_linear() {
+    let text = format!("§ 4{}", " Abs. 1".repeat(2_000));
+    let terms = de(&text);
+    assert!(terms.iter().any(|t| t == "§4abs1"), "{terms:?}");
+    assert!(!terms.iter().any(|t| t == "§4abs1abs1"));
+    let laengster = terms.iter().map(String::len).max().unwrap_or(0);
+    assert!(laengster <= 16, "längster Term: {laengster} Bytes");
+
+    let voll = de("§ 4 Abs. 2 Satz 1 Nr. 3");
+    assert!(voll.iter().any(|t| t == "§4abs2satz1nr3"), "{voll:?}");
+}
+
+/// B-414: Eine IBAN hat höchstens 34 Zeichen; folgende Zahlen bleiben eigene Wörter.
+#[test]
+fn iban_verschluckt_keine_folgenden_zahlen() {
+    let (terms, len) = run(
+        "DE89 3704 0044 0532 0130 00 1111 2222 3333 4444 5555",
+        &AnalyzerConfig::default(),
+    );
+    let iban = terms.first().map(String::as_str).unwrap_or_default();
+    assert!(iban.len() <= 34, "{iban}");
+    assert!(iban.starts_with("de89370400440532013000"), "{iban}");
+    assert!(terms.iter().any(|t| t == "5555"), "{terms:?}");
+    assert!(len > 1, "die Zahlen nach der IBAN zählen selbst: {len}");
+}
+
 #[test]
 fn kennungen_bleiben_ganz_und_in_teilen() {
     let cases: [(&str, &[&str]); 5] = [
@@ -80,6 +109,7 @@ fn kennungen_bleiben_ganz_und_in_teilen() {
     }
 }
 
+#[cfg(feature = "domain-vocabs")]
 #[test]
 fn geschuetzte_fachbegriffe_ueberleben_den_stoppwortfilter() {
     let cfg = AnalyzerConfig {
@@ -149,14 +179,15 @@ fn anfrage_ist_dedupliziert_und_nach_bytes_sortiert() {
 
 /// Schlägt dieser Test fehl, ändern sich gespeicherte Terme: `ANALYZER_VERSION` anheben und
 /// den Wert neu festhalten.
+#[cfg(feature = "domain-vocabs")]
 #[test]
 fn fingerprint_ist_festgehalten() {
-    assert_eq!(contextra_text::ANALYZER_VERSION, 4);
+    assert_eq!(contextra_text::ANALYZER_VERSION, 5);
     let hex: String = analyzer_fingerprint(&AnalyzerConfig::default())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    assert_eq!(hex, "ec24c289334f198e5e20e42d2990cf8d");
+    assert_eq!(hex, "47fa4cb7b6272bbfa998c74cf9d777b6");
 }
 
 proptest! {
@@ -435,4 +466,47 @@ fn gewoehnliche_woerter_sind_keine_kennung() {
     assert_eq!(terme("Haus Hof"), ["haus", "hof"]);
     let t = terme("Haus");
     assert!(!t.iter().any(|x| x.contains('_') || x.contains('/')));
+}
+
+#[test]
+fn englisch_zerlegt_keine_komposita() {
+    let en = AnalyzerConfig {
+        lang: Lang::En,
+        ..AnalyzerConfig::default()
+    };
+    assert_eq!(
+        run("Bundesverfassungsgericht", &en).0,
+        ["bundesverfassungsgericht"]
+    );
+}
+
+/// Jede Vokabularauswahl hat ihr eigenes Lexikon; keines darf das andere überschreiben.
+#[cfg(feature = "domain-vocabs")]
+#[test]
+fn vokabulare_wirken_einzeln() {
+    use contextra_text::{DomainVocabulary, LegalDomainVocabulary, MedicalDomainVocabulary};
+    for (domains, vocabulary) in [
+        (
+            DomainSet {
+                legal: true,
+                medical: false,
+            },
+            &LegalDomainVocabulary as &dyn DomainVocabulary,
+        ),
+        (
+            DomainSet {
+                legal: false,
+                medical: true,
+            },
+            &MedicalDomainVocabulary as &dyn DomainVocabulary,
+        ),
+    ] {
+        let cfg = AnalyzerConfig {
+            domains,
+            ..AnalyzerConfig::default()
+        };
+        for term in vocabulary.protected_terms() {
+            assert!(!run(term, &cfg).0.is_empty(), "{term} wurde verworfen");
+        }
+    }
 }

@@ -13,6 +13,7 @@ mod bm25_referenz;
 mod de_mini_qualitaet;
 #[path = "domain_compound_integration.rs"]
 mod domain_compound_integration;
+#[cfg(feature = "domain-vocabs")]
 #[path = "domain_vocab_quality.rs"]
 mod domain_vocab_quality;
 #[path = "kennung_suche.rs"]
