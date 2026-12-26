@@ -1,7 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 
-criterion_group!(benches, bench_tail_search, bench_s4d_scale);
+criterion_group!(
+    benches,
+    bench_tail_search,
+    bench_s4d_scale,
+    bench_analyze,
+    bench_tail_remove
+);
 criterion_main!(benches);
 
 #[allow(clippy::disallowed_methods)] // Benchmark-Messung außerhalb des Produktpfads
@@ -102,5 +108,58 @@ fn bench_tail_search(c: &mut Criterion) {
             .unwrap();
             black_box(hits);
         });
+    });
+}
+
+/// Heißer Pfad beim Indexieren: ein Chunk mit Komposita, Kennung, Paragraf und IBAN.
+fn bench_analyze(c: &mut Criterion) {
+    use contextra_text::{analyze, Analysis, AnalyzerConfig};
+
+    let text = "Die Kündigungsfrist im Haftpflichtversicherungsvertrag richtet sich nach \
+        § 573 Abs. 2 Satz 1 BGB. Rückfragen zu ERR-4021 an max@example.org, Zahlung auf \
+        DE89 3704 0044 0532 0130 00 bis zum 01.02.2027. "
+        .repeat(4);
+    let cfg = AnalyzerConfig::default();
+    let mut out = Analysis::default();
+    c.bench_function("analyze_de_chunk", |b| {
+        b.iter(|| {
+            analyze(black_box(&text), &cfg, &mut out).unwrap();
+            black_box(out.doc_len);
+        });
+    });
+}
+
+/// Löschpfad: ein gebündelter Durchgang über alle Listen.
+fn bench_tail_remove(c: &mut Criterion) {
+    use contextra_text::tail::{TextTail, TextTailLimits};
+    use contextra_text::{analyze, Analysis, AnalyzerConfig};
+    use contextra_types::ChunkSlot;
+    use criterion::BatchSize;
+    use roaring::RoaringBitmap;
+
+    let cfg = AnalyzerConfig::default();
+    let mut out = Analysis::default();
+    analyze(
+        "Arbeitsvertrag Regelung Datenschutzrichtlinie Kündigungsfrist Probezeit",
+        &cfg,
+        &mut out,
+    )
+    .unwrap();
+    let dead: RoaringBitmap = (0..10_000u32).step_by(100).collect();
+    c.bench_function("tail_remove_100_of_10k", |b| {
+        b.iter_batched(
+            || {
+                let mut tail = TextTail::new(TextTailLimits::default());
+                for slot in 0..10_000u32 {
+                    tail.insert(ChunkSlot(slot), &out).unwrap();
+                }
+                tail
+            },
+            |mut tail| {
+                tail.remove(black_box(&dead));
+                tail
+            },
+            BatchSize::LargeInput,
+        );
     });
 }
