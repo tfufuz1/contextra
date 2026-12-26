@@ -108,6 +108,13 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Win32-Fehlercode als `io::Error` mit passender Fehlerklasse (`NotFound` bleibt `NotFound`).
+#[cfg(windows)]
+fn win32_fehler(aufruf: &str, code: u32) -> std::io::Error {
+    let os = std::io::Error::from_raw_os_error(code as i32);
+    std::io::Error::new(os.kind(), format!("{aufruf} failed: {os}"))
+}
+
 #[cfg(windows)]
 // ANCHOR[contextra-sys:ACL-WIN32-TOKEN-001]
 /// RAII-Wächter (Resource Acquisition Is Initialization) für Windows-Prozesstoken-Handles (`HANDLE`).
@@ -148,10 +155,7 @@ fn get_process_owner_sid_buffer() -> std::io::Result<(TokenGuard, Vec<u64>)> {
     // SAFETY: `GetCurrentProcess` liefert ein Pseudohandle. `token_handle` ist ein gültiger Zeiger auf ein HANDLE. `GetTokenInformation` wird zunächst zur Größenermittlung mit Null-Puffer und danach mit einem ausreichend großen Puffer aufgerufen.
     unsafe {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token_handle) == 0 {
-            return Err(std::io::Error::other(format!(
-                "OpenProcessToken failed: Win32 error {}",
-                GetLastError()
-            )));
+            return Err(win32_fehler("OpenProcessToken", GetLastError()));
         }
         let guard = TokenGuard(token_handle);
         let mut len = 0u32;
@@ -170,10 +174,7 @@ fn get_process_owner_sid_buffer() -> std::io::Result<(TokenGuard, Vec<u64>)> {
             &mut len,
         ) == 0
         {
-            return Err(std::io::Error::other(format!(
-                "GetTokenInformation failed: Win32 error {}",
-                GetLastError()
-            )));
+            return Err(win32_fehler("GetTokenInformation", GetLastError()));
         }
         Ok((guard, buffer))
     }
@@ -229,10 +230,10 @@ pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> {
         if InitializeAcl(p_acl, acl_len, ACL_REVISION) == 0
             || AddAccessAllowedAce(p_acl, ACL_REVISION, GENERIC_ALL, owner_sid) == 0
         {
-            return Err(std::io::Error::other(format!(
-                "Failed to build Win32 ACL: Win32 error {}",
-                GetLastError()
-            )));
+            return Err(win32_fehler(
+                "InitializeAcl/AddAccessAllowedAce",
+                GetLastError(),
+            ));
         }
 
         let path_wide: Vec<u16> = path
@@ -252,11 +253,7 @@ pub fn set_restrictive_file_acl(path: &Path) -> std::io::Result<()> {
         );
 
         if status != ERROR_SUCCESS {
-            return Err(std::io::Error::other(format!(
-                "SetNamedSecurityInfoW failed for {} with error {}",
-                path.display(),
-                status
-            )));
+            return Err(win32_fehler("SetNamedSecurityInfoW", status));
         }
     }
 
@@ -311,10 +308,7 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
             &mut p_sec_desc,
         );
         if status != ERROR_SUCCESS {
-            return Err(std::io::Error::other(format!(
-                "GetNamedSecurityInfoW failed with error {}",
-                status
-            )));
+            return Err(win32_fehler("GetNamedSecurityInfoW", status));
         }
     }
 
@@ -345,10 +339,7 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
         let mut control: SECURITY_DESCRIPTOR_CONTROL = 0;
         let mut revision = 0u32;
         if GetSecurityDescriptorControl(p_sec_desc, &mut control, &mut revision) == 0 {
-            return Err(std::io::Error::other(format!(
-                "GetSecurityDescriptorControl failed: {}",
-                GetLastError()
-            )));
+            return Err(win32_fehler("GetSecurityDescriptorControl", GetLastError()));
         }
 
         if (control & SE_DACL_PROTECTED) == 0 {
@@ -382,7 +373,10 @@ pub fn verify_file_acl_owner_only(path: &Path) -> std::io::Result<()> {
                 "ACE is not an access-allowed entry",
             ));
         }
-        let ace_sid = &(*ace).SidStart as *const u32 as *mut std::ffi::c_void;
+        // Ohne Zwischenreferenz: Die SID reicht über das eine `u32` hinaus.
+        let ace_sid = std::ptr::addr_of!((*ace).SidStart)
+            .cast_mut()
+            .cast::<std::ffi::c_void>();
 
         if EqualSid(owner_sid, ace_sid) == 0 {
             return Err(std::io::Error::other(
