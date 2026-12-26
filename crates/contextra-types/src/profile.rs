@@ -21,6 +21,7 @@ use crate::error::ContextraError;
 /// Darf niemals über `as u32` aus [`DeploymentProfile`] erzeugt werden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(transparent)]
+#[serde(try_from = "u32")]
 pub struct ProfileId(u32);
 
 impl ProfileId {
