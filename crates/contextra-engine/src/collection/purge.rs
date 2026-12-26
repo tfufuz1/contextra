@@ -313,28 +313,11 @@ impl ErasureMarks {
         self.unconfirmed
     }
 
-    /// Nimmt die Texte eines noch gespeicherten Datensatzes aus: Ihr Vorkommen auf der Platte
-    /// ist rechtmäßig und belegt keinen Rest. Liefert die Zahl der entfernten Marken.
-    fn exclude_record(&mut self, record: &ChunkRecord) -> usize {
-        let mut texts = vec![
-            record.text.as_bytes(),
-            record.section_id.as_bytes(),
-            record.doc_key.as_bytes(),
-        ];
-        texts.extend(metadata_texts(record).map(str::as_bytes));
-        self.exclude(&texts)
-    }
-
-    fn exclude(&mut self, texts: &[&[u8]]) -> usize {
-        let texts: Vec<Vec<u8>> = texts.iter().map(|t| folded(t)).collect();
+    /// Entfernt Marken, die in noch gespeicherten Texten vorkommen. Liefert deren Zahl.
+    fn remove(&mut self, shared: &BTreeSet<Vec<u8>>) -> usize {
         let before = self.len();
-        let absent = |needle: &Vec<u8>| {
-            !texts
-                .iter()
-                .any(|t| t.windows(needle.len()).any(|w| w == needle.as_slice()))
-        };
-        self.long_needles.retain(absent);
-        self.short_needles.retain(absent);
+        self.long_needles.retain(|mark| !shared.contains(mark));
+        self.short_needles.retain(|mark| !shared.contains(mark));
         before.saturating_sub(self.len())
     }
 
@@ -344,28 +327,7 @@ impl ErasureMarks {
         if self.is_empty() {
             return Ok(scan);
         }
-        let mut index: BTreeMap<&[u8], Vec<&Vec<u8>>> = BTreeMap::new();
-        for mark in &self.long_needles {
-            if let Some(head) = mark.get(..MARK_MIN) {
-                index.entry(head).or_default().push(mark);
-            }
-        }
-        let mut first = [false; 256];
-        for byte in self
-            .long_needles
-            .iter()
-            .chain(&self.short_needles)
-            .filter_map(|mark| mark.first())
-        {
-            if let Some(slot) = first.get_mut(usize::from(*byte)) {
-                *slot = true;
-            }
-        }
-        let needles = Needles {
-            first,
-            long: index,
-            short: &self.short_needles,
-        };
+        let needles = Needles::new(&self.long_needles, &self.short_needles);
         let mut open: Vec<PathBuf> = vec![root.to_path_buf()];
         while let Some(dir) = open.pop() {
             let entries = match std::fs::read_dir(&dir) {
@@ -415,17 +377,72 @@ pub fn open_for_scan(path: &Path) -> std::io::Result<Option<std::fs::File>> {
 }
 
 /// Suchindex eines Plattenscans.
+///
+/// Je Position entscheidet ein Mengenzugriff je vorkommender Markenlänge. Ein Vergleich Marke
+/// für Marke wüchse mit Bytes × Marken und hielte die Löschprüfung bei einigen tausend
+/// ähnlichen Texten praktisch an.
 struct Needles<'a> {
     /// Mögliche erste Bytes: überspringt den Großteil der Daten ohne Baumsuche.
     first: [bool; 256],
-    /// Lange Marken nach ihren ersten [`MARK_MIN`] Bytes.
-    long: BTreeMap<&'a [u8], Vec<&'a Vec<u8>>>,
+    /// Längen der langen Marken nach ihren ersten [`MARK_MIN`] Bytes.
+    long_lengths: BTreeMap<&'a [u8], BTreeSet<usize>>,
+    long: &'a BTreeSet<Vec<u8>>,
+    short_lengths: BTreeSet<usize>,
     short: &'a BTreeSet<Vec<u8>>,
 }
 
-impl Needles<'_> {
+impl<'a> Needles<'a> {
+    fn new(long: &'a BTreeSet<Vec<u8>>, short: &'a BTreeSet<Vec<u8>>) -> Self {
+        let mut long_lengths: BTreeMap<&[u8], BTreeSet<usize>> = BTreeMap::new();
+        for mark in long {
+            if let Some(head) = mark.get(..MARK_MIN) {
+                long_lengths.entry(head).or_default().insert(mark.len());
+            }
+        }
+        let mut first = [false; 256];
+        for byte in long.iter().chain(short).filter_map(|mark| mark.first()) {
+            if let Some(slot) = first.get_mut(usize::from(*byte)) {
+                *slot = true;
+            }
+        }
+        Self {
+            first,
+            long_lengths,
+            long,
+            short_lengths: short.iter().map(Vec::len).collect(),
+            short,
+        }
+    }
+
     fn can_start(&self, byte: u8) -> bool {
         self.first.get(usize::from(byte)).copied().unwrap_or(true)
+    }
+
+    /// Sammelt die Marken, die irgendwo in `text` stehen.
+    fn collect(&self, text: &[u8], hits: &mut BTreeSet<&'a Vec<u8>>) {
+        let text = folded(text);
+        for (start, byte) in text.iter().enumerate() {
+            if self.can_start(*byte) {
+                if let Some(rest) = text.get(start..) {
+                    hits.extend(self.matches(rest));
+                }
+            }
+        }
+    }
+
+    /// Alle Marken, mit denen `rest` beginnt.
+    fn matches<'n>(&'n self, rest: &'n [u8]) -> impl Iterator<Item = &'a Vec<u8>> + 'n {
+        let long = rest
+            .get(..MARK_MIN)
+            .and_then(|head| self.long_lengths.get(head))
+            .into_iter()
+            .flatten()
+            .filter_map(|&len| rest.get(..len).and_then(|key| self.long.get(key)));
+        let short = self
+            .short_lengths
+            .iter()
+            .filter_map(|&len| rest.get(..len).and_then(|key| self.short.get(key)));
+        long.chain(short)
     }
 }
 
@@ -465,18 +482,9 @@ impl<'a> DiskScan<'a> {
                 let Some(rest) = buffer.get(start..) else {
                     break;
                 };
-                let candidates = rest
-                    .get(..MARK_MIN)
-                    .and_then(|head| needles.long.get(head))
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .chain(needles.short);
-                for needle in candidates {
-                    if rest.starts_with(needle) {
-                        self.occurrences = self.occurrences.saturating_add(1);
-                        self.found.insert(needle);
-                    }
+                for needle in needles.matches(rest) {
+                    self.occurrences = self.occurrences.saturating_add(1);
+                    self.found.insert(needle);
                 }
             }
             if last || self.found.len() >= enough {
@@ -1268,27 +1276,41 @@ impl CollectionHandle {
     /// Store-Fehler beim Lesen.
     pub async fn exclude_stored_texts(&self, marks: &mut ErasureMarks) -> Result<usize> {
         self.ensure_open()?;
-        let mut shared = 0usize;
+        // Der Index entsteht einmal; erst nach allen Datensätzen werden die Treffer entfernt.
+        let needles = Needles::new(&marks.long_needles, &marks.short_needles);
+        let mut hits: BTreeSet<&Vec<u8>> = BTreeSet::new();
         if let Some(view) = self.applier.view(self.tenant, self.col) {
             for manifest in view.state.read().manifests.values() {
-                shared = shared.saturating_add(marks.exclude(&[manifest.source.uri.as_bytes()]));
+                needles.collect(manifest.source.uri.as_bytes(), &mut hits);
             }
         }
         for gen in 0..=self.current_gen().0 {
             let gen = GenerationId(gen);
             let mut vector_keys: Vec<(DocKey, Bytes)> = Vec::new();
             self.scan_generation(gen, |_, slot, record| {
-                shared = shared.saturating_add(marks.exclude_record(&record));
+                // Gespeicherte Texte: ihr Vorkommen auf der Platte ist rechtmäßig.
+                let texts = [
+                    record.text.as_bytes(),
+                    record.section_id.as_bytes(),
+                    record.doc_key.as_bytes(),
+                ];
+                for text in texts {
+                    needles.collect(text, &mut hits);
+                }
+                for text in metadata_texts(&record) {
+                    needles.collect(text.as_bytes(), &mut hits);
+                }
                 vector_keys.push((record.doc_key, vector_key(self.tenant, self.col, gen, slot)));
             })
             .await?;
             self.for_vectors(&vector_keys, |values| {
                 let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-                shared = shared.saturating_add(marks.exclude(&[&bytes]));
+                needles.collect(&bytes, &mut hits);
             })
             .await?;
         }
-        Ok(shared)
+        let shared: BTreeSet<Vec<u8>> = hits.into_iter().cloned().collect();
+        Ok(marks.remove(&shared))
     }
 
     /// Ruft `f` für jeden vorhandenen Vektor unter `keys` auf (`0x01` oder versiegelt `0x81`).
