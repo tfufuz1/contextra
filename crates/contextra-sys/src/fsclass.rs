@@ -34,8 +34,12 @@ pub enum SysFsClass {
 /// `GetVolumeInformationW`). Stufe 2 erkennt Cloud-Sync-Ordner am Pfadnamen, denn die liegen
 /// technisch auf einem lokalen Dateisystem. Ist die Klasse unbekannt, wird gewarnt.
 pub fn classify_filesystem(path: &Path) -> SysFsClass {
-    let os = classify_os_fs(crate::probe::nearest_existing(path));
-    if zweite_stufe(os, path) == SysFsClass::CloudSync {
+    let vorhanden = crate::probe::nearest_existing(path);
+    let os = classify_os_fs(vorhanden);
+    let in_cloud = |p: &Path| zweite_stufe(os, p) == SysFsClass::CloudSync;
+    // Symlinks und relative Pfade zeigen den Cloud-Ordner erst aufgelöst. Lässt sich nichts
+    // auflösen, bleibt der Pfad wie angegeben.
+    if in_cloud(path) || std::fs::canonicalize(vorhanden).is_ok_and(|p| in_cloud(&p)) {
         return SysFsClass::CloudSync;
     }
     if os == SysFsClass::Unknown {
@@ -62,15 +66,23 @@ fn zweite_stufe(os: SysFsClass, path: &Path) -> SysFsClass {
 }
 
 fn has_cloud_sync_component(path: &Path) -> bool {
-    path.components().any(|comp| {
-        let lower = comp.as_os_str().to_string_lossy().to_ascii_lowercase();
-        lower == "onedrive"
-            || lower.starts_with("onedrive -")
-            || lower == "dropbox"
-            || lower == "icloud drive"
-            || lower == "google drive"
-            || lower == "googledrive"
-    })
+    let namen: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    // macOS legt jeden File-Provider-Ordner unter `Library/CloudStorage/<Anbieter>` ab.
+    let file_provider = namen
+        .windows(3)
+        .any(|w| matches!(w, [a, b, _] if a == "library" && b == "cloudstorage"));
+    file_provider
+        || namen.iter().any(|name| {
+            matches!(
+                name.as_str(),
+                "onedrive" | "dropbox" | "icloud drive" | "google drive" | "googledrive"
+            ) || name.starts_with("onedrive -")
+                // iCloud Drive heißt auf der Platte so.
+                || name == "com~apple~clouddocs"
+        })
 }
 
 #[cfg(target_os = "linux")]
@@ -90,11 +102,21 @@ fn classify_os_fs(path: &Path) -> SysFsClass {
     }
     // SAFETY: `libc::statfs` hat `0` zurückgegeben und die Struktur vollständig initialisiert.
     let stat = unsafe { stat.assume_init() };
-    let fs_type = u64::try_from(stat.f_type).unwrap_or(0);
+    // Die Kennzahlen sind 32 Bit breit. Auf 32-Bit-Zielen ist `f_type` vorzeichenbehaftet; die
+    // Kürzung stellt die Kennzahl für CIFS, SMB2, btrfs und ramfs wieder her.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let kennzahl = stat.f_type as u32;
+    klasse_zur_kennzahl(kennzahl)
+}
 
-    match fs_type {
+/// Ordnet die `statfs`-Kennzahl (`linux/magic.h`) einer Klasse zu.
+#[cfg(target_os = "linux")]
+fn klasse_zur_kennzahl(kennzahl: u32) -> SysFsClass {
+    match kennzahl {
         // NFS / SMB / CIFS
         0x6969 | 0xFF53_4D42 | 0xFE53_4D42 | 0x517B => SysFsClass::Network,
+        // 9p (WSL2, VM-Freigaben) / Ceph / AFS / Lustre
+        0x0102_1997 | 0x00C3_6400 | 0x5346_414F | 0x0BD0_0BD0 => SysFsClass::Network,
         // FUSE / FUSEBLK
         0x6573_5546 | 0x6573_5543 => SysFsClass::Fuse,
         // virtiofs: FUSE-Protokoll zum Host; `fsync`-Semantik hängt vom Host ab (B-7, B-55c).
@@ -198,8 +220,87 @@ fn classify_os_fs(_path: &Path) -> SysFsClass {
 
 #[cfg(test)]
 mod tests {
-    use super::{zweite_stufe, SysFsClass};
+    use super::{has_cloud_sync_component, zweite_stufe, SysFsClass};
     use std::path::Path;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn kennzahlen_je_klasse() {
+        use super::klasse_zur_kennzahl;
+        use SysFsClass as K;
+        for (klasse, kennzahlen) in [
+            (
+                K::Network,
+                &[
+                    0x6969,
+                    0xFF53_4D42,
+                    0xFE53_4D42,
+                    0x517B,
+                    0x0102_1997,
+                    0x00C3_6400,
+                    0x5346_414F,
+                    0x0BD0_0BD0,
+                ][..],
+            ),
+            (K::Fuse, &[0x6573_5546, 0x6573_5543]),
+            (K::VirtioFs, &[0x6A65_6A63]),
+            (K::OverlayFs, &[0x794C_7630]),
+            (K::FatExfat, &[0x4D44, 0x2011_BAB0]),
+            (K::CowWithHint, &[0x9123_683E, 0x2FC1_2FC1]),
+            (K::Tmpfs, &[0x0102_1994, 0x8584_58F6]),
+            (K::Local, &[0xEF53, 0x5846_5342]),
+            (K::Unknown, &[0, 0xF2F5_2010]),
+        ] {
+            for &kennzahl in kennzahlen {
+                assert_eq!(klasse_zur_kennzahl(kennzahl), klasse, "{kennzahl:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn cloud_orte_je_anbieter() {
+        for pfad in [
+            "/h/OneDrive/x",
+            "/h/OneDrive - Firma/x",
+            "/h/Dropbox",
+            "/h/iCloud Drive/x",
+            "/h/Google Drive/x",
+            "/h/GoogleDrive/x",
+            "/Users/a/Library/CloudStorage/OneDrive-Personal/x",
+            "/Users/a/Library/CloudStorage/GoogleDrive-a@b.de",
+            "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/x",
+        ] {
+            assert!(has_cloud_sync_component(Path::new(pfad)), "{pfad}");
+        }
+        for pfad in [
+            "/h/onedrive-backup/x",
+            "/h/dropbox-alt",
+            "/h/Library/CloudStorage",
+            "/h/CloudStorage/x",
+            "/h/daten",
+        ] {
+            assert!(!has_cloud_sync_component(Path::new(pfad)), "{pfad}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[cfg_attr(miri, ignore = "Dateisystemzugriff")]
+    fn symlink_in_einen_cloud_ordner_wird_erkannt() {
+        use super::classify_filesystem;
+        let dir = tempfile::tempdir().unwrap();
+        let ziel = dir.path().join("Dropbox/daten");
+        std::fs::create_dir_all(&ziel).unwrap();
+        let verweis = dir.path().join("store");
+        std::os::unix::fs::symlink(ziel.canonicalize().unwrap(), &verweis).unwrap();
+        for pfad in [verweis.clone(), verweis.join("noch/nicht")] {
+            assert_eq!(
+                classify_filesystem(&pfad),
+                SysFsClass::CloudSync,
+                "{pfad:?}"
+            );
+        }
+    }
 
     #[test]
     fn cloud_ordner_wird_auf_jeder_zugelassenen_klasse_erkannt() {
