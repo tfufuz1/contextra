@@ -18,6 +18,10 @@ use serde_json::{json, Value};
 /// Mehr als die Memtable der Fassade (8 MiB), damit die Kanarien in SSTables landen.
 const FILLER_FILES: usize = 24;
 const FILLER_BYTES: usize = 512 * 1024;
+/// Kompakter Nachlade-Korpus (1 × 64 KiB) für `restart_and_compact` in den SIGKILL-Runden:
+/// erzeugt einen echten Schreibvorgang + Generationswechsel mit `contextra_compact`, ohne
+/// in jeder der 20 Abbruch-Iterationen erneut 12 MiB zu ingestieren (`B-1004`).
+const COMPACT_FILLER_BYTES: usize = 64 * 1024;
 /// Abbruchzeitpunkte als Anteil (in Prozent) der Dauer einer ungestörten Löschung.
 const KILL_AT: [u32; 10] = [2, 10, 20, 35, 50, 65, 75, 85, 92, 98];
 
@@ -50,7 +54,241 @@ fn stem(canary: &str) -> &str {
         .unwrap_or(canary)
 }
 
-/// Je Kanarie die Dateien, die sie tragen.
+/// Exakte Bytefolgensuche (Boyer-Moore-Horspool) ohne Indexing/Slicing (`R-1`) und
+/// schnell genug für mehrstellige MiB-Dateien im Debug-Testprofil (`B-1004`).
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    let m = needle.len();
+    if m == 0 {
+        return true;
+    }
+    if m > haystack.len() {
+        return false;
+    }
+    let last_idx = m - 1;
+    let Some(&needle_last) = needle.last() else {
+        return false;
+    };
+    let mut shift = [m; 256];
+    for (idx, &byte) in needle.iter().take(last_idx).enumerate() {
+        if let Some(slot) = shift.get_mut(usize::from(byte)) {
+            *slot = last_idx - idx;
+        }
+    }
+    let mut pos = 0usize;
+    while let Some(end) = pos.checked_add(m) {
+        if end > haystack.len() {
+            break;
+        }
+        let Some(&hay_last) = haystack.get(end - 1) else {
+            break;
+        };
+        if hay_last == needle_last && haystack.get(pos..end) == Some(needle) {
+            return true;
+        }
+        let step = shift.get(usize::from(hay_last)).copied().unwrap_or(1);
+        pos = pos.saturating_add(step);
+    }
+    false
+}
+
+/// Reines Rust-SHA-256 nach FIPS 180-4 ohne externe Abhängigkeiten und ohne `[]`-Indexing.
+fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a_2f98,
+        0x7137_4491,
+        0xb5c0_fbcf,
+        0xe9b5_dba5,
+        0x3956_c25b,
+        0x59f1_11f1,
+        0x923f_82a4,
+        0xab1c_5ed5,
+        0xd807_aa98,
+        0x1283_5b01,
+        0x2431_85be,
+        0x550c_7dc3,
+        0x72be_5d74,
+        0x80de_b1fe,
+        0x9bdc_06a7,
+        0xc19b_f174,
+        0xe49b_69c1,
+        0xefbe_4786,
+        0x0fc1_9dc6,
+        0x240c_a1cc,
+        0x2de9_2c6f,
+        0x4a74_84aa,
+        0x5cb0_a9dc,
+        0x76f9_88da,
+        0x983e_5152,
+        0xa831_c66d,
+        0xb003_27c8,
+        0xbf59_7fc7,
+        0xc6e0_0bf3,
+        0xd5a7_9147,
+        0x06ca_6351,
+        0x1429_2967,
+        0x27b7_0a85,
+        0x2e1b_2138,
+        0x4d2c_6dfc,
+        0x5338_0d13,
+        0x650a_7354,
+        0x766a_0abb,
+        0x81c2_c92e,
+        0x9272_2c85,
+        0xa2bf_e8a1,
+        0xa81a_664b,
+        0xc24b_8b70,
+        0xc76c_51a3,
+        0xd192_e819,
+        0xd699_0624,
+        0xf40e_3585,
+        0x106a_a070,
+        0x19a4_c116,
+        0x1e37_6c08,
+        0x2748_774c,
+        0x34b0_bcb5,
+        0x391c_0cb3,
+        0x4ed8_aa4a,
+        0x5b9c_ca4f,
+        0x682e_6ff3,
+        0x748f_82ee,
+        0x78a5_636f,
+        0x84c8_7814,
+        0x8cc7_0208,
+        0x90be_fffa,
+        0xa450_6ceb,
+        0xbef9_a3f7,
+        0xc671_78f2,
+    ];
+    let mut state: [u32; 8] = [
+        0x6a09_e667,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
+        0x5be0_cd19,
+    ];
+    let bit_len = u64::try_from(data.len())
+        .unwrap_or(u64::MAX)
+        .wrapping_mul(8);
+    let mut padded = Vec::with_capacity(data.len().saturating_add(72));
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while padded.len() % 64 != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for block in padded.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for (dst, chunk) in w.iter_mut().take(16).zip(block.chunks_exact(4)) {
+            if let Ok(arr) = <[u8; 4]>::try_from(chunk) {
+                *dst = u32::from_be_bytes(arr);
+            }
+        }
+        for i in 16..64 {
+            let w15 = w.get(i - 15).copied().unwrap_or(0);
+            let w2 = w.get(i - 2).copied().unwrap_or(0);
+            let w16 = w.get(i - 16).copied().unwrap_or(0);
+            let w7 = w.get(i - 7).copied().unwrap_or(0);
+            let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
+            let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
+            if let Some(slot) = w.get_mut(i) {
+                *slot = w16.wrapping_add(s0).wrapping_add(w7).wrapping_add(s1);
+            }
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+        for (&wi, &ki) in w.iter().zip(K.iter()) {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(ki)
+                .wrapping_add(wi);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (dst, add) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *dst = dst.wrapping_add(add);
+        }
+    }
+
+    let mut out = [0u8; 32];
+    for (dst, word) in out.chunks_exact_mut(4).zip(state) {
+        dst.copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+fn utf16_le(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+fn utf16_be(s: &str) -> Vec<u8> {
+    s.encode_utf16().flat_map(u16::to_be_bytes).collect()
+}
+
+fn f32_le_bytes(vector: &[f32]) -> Vec<u8> {
+    vector.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+struct MultiNeedle {
+    label: String,
+    utf8_exact: String,
+    utf8_lower: String,
+    raw_patterns: Vec<(&'static str, Vec<u8>)>,
+}
+
+fn build_multi_needles(canaries: &[String], vectors: &[&[f32]]) -> Vec<MultiNeedle> {
+    let mut needles = Vec::with_capacity(canaries.len().saturating_add(vectors.len()));
+    for canary in canaries {
+        let exact = stem(canary).to_string();
+        let lower = exact.to_ascii_lowercase();
+        let canary_lower = canary.to_ascii_lowercase();
+        let mut raw_patterns = vec![
+            ("utf16le", utf16_le(&exact)),
+            ("utf16be", utf16_be(&exact)),
+            ("sha256", sha256(canary.as_bytes()).to_vec()),
+            ("sha256-stem", sha256(exact.as_bytes()).to_vec()),
+        ];
+        if lower != exact {
+            raw_patterns.push(("utf16le-lower", utf16_le(&lower)));
+            raw_patterns.push(("utf16be-lower", utf16_be(&lower)));
+        }
+        if canary_lower != *canary {
+            raw_patterns.push(("sha256-lower", sha256(canary_lower.as_bytes()).to_vec()));
+        }
+        needles.push(MultiNeedle {
+            label: canary.clone(),
+            utf8_exact: exact,
+            utf8_lower: lower,
+            raw_patterns,
+        });
+    }
+    for (idx, vector) in vectors.iter().enumerate() {
+        needles.push(MultiNeedle {
+            label: format!("vector[{idx}]"),
+            utf8_exact: String::new(),
+            utf8_lower: String::new(),
+            raw_patterns: vec![("f32-le", f32_le_bytes(vector))],
+        });
+    }
+    needles
+}
+
+/// Je Kanarie die Dateien, die sie im UTF-8-Klartext oder Dateinamen tragen (Positivkontrolle
+/// und Verteilung WAL vs. SSTable).
 fn occurrences(data: &Path, canaries: &[String]) -> Res<Vec<(String, Vec<String>)>> {
     let mut found: Vec<(String, Vec<String>)> =
         canaries.iter().map(|c| (c.clone(), Vec::new())).collect();
@@ -58,8 +296,8 @@ fn occurrences(data: &Path, canaries: &[String]) -> Res<Vec<(String, Vec<String>
         let bytes = io(&path, std::fs::read(&path))?;
         // `str::contains` statt eigener Fensterschleife: Die vorkompilierte Standardbibliothek
         // sucht auch im Debug-Testlauf schnell. Die Kanarien sind reines ASCII.
-        let mut text = String::from_utf8_lossy(&bytes).into_owned();
-        text.make_ascii_lowercase();
+        let exact_text = String::from_utf8_lossy(&bytes);
+        let lower_text = exact_text.to_ascii_lowercase();
         // Dateiname zählt mit: auch er ist Teil dessen, was auf dem Medium bleibt.
         let name = path
             .strip_prefix(data)
@@ -69,8 +307,57 @@ fn occurrences(data: &Path, canaries: &[String]) -> Res<Vec<(String, Vec<String>
         let lower_name = name.to_ascii_lowercase();
         for (canary, hits) in &mut found {
             let needle = stem(canary);
-            if text.contains(needle) || lower_name.contains(needle) {
+            let lower_needle = needle.to_ascii_lowercase();
+            if exact_text.contains(needle)
+                || lower_text.contains(&lower_needle)
+                || name.contains(needle)
+                || lower_name.contains(&lower_needle)
+            {
                 hits.push(name.clone());
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Rohdatei-Forensik über alle Darstellungen (`B-1004`):
+/// - UTF-8 (exakt & lowercase, inkl. Dateiname),
+/// - UTF-16LE und UTF-16BE,
+/// - ungesalzener SHA-256-Digest (32 Rohbytes),
+/// - IEEE-754-`f32`-LE-Bytefolgen von Vektoren.
+fn raw_occurrences_multi_encoding(
+    data: &Path,
+    canaries: &[String],
+    vectors: &[&[f32]],
+) -> Res<Vec<(String, Vec<String>)>> {
+    let needles = build_multi_needles(canaries, vectors);
+    let mut found: Vec<(String, Vec<String>)> = needles
+        .iter()
+        .map(|n| (n.label.clone(), Vec::new()))
+        .collect();
+    for path in files(data)? {
+        let bytes = io(&path, std::fs::read(&path))?;
+        let exact_text = String::from_utf8_lossy(&bytes);
+        let lower_text = exact_text.to_ascii_lowercase();
+        let name = path
+            .strip_prefix(data)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        let lower_name = name.to_ascii_lowercase();
+        for (needle, (_, hits)) in needles.iter().zip(found.iter_mut()) {
+            if !needle.utf8_exact.is_empty()
+                && (exact_text.contains(&needle.utf8_exact)
+                    || lower_text.contains(&needle.utf8_lower)
+                    || name.contains(&needle.utf8_exact)
+                    || lower_name.contains(&needle.utf8_lower))
+            {
+                hits.push(format!("{name} [utf8]"));
+            }
+            for (encoding, pattern) in &needle.raw_patterns {
+                if contains_bytes(&bytes, pattern) {
+                    hits.push(format!("{name} [{encoding}]"));
+                }
             }
         }
     }
@@ -91,7 +378,7 @@ fn assert_present(data: &Path, canaries: &[String], phase: &str) -> Res {
 }
 
 fn assert_absent(data: &Path, canaries: &[String], phase: &str) -> Res {
-    let left: Vec<(String, Vec<String>)> = occurrences(data, canaries)?
+    let left: Vec<(String, Vec<String>)> = raw_occurrences_multi_encoding(data, canaries, &[])?
         .into_iter()
         .filter(|(_, hits)| !hits.is_empty())
         .collect();
@@ -126,6 +413,23 @@ fn filler_corpus(tag: &str) -> Res<tempfile::TempDir> {
         let path = dir.path().join(format!("fuell-{tag}-{file:02}.txt"));
         io(&path, std::fs::write(&path, text))?;
     }
+    Ok(dir)
+}
+
+/// Kompakter 64-KiB-Korpus (1 Datei) für Verdichtungs- und Generationswechsel-Prüfungen
+/// nach dem Löschen (`B-1004`).
+fn compact_probe_corpus(tag: &str) -> Res<tempfile::TempDir> {
+    let dir = tmp()?;
+    let mut text = String::with_capacity(COMPACT_FILLER_BYTES + 128);
+    let mut line = 0;
+    while text.len() < COMPACT_FILLER_BYTES {
+        text.push_str(&format!(
+            "Verdichtungsprobe {tag} {line}: Nachfolgegeneration protokolliert.\n\n"
+        ));
+        line += 1;
+    }
+    let path = dir.path().join(format!("probe-{tag}.txt"));
+    io(&path, std::fs::write(&path, text))?;
     Ok(dir)
 }
 
@@ -270,7 +574,7 @@ fn b1003_cli_erase_leaves_no_canary() -> Res {
             format!("Löschbericht nennt {canary}: {text}"),
         )?;
     }
-    restart_and_compact(data, filler_corpus("nach")?.path())?;
+    restart_and_compact(data, compact_probe_corpus("nach")?.path())?;
     check_purged(data, &store, "CLI nach Neustart und Verdichtung")
 }
 
@@ -302,6 +606,7 @@ fn b1003_cli_erase_survives_sigkill() -> Res {
     cli(probe.path(), &erase_args(&store.source))?;
     let mut full = start.elapsed();
 
+    let kill_probe = compact_probe_corpus("kill")?;
     let mut interrupted = 0;
     let mut failures = Vec::new();
     for percent in KILL_AT {
@@ -325,7 +630,7 @@ fn b1003_cli_erase_survives_sigkill() -> Res {
             failures.push(e);
             continue;
         }
-        if let Err(e) = restart_and_compact(data.path(), filler_corpus("kill")?.path())
+        if let Err(e) = restart_and_compact(data.path(), kill_probe.path())
             .and_then(|()| check_purged(data.path(), &store, &format!("{phase}, verdichtet")))
         {
             failures.push(e);
@@ -582,7 +887,7 @@ fn b1003_mcp_erase_leaves_no_canary() -> Res {
         assert_absent(data.path(), &mcp_all(), "MCP bei laufendem Server")?;
     }
     mcp_check_purged(data.path(), "MCP nach Neustart")?;
-    restart_and_compact(data.path(), filler_corpus("nach")?.path())?;
+    restart_and_compact(data.path(), compact_probe_corpus("nach")?.path())?;
     mcp_check_purged(data.path(), "MCP nach Verdichtung")
 }
 
@@ -616,6 +921,7 @@ fn b1003_mcp_erase_survives_sigkill() -> Res {
         start.elapsed().max(Duration::from_millis(1))
     };
 
+    let kill_probe = compact_probe_corpus("kill")?;
     let mut interrupted = 0;
     let mut failures = Vec::new();
     for percent in KILL_AT {
@@ -636,7 +942,7 @@ fn b1003_mcp_erase_survives_sigkill() -> Res {
             failures.push(e);
             continue;
         }
-        if let Err(e) = restart_and_compact(data.path(), filler_corpus("kill")?.path())
+        if let Err(e) = restart_and_compact(data.path(), kill_probe.path())
             .and_then(|()| mcp_check_purged(data.path(), &format!("{phase}, verdichtet")))
         {
             failures.push(e);
@@ -646,5 +952,70 @@ fn b1003_mcp_erase_survives_sigkill() -> Res {
     ensure(
         interrupted >= KILL_AT.len() / 2,
         format!("nur {interrupted} Abbrüche trafen die laufende Löschung ({full:?})"),
+    )
+}
+
+/// Positiv- und Negativkontrolle für `raw_occurrences_multi_encoding` (`B-1004`):
+/// UTF-8 (exakt & lowercase), UTF-16LE, UTF-16BE, ungesalzenes SHA-256 (inkl. FIPS-180-4-Vektor)
+/// und IEEE-754-`f32`-LE-Vektorbytes.
+#[test]
+fn b1004_multi_encoding_scanner_positivkontrolle() -> Res {
+    // FIPS 180-4 Standardvektor SHA-256("abc").
+    let expected_abc: [u8; 32] = [
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22,
+        0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00,
+        0x15, 0xad,
+    ];
+    ensure(
+        sha256(b"abc") == expected_abc,
+        "SHA-256-Selbsttest gegen FIPS-180-4-Vektor \"abc\" fehlgeschlagen",
+    )?;
+
+    let canary = "KqzScannerProbeVwx".to_string();
+    let vector: [f32; 4] = [0.137_254_9, -0.419_607_85, 0.725_490_2, -0.827_451];
+    let cases: [(&str, Vec<u8>, &str); 6] = [
+        ("utf8-exact", stem(&canary).as_bytes().to_vec(), "[utf8]"),
+        (
+            "utf8-lower",
+            stem(&canary).to_ascii_lowercase().as_bytes().to_vec(),
+            "[utf8]",
+        ),
+        ("utf16le", utf16_le(stem(&canary)), "[utf16le]"),
+        ("utf16be", utf16_be(stem(&canary)), "[utf16be]"),
+        ("sha256", sha256(canary.as_bytes()).to_vec(), "[sha256]"),
+        ("f32-le", f32_le_bytes(&vector), "[f32-le]"),
+    ];
+    for (name, payload, tag) in cases {
+        let dir = tmp()?;
+        let mut blob = vec![0xAAu8; 64];
+        blob.extend_from_slice(&payload);
+        blob.extend_from_slice(&[0x55u8; 64]);
+        let path = dir.path().join(format!("{name}.bin"));
+        io(&path, std::fs::write(&path, blob))?;
+        let found =
+            raw_occurrences_multi_encoding(dir.path(), std::slice::from_ref(&canary), &[&vector])?;
+        let matched = found
+            .iter()
+            .any(|(_, hits)| hits.iter().any(|h| h.contains(tag)));
+        ensure(
+            matched,
+            format!("Positivkontrolle {name} ({tag}) nicht erkannt: {found:?}"),
+        )?;
+    }
+
+    // Negativkontrolle auf fremdem Inhalt.
+    let clean = tmp()?;
+    let clean_file = clean.path().join("sauber.bin");
+    io(
+        &clean_file,
+        std::fs::write(&clean_file, b"voellig fremder inhalt ohne treffer"),
+    )?;
+    let clean_hits: Vec<_> = raw_occurrences_multi_encoding(clean.path(), &[canary], &[&vector])?
+        .into_iter()
+        .filter(|(_, hits)| !hits.is_empty())
+        .collect();
+    ensure(
+        clean_hits.is_empty(),
+        format!("Negativkontrolle meldet Fehlalarm: {clean_hits:?}"),
     )
 }
