@@ -38,6 +38,33 @@ Befunde aus der CI zu `2b8b1bdb8` (Lauf `51743666288`, 2026-12-25), die in die L
 | `B-771` | P2 | **Weitere rote Tests auf Windows: behoben 2026-12-25 (bis `d2015065d`)**, u. a. erkannte `CrashVfs` Windows-Wurzeln nicht. Offen: Windows-CI-Lauf; Miri an `parking_lot_core 0.9.12`. | — | CI zu `2b8b1bdb8` | Statisch geprüft |
 | `B-772` | P0 | **Bau von `main` (`e2119e242`) repariert und die abgebrochene Aktivierung (`AP3` Teilschritt 8) fertiggestellt, 2026-12-25:** `B-599` verdrahtet; `fmt` und `wal_altsegment_0x01_…` behoben (fester Commit-Zeitstempel von 2023 machte die eingespielte MemTable überfällig); die Fassade bildet `doc_key` wieder wie der Store (MAC); Tests, die auf Store-Ebene Klartext schreiben, laufen auf einem übernommenen Bestand (`tests/support/bestand.rs`), weil ein neuer verschlüsselter Store sie nach `D-229` ablehnt. Verifiziert lokal unter Linux: `contextra-store` (`fault-injection`: `lib`, `core`, `fault`, `differential`, `sync_facade`, `txn`), `contextra-engine`, `contextra`, `clippy -D warnings` workspaceweit, Zero-Panic-Gate. Offen: CI ungeprüft; nur macOS rot `proc_resource_leaks` und `hnsw_build_runs_without_tokio_runtime`; Ingest-Messung zu Teilschritt 8 nicht gemacht; `AP7` wurde in der abgebrochenen Sitzung nicht begonnen. Offen: CI-Lauf; verschlüsselte Store-Tests laufen auf einem übernommenen Bestand und decken den strengen neuen Store nicht ab (Umstellung auf versiegeltes Schreiben). | — | CI zu `e2119e242` | Verifiziert |
 
+## Abgebrochene Prüfwelle 2026-12-26 (Produktionsreife je Crate): hier weitermachen
+
+Auf Wunsch des Besitzers wurden alle Agenten gestoppt. Vorgabe für die Fortsetzung: Jeder Agent schließt seine Aufgaben vollständig ab; jeder Befund steht im Crate-Backlog erledigt (Hash, Test) oder offen mit Grund.
+
+**In `main` integriert und je Crate geprüft:** `contextra-text` (`d4d351dfe`), `contextra-types` (`08df506ad`), `contextra-sys` (`04c042990`). Ein Workspace-Abschluss-Gate über den Gesamtstand lief nicht.
+
+**Nicht in `main`** (Worktrees `../contextra-wt/prod-<name>`; der letzte Commit `WIP …` ist ungeprüft):
+
+| Zweig | Spitze | Stand |
+| --- | --- | --- |
+| `wt/prod-crypto` | `30d4400bd` | B-311, B-315 bis B-318 und B-320 samt Benches und Tests sind committet. Der Prüflauf wurde abgebrochen, ein Abschlussbericht fehlt: als ungeprüft behandeln. Vor dem Merge alle Läufe einschließlich store und engine wiederholen. |
+| `wt/prod-simd` | `bc46df5e2` | Code für B-255 bis B-261 geschrieben (nur rustfmt). |
+| `wt/prod-vector` | `7f2a1403e` | Code für B-376 bis B-380 geschrieben (nur rustfmt). |
+| `wt/prod-testkit` | `bd9520850` | Code für B-906 bis B-912 geschrieben (nur rustfmt). FaultVfs/CrashVfs werden strenger: store, engine, crypto mitprüfen. |
+| `wt/prod-ingest` | `469a2a368` | Code für B-615 bis B-625, B-628 geschrieben (nur rustfmt). Nur zusammen mit CHUNKER_VERSION 4 (Zweig wt/prod-contextra) integrieren. |
+| `wt/prod-mcp` | `dce872d59` | Code für B-815 bis B-822 und Teile von B-825 geschrieben (nur rustfmt; Python-Launcher-Tests 11/11). B-822 nutzt keyed BLAKE3 statt HMAC. |
+| `wt/prod-infer-http` | `cfe553722` | Code für B-652 bis B-660 geschrieben (nur rustfmt). |
+| `wt/prod-store` | `a2bdbc532` | Mitten in der Arbeit abgebrochen (actor.rs, Fault-Test drop_collection_replay, wal_systematic_crash.rs). Kann halbfertig sein. B-914 und die Textsegmentkette nach Analyzer-Wechsel sind offen. |
+| `wt/prod-engine` | `3ba3b1804` | Mitten in der Arbeit abgebrochen (collection/drop.rs u. a.). Kann halbfertig sein und nicht übersetzen. Offen: source_keys ohne ACL-Filter, Byte-Scan für den DropCollection-Absichtswert, B-381, B-105. |
+| `wt/prod-contextra` | `3111ed103` | Code geschrieben (nur rustfmt), darunter Löschen aller Dokumente je Quelle statt nur eines (dort als B-770 geführt). Die Kennungen B-770 bis B-772 des Zweigs sind schon im Wurzel-Backlog vergeben: vor dem Merge umnummerieren. |
+| `wt/prod-cli` | `fa03af04f` | Mitten in der Arbeit abgebrochen. Kann halbfertig sein. Die run_stdio_until-Anbindung braucht wt/prod-mcp. |
+| `wt/prod-ports` | `5d9539dc1` | Code für B-155 bis B-160 geschrieben (nur rustfmt). |
+| `wt/prod-bench` | `a67a88906` | Mitten in der Arbeit abgebrochen (contextra-bench und storebench). |
+| `wt/prod-e2e` | `3673bca65` | Code für tests/e2e und tests/arch geschrieben (nur rustfmt). L-4, L-8, L-9 sind unbelegt. |
+
+Reihenfolge beim Fortsetzen: `types`/`ports` vor `store` vor `engine` vor `contextra` vor `cli`/`mcp`; `ingest` mit `contextra`. Cargo immer nur in einem Agenten, gemeinsames Target `../contextra-wt/target-prod`.
+
 ## Aufträge des Besitzers: Stand und offene Arbeit (2026-12-25)
 
 **Hier beginnt jede neue Sitzung.** Diese Liste fasst alle Aufträge zusammen; Einzelheiten stehen im genannten Abschnitt oder Crate-Backlog. Sie wird mit jeder erledigten Aufgabe nachgeführt, erledigte Zeilen entfallen.

@@ -25,3 +25,21 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - Miri kann die aarch64-Kerne interpretieren, außer `vabdq_u8` (`euclidean_distance_sq_u8_neon`) und Inline-Assembler (`udot`).
 - Das Gate `tests/arch/tests/safety_kommentare.rs` prüft Funktionszeigertypen `unsafe fn(…)` nicht.
 - **`unsafe` nur um Speicherzugriffe (`D-225`, seit Rust 1.87):** Wertbasierte `std::arch`-Intrinsics stehen in `#[target_feature]`-Funktionen ohne `unsafe`; Blöcke bleiben für Zeiger-Loads/-Stores, `get_unchecked` und Aufrufe von `unsafe fn`. `unused_unsafe` ist nicht mehr abgeschaltet. NEON und AVX-512 lassen sich ohne Hardware per `cargo clippy -p contextra-simd --all-features --all-targets [--target aarch64-unknown-linux-gnu]` prüfen.
+
+## Abgebrochene Prüfwelle 2026-12-26
+
+Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-simd` (`bc46df5e2`, Worktree `../contextra-wt/prod-simd`), **nicht in `main`**. Code für B-255 bis B-261 geschrieben (nur rustfmt).
+
+Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
+
+Befunde aus dieser Welle, für `main` offen:
+
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-255` | P2 | `kernels/scalar.rs` (`dot_product_u8_scalar`, `euclidean_distance_sq_u8_scalar`, `cosine_similarity_parts_u8_scalar`) und die Reste in `kernels/avx2.rs` addieren `u32` ungeprüft: ab 66052 Elementen Panik (Release hat `overflow-checks`), während die SIMD-Blöcke umlaufen. | Prüflauf | `SPEC §4` | Statisch geprüft |
+| `B-256` | P2 | `dispatch.rs`: Längenprüfung und `unsafe`-Aufruf stehen je Kern doppelt (`Dispatcher` und freie Funktion). | Prüflauf | — | Statisch geprüft |
+| `B-257` | P3 | `canonical.rs:canonical_distance_f64` (Cosine) rechnet bei ungleichen Längen die Normen über die ganzen Slices, das Skalarprodukt nur über den gemeinsamen Anfang. | Prüflauf | — | Statisch geprüft |
+| `B-258` | P3 | `kernels/scalar.rs:normalize_inplace` setzt endliche, sehr große Vektoren still auf null (`‖v‖²` läuft in `f32` über) und lässt sehr kleine unverändert. | Prüflauf | — | Statisch geprüft |
+| `B-259` | P2 | Die `f32`- und Byte-Kerne (AVX2, AVX-512, NEON) verlangen gleiche Längen als `unsafe`-Vorbedingung; die übrigen Kerne klemmen selbst. Uneinheitlicher Vertrag. | Prüflauf | `INV-UNSAFE-1` | Statisch geprüft |
+| `B-260` | P3 | Bench `simd_bench` deckt die Ganzzahl-Batches, die SQ8-Mischkerne, `cosine_similarity_parts_u8`, `validate_and_norm_sq` und den kanonischen Pfad nicht ab, obwohl `contextra-vector` sie im Suchpfad ruft. | Prüflauf | — | Statisch geprüft |
+| `B-261` | P3 | Doku falsch: `lib.rs` und README behaupten, Byte-Puffer müssten durch 4 teilbar sein (geprüft wird nur die Mindestlänge) und Längenfehler seien `InvalidInput` (es ist `DimensionMismatch`); Formeln in `kernels/scalar.rs` sind durch Steuerzeichen zerstört. | Prüflauf | — | Statisch geprüft |

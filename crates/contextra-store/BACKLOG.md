@@ -470,3 +470,16 @@ Alles Folgende beschreibt den **alten Kern** (Format 8) und entfällt mit `B-537
 - **S-04:** wird vom parallelen Agenten in `erasure/pending.rs` und `erasure/purge_segments.rs` umgesetzt.
 - **Gates/Messungen:** `AB-4` (10 × 100k im Release-Binary), `EXP-1` Blockgeräte-WA (NVMe SMART / eMMC `EXT_CSD`), `AB-2` (ASan/TSan über alle 13 Store-Targets), `s07_deterministic_sim_10k_seeds_nightly`.
 - **Git:** Commit steht noch aus (`.git/index.lock` in der Sandbox read-only).
+
+## Abgebrochene Prüfwelle 2026-12-26
+
+Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-store` (`a2bdbc532`, Worktree `../contextra-wt/prod-store`), **nicht in `main`**. Mitten in der Arbeit abgebrochen (actor.rs, Fault-Test drop_collection_replay, wal_systematic_crash.rs). Kann halbfertig sein. B-914 und die Textsegmentkette nach Analyzer-Wechsel sind offen.
+
+Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
+
+Befunde aus dieser Welle, für `main` offen:
+
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-565` | P0 | **Store öffnet nach `DropCollection` nicht mehr (`AP6`, `491f51434`).** `src/lsm/actor.rs:apply_op_to_memtable` legte einen Grabstein auf die Katalogzeile `0x02`; der Zwischen-Flush des WAL-Replays (`src/lsm/recovery.rs`) schreibt ihn in eine SSTable, ohne den Checkpoint vorzurücken. Das nächste Öffnen wendet die Frames auf eine fehlende Collection an (`WalApplyFailed`). Fix und Test `tests/fault/drop_collection_replay.rs` geschrieben, **noch nicht übersetzt**. | Prüf-Token | `L-2` | Statisch geprüft |
+| `B-566` | P3 | Nach Purge und Neustart ist die höchste `CatalogColId` eines Mandanten wieder frei (`src/lsm/catalog_state.rs:insert_row` leitet sie nur aus vorhandenen Zeilen ab). Alte Handles überleben keinen Neustart; Belege und Protokolle, die `t:{t}:c:{c}` nennen, sind danach mehrdeutig. Dauerhaft wäre eine Hochwassermarke (Formatschritt). | — | `AP6` | Statisch geprüft |

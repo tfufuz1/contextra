@@ -35,3 +35,25 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **L-06:** `contextra_erase` meldet `state: null` und `purged: false`, sobald ein Dokument scheitert.
 - **L-07, L-10:** `reason` geht in den Auftrag; `derived` (`reject` als Standard, `cascade`, `keep`) entscheidet über abgeleitete Dokumente; `exceptions` nennt die Ausnahmen aus dem Siegel. `contextra_delete` nennt `derived_documents`, die sichtbar bleiben.
 - Test: `src/tests.rs::contextra_erase_meldet_teilerfolg_und_ausnahmen_ehrlich`. Übrige L-Punkte: `contextra-engine` und `contextra-store`.
+
+## Abgebrochene Prüfwelle 2026-12-26
+
+Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-mcp` (`dce872d59`, Worktree `../contextra-wt/prod-mcp`), **nicht in `main`**. Code für B-815 bis B-822 und Teile von B-825 geschrieben (nur rustfmt; Python-Launcher-Tests 11/11). B-822 nutzt keyed BLAKE3 statt HMAC.
+
+Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
+
+Befunde aus dieser Welle, für `main` offen:
+
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-815` | P1 | `tools_erase.rs` `target`/`handle_erase_status`: `collection` mit falschem Typ fällt still auf `default` zurück, ein Löschauftrag trifft die falsche Collection. | — | Review 2026-12-26 | Statisch geprüft |
+| `B-816` | P1 | `server_tools.rs` `contextra_search`: `security_index_rebuilding`, `deadline_hit`, `degraded_signals` der Engine werden verworfen; leere Treffer sehen wie „nichts vorhanden“ aus. | — | Review 2026-12-26 | Statisch geprüft |
+| `B-817` | P1 | `server_dispatch.rs`: Das Zeitlimit bricht auch schreibende und löschende Werkzeuge ab (Future-Drop mitten in `upsert`/`erase_batch`), der Ausgang ist dann unbekannt. | — | Review 2026-12-26 | Statisch geprüft |
+| `B-818` | P2 | Eingaben werden still verworfen oder vorgetäuscht: `metadata` als Nicht-Objekt, `arguments` als Nicht-Objekt, `auto_extraction: enabled` (ohne Wirkung), unbekannte Argumente des Server-Binaries (Tippfehler bei `--read-only`/`--data-dir`). | — | Review 2026-12-26 | Statisch geprüft |
+| `B-819` | P2 | `guard.rs`: Umgehung durch `name=<Base64>` (`=` mitten im Kandidaten) und durch Unicode-Tag-Zeichen (U+E0000–U+E007F). | — | Review 2026-12-26 | Statisch geprüft |
+| `B-820` | P2 | `server_dispatch.rs`: Antworten eines Batches (bis 100 Aufrufe) wachsen unbegrenzt im Speicher. | — | Review 2026-12-26 | Statisch geprüft |
+| `B-821` | P2 | `config.rs` `verify_embedding_provider`: `block_in_place` bricht auf einer `current_thread`-Laufzeit mit Panik ab. | — | Review 2026-12-26 | Statisch geprüft |
+| `B-822` | P2 | IDs in Protokollen nur noch als MAC, Audit-Datei und Schlüssel 0600: geschrieben, ungeprüft. Rest (a) Altzeilen: Audit-Logs früherer Versionen nennen IDs im Klartext; der Start zählt sie und warnt, schreibt sie nicht um. Vorschlag: Betreiber archiviert verschlüsselt oder löscht die Datei (sie ist nicht Teil der Löschkette); automatisches Umschreiben verfälschte eine Prüfspur und bräuchte eine Entscheidung. (b) Nullen des Schlüssels nur mit `black_box`, weil `zeroize` als Kante `Cargo.lock` änderte. (c) keyed BLAKE3 statt HMAC-SHA256 (Kante zu `contextra-crypto` nicht erlaubt). (d) `collection` steht im Klartext; der Puffer `doc_id` im Aufrufer ist nicht genullt. (e) Schlüssel unter Nicht-Unix nicht erzeugbar, `escalate` mit Log startet dort nicht. | Phase 2 | Freigabe Besitzer 2026-12-26 | Statisch geprüft |
+| `B-823` | P3 | `contextra_search` nutzt `CollectionHandle::search` und verliert `text_index_rebuilding`, das nur die Fassade nachträgt; braucht öffentlichen Zugriff in `contextra`. | `contextra` | Review 2026-12-26 | Statisch geprüft |
+| `B-824` | P3 | Kein Bench und keine zählbare Größe für die heißen Pfade (`PromptInjectionGuard::detect` je Ergebniszeichenkette, Dispatch). Der Guard läuft zudem synchron auf dem Executor. | — | Review 2026-12-26 | Statisch geprüft |
+| `B-825` | P3 | `SIGTERM`/`SIGINT` und nicht-UTF-8-Werte von `CONTEXTRA_MCP_*`: geschrieben, ungeprüft. Rest: `backfill_pending` ruft das Binary nie auf (ohne produktiven Embedding-Provider wirkungslos); `get`/`explain`/`delete` begrenzen IDs auf 256 Bytes, `erase` auf 4096; `contextra mcp` (CLI) behandelt Signale nicht über `run_stdio_until`. | Phase 2, `cli` | Review 2026-12-26 | Statisch geprüft |

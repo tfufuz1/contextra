@@ -104,3 +104,20 @@ Einzelheiten: `docs/SPEC-IMPL-DR1.md` §1.3 geht dem übrigen Text der Datei vor
 - `DR1-08` (`B-300`, `D-215`): Schreibreihenfolge Slot → `keys.hdr` → `MANIFEST` → Nullen. Genullt wird erst, wenn der aktive Slot entschlüsselt und geprüft ist; `keys.hdr` = `MANIFEST` + 1 ist zulässig.
 - `DR1-09` (`B-301`, `D-216`): Prüfung verlangt erwarteten Schlüssel und `store_id` als Parameter, vertraut nie dem Schlüssel im Beleg; `try_sign`; unzulässige Flag-Kombinationen ablehnen.
 - Danach folgen im Store `DR1-12` bis `DR1-18`. Der Schlüsseltresor steht bereit: `contextra_sys::vault::LockedRegion` (`DR1-05`).
+
+## Abgebrochene Prüfwelle 2026-12-26
+
+Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-crypto` (`30d4400bd`, Worktree `../contextra-wt/prod-crypto`), **nicht in `main`**. B-311, B-315 bis B-318 und B-320 samt Benches und Tests sind committet. Der Prüflauf wurde abgebrochen, ein Abschlussbericht fehlt: als ungeprüft behandeln. Vor dem Merge alle Läufe einschließlich store und engine wiederholen.
+
+Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
+
+Befunde aus dieser Welle, für `main` offen:
+
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-315` | P1 | `subject_keys.rs:wipe_file`: Fehlt die Datei, wird das Verzeichnis nicht synchronisiert. Nach entferntem, noch nicht dauerhaftem Eintrag meldet `wipe_medium` Erfolg, und `keys.hdr` kann nach Stromausfall wiederkehren. | — | `L-1`…`L-9` | Statisch geprüft |
+| `B-316` | P1 | `subject_keys.rs:sign_deletion_proof`: unterschreibt auch nach einem Schreibfehler (Zustand auf dem Medium unbekannt) und für eine `key_epoch`, die nie erreicht wurde. | — | `D-216` | Statisch geprüft |
+| `B-317` | P3 | `install.rs:load_or_create` liest `install.key` unbegrenzt ein; `proof_subject_hash` lässt eine Kopie des Epochenschlüssels auf dem Stack. | — | `SPEC §4 R-2` | Statisch geprüft |
+| `B-318` | P2 | `record_crypto.rs:open`: Records früherer Boot-Epochen ziehen je Aufruf OS-Zufall für eine nie benutzte Nonce-Basis; Lesen scheitert ohne Entropie und kostet einen Systemaufruf. | — | — | Statisch geprüft |
+| `B-319` | P3 | Bekannte Grenze: HMAC- und HKDF-Zwischenzustände (`sha2 0.10`, `hkdf 0.12`) werden beim Freigeben nicht genullt. | neue Version der Abhängigkeiten | `SPEC §4 R-2` | Statisch geprüft |
+| `B-320` | P2 | `subject_keys.rs:wipe_file`: Scheitert das Überschreiben, wird die Datei trotzdem entfernt; der erste Aufruf meldet den Fehler, die Wiederholung `Ok`, obwohl nie überschrieben wurde. Entfernen oder für einen zweiten Versuch stehen lassen ist abzuwägen. | Entscheidung Besitzer | `SPEC §9.2` | Statisch geprüft |

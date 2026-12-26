@@ -149,3 +149,20 @@ Zustandsautomat an einer Stelle: `src/erasure/kernel.rs::drive_job`. Wiederaufna
 | `L-8` | Ableitungen: `relations.rs` (`erase_cascade_*`, `purged_mit_keep_*`) | `LegalHold` und `drop_collection` Fehlt (`AP4`, `AP6`) |
 | `L-9` | keine in der Engine (`tests/e2e`, `B-1003`) | Ungeprüft |
 
+## Abgebrochene Prüfwelle 2026-12-26
+
+Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-engine` (`3ba3b1804`, Worktree `../contextra-wt/prod-engine`), **nicht in `main`**. Mitten in der Arbeit abgebrochen (collection/drop.rs u. a.). Kann halbfertig sein und nicht übersetzen. Offen: source_keys ohne ACL-Filter, Byte-Scan für den DropCollection-Absichtswert, B-381, B-105.
+
+Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
+
+Befunde aus dieser Welle, für `main` offen:
+
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-737a` | P1 | `engine.rs:purge_scope_jobs_locked`: Ab mehr als 4.096 Dokument-DEKs nutzen die vorbereitenden Schlüsselaufträge das Collection-Präfix und löschen damit alle Datensätze. Bricht der Lauf danach ab, findet `resume_col_intents` die übrigen Dokumente nicht mehr; ihre DEKs bleiben, die Absicht gilt trotzdem als erledigt. | — | `L-2`, `L-7` | Statisch geprüft |
+| `B-737b` | P1 | `engine.rs:drop_collection_inner`: Dokumentschlüssel werden vor dem `DropCollection`-Commit gesammelt. Ein dazwischen geschriebenes Dokument verliert seine Daten, aber nicht seinen DEK; gemeldet wird `crypto_erased`. | — | `L-7` | Statisch geprüft |
+| `B-737c` | P1 | `engine.rs:erase_tenant`: Scheiterte zuvor ein `drop_collection` nach dem Commit, löscht der Mandanten-Schlussauftrag die Absicht `erase-col-intent:` per Präfix, ohne die DEKs dieser Collection zu widerrufen, und meldet `Purged`. | — | `L-2`, `L-7` | Statisch geprüft |
+| `B-737d` | P2 | Offene `erase-col-intent:` setzt nur `Engine::open`/`resume_erasures` fort, nicht der Wiederaufnahme-Worker; `quiesce` zählt sie nicht. Fehler nach dem Commit sind entgegen der Doku nicht immer `DurabilityOutcomeUnknown`. | — | `L-2`, `L-5` | Statisch geprüft |
+| `B-737e` | P2 | `engine.rs:erase_tenant`: Ein gleichzeitiges `create_collection` desselben Mandanten fällt in das Schlusspräfix, ohne aus dem RAM-Katalog zu verschwinden oder seine DEKs zu widerrufen. | — | `L-7` | Statisch geprüft |
+| `B-737f` | P2 | `drop_collection`/`erase_tenant` schreiben weder Löschbeleg noch `DeletionProofV4`, machen keinen Plattenscan und melden auch im Klartextspeicher `Purged`. Fassade, CLI und MCP dürfen das so nicht als belegt weitergeben; Belegform für Collection und Mandant entscheiden. | Entscheidung | `L-5`, `L-7`, `L-8` | Statisch geprüft |
+| `B-737g` | P2 | `engine.rs:collect_collection_doc_keys_and_slots` übergeht jeden `Crypto`-Fehler als „schon widerrufen“. Ein beschädigter Datensatz ohne Manifest bleibt ohne Widerruf, `crypto_erased` wird trotzdem gemeldet. | — | `L-7` | Statisch geprüft |

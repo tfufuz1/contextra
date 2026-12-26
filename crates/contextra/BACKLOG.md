@@ -49,3 +49,19 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - `src/ingest.rs`: Ein Dokument ist ein Commit (ein WAL-Rahmen, 64 MiB im Store). `MAX_SECTIONS_PER_DOCUMENT = MAX_INGEST_DOC_BYTES / MIN_CHARS`; passt ein Dokument samt Vektoren nicht in den Rahmen, steht es ganz in `skipped`, nie zum Teil im Bestand. Embedding-Anfragen gehen in Paketen zu 256 Abschnitten. Eine geänderte, nicht mehr aufnehmbare Datei wird ausgeblendet (`B-757`), bei I/O- und Provider-Fehlern nicht. Über der Größengrenze wird nicht gehasht: auch eine unveränderte Datei darüber gilt als veraltet.
 - `erase_batch` nimmt Quellen oder Dokumentschlüssel (`EraseSelection`, keine neue Methode wegen `I-FAS-2`); `SourceEraseOptions::await_level` steuert die Stufe. Bei Resttreffern höchstens `Purging`. Vorschau: freie Funktion `erase_preview`; `verify_erased` nennt Ausnahmen und behaltene Ableitungen (`None` = unbekannt). `contextra-mcp` löscht nur über diesen Weg.
 - Tests: `tests/{ps_loeschen,erase_batch,api_surface}.rs`. **Stand 2026-12-24:** `ps_loeschen` 14/14 grün (`65995cb71`, `B-583`: neuer Test `rest_in_segment_loss_wird_nie_als_purged_gemeldet`, Rest-Einschleusung auf `keys/.subjects.kdb.0.0.tmp` umgestellt); `has_multiple_hardlinks` nutzt `contextra_sys::hard_link_count` (`22c744737`, `B-200`, `cargo test -p contextra --locked --lib erase` grün).
+
+## Abgebrochene Prüfwelle 2026-12-26
+
+Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-contextra` (`3111ed103`, Worktree `../contextra-wt/prod-contextra`), **nicht in `main`**. Code geschrieben (nur rustfmt), darunter Löschen aller Dokumente je Quelle statt nur eines (dort als B-770 geführt). Die Kennungen B-770 bis B-772 des Zweigs sind schon im Wurzel-Backlog vergeben: vor dem Merge umnummerieren.
+
+Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
+
+Befunde aus dieser Welle, für `main` offen:
+
+| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
+| --- | --- | --- | --- | --- | --- |
+| `B-773` | P2 | **Dokumente mit ACL-Label nicht über die URI auffindbar:** `CollectionHandle::sources` filtert mit `Principal::for_tenant` (ohne Labels); Löschen und Prüfen nach Quelle übersehen sie (nach Schlüssel geht beides). | `contextra-engine`: `pub fn source_keys(&self) -> Result<Vec<(DocKey, ManifestSource)>>` ohne ACL-Filter, auch ausgeblendete | `L-5` | Statisch geprüft |
+| `B-774` | P3 | **`deletion_proof` bei mehreren Dokumenten je Quelle:** liefert nur den ersten Nachweis; er belegt ein Dokument, nicht die Quelle. | — | `L-7` | Statisch geprüft |
+| `B-775` | P2 | **Neue Zerlegung scheitert an unveränderter Datei:** `ingest.rs` `run` lässt den alten Stand stehen (er kann ausgelassenen Text tragen) und nennt das im Bericht; `contextra_ingest` unterscheidet „Parser fehlt im Build“ nicht von „Datei jetzt abgewiesen“, deshalb wird nicht ausgeblendet. | Entscheidung: bei `Corrupt` ausblenden? | `B-614` | Statisch geprüft |
+| `B-776` | P3 | **Weich gelöschte Geschwisterdokumente:** Ein ausgeblendetes Dokument mit eigenem `DocKey` und gleicher URI findet `resolve` nicht mehr; physisch entfernt es erst `purge`. | `B-773` | `L-5` | Statisch geprüft |
+| `B-777` | P3 | **Messbarkeit:** Die Fassade hat kein Bench-Ziel (`ingest_path` unverändert/geändert, `erase_batch` mit Plattenscan); `resolve` je Quelle und `run` je Dateipfad sind nicht gezählt. | — | `D-119` | Statisch geprüft |
