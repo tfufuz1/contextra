@@ -35,11 +35,11 @@ mod egress_tests;
 #[cfg(feature = "client")]
 pub use circuit_breaker::CircuitBreaker;
 pub use config::*;
-#[cfg(feature = "client")]
-pub use core::OllamaClient;
 #[cfg(all(test, feature = "client"))]
 #[allow(unused_imports)]
-pub(crate) use core::{parse_prompt_template, retry_jitter, ParsedPrompt};
+pub(crate) use core::retry_jitter;
+#[cfg(feature = "client")]
+pub use core::OllamaClient;
 #[cfg(feature = "client")]
 pub use errors::*;
 #[cfg(feature = "client")]

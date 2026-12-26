@@ -22,11 +22,18 @@ use crate::ir::{ExtractWarning, WarningCode};
 pub fn decode_text(input: &[u8]) -> (String, Vec<ExtractWarning>) {
     let mut warnings = Vec::new();
 
-    let (raw, guessed) = decode_raw_bytes(input);
+    let (raw, guessed, lossy) = decode_raw_bytes(input);
     if guessed {
         warnings.push(ExtractWarning {
             code: WarningCode::EncodingGuessed,
             detail: "Kodierung per Heuristik/Fallback erkannt".into(),
+        });
+    }
+
+    if lossy {
+        warnings.push(ExtractWarning {
+            code: WarningCode::TextSanitized,
+            detail: "Ungültige Codeeinheiten ersetzt oder verworfen".into(),
         });
     }
 
@@ -41,33 +48,35 @@ pub fn decode_text(input: &[u8]) -> (String, Vec<ExtractWarning>) {
     (clean, warnings)
 }
 
-fn decode_raw_bytes(input: &[u8]) -> (String, bool) {
+/// Text, ob die Kodierung geraten ist und ob dabei Zeichen verloren gingen.
+fn decode_raw_bytes(input: &[u8]) -> (String, bool, bool) {
     if input.is_empty() {
-        return (String::new(), false);
+        return (String::new(), false, false);
     }
 
     // 1. BOM Check (UTF-32 vor UTF-16, weil FF FE 00 00 mit FF FE beginnt)
     if let Some(rest) = input.strip_prefix(&[0xFF, 0xFE, 0x00, 0x00]) {
-        return (decode_utf32_le(rest), false);
+        let (text, lossy) = decode_utf32(rest, u32::from_le_bytes);
+        return (text, false, lossy);
     }
     if let Some(rest) = input.strip_prefix(&[0x00, 0x00, 0xFE, 0xFF]) {
-        return (decode_utf32_be(rest), false);
+        let (text, lossy) = decode_utf32(rest, u32::from_be_bytes);
+        return (text, false, lossy);
     }
     if let Some(rest) = input.strip_prefix(&[0xFF, 0xFE]) {
-        return (decode_utf16_le(rest), false);
+        let (text, lossy) = decode_utf16(rest, u16::from_le_bytes);
+        return (text, false, lossy);
     }
     if let Some(rest) = input.strip_prefix(&[0xFE, 0xFF]) {
-        return (decode_utf16_be(rest), false);
+        let (text, lossy) = decode_utf16(rest, u16::from_be_bytes);
+        return (text, false, lossy);
     }
-    if let Some(rest) = input.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        if let Ok(s) = std::str::from_utf8(rest) {
-            return (s.to_string(), false);
-        }
-    }
+    // Die UTF-8-Marke gehört auch dann nicht zum Text, wenn dahinter kein UTF-8 steht.
+    let input = input.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(input);
 
     // 2. Strikte UTF-8 Validierung
     if let Ok(s) = std::str::from_utf8(input) {
-        return (s.to_string(), false);
+        return (s.to_string(), false, false);
     }
 
     // 3. UTF-16 ohne BOM (NUL-Muster Heuristik)
@@ -93,61 +102,54 @@ fn decode_raw_bytes(input: &[u8]) -> (String, bool) {
 
             if odd_ratio >= 30 && even_ratio <= 5 {
                 // UTF-16LE ASCII text has 0x00 in odd byte positions
-                return (decode_utf16_le(input), true);
+                let (text, lossy) = decode_utf16(input, u16::from_le_bytes);
+                return (text, true, lossy);
             }
             if even_ratio >= 30 && odd_ratio <= 5 {
                 // UTF-16BE ASCII text has 0x00 in even byte positions
-                return (decode_utf16_be(input), true);
+                let (text, lossy) = decode_utf16(input, u16::from_be_bytes);
+                return (text, true, lossy);
             }
         }
     }
 
     // 4. Windows-1252 Fallback über encoding_rs
     let (cow, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(input);
-    (cow.into_owned(), true)
+    (cow.into_owned(), true, false)
 }
 
-// `chunks_exact` liefert nur volle Gruppen; ein unvollständiger Rest entfällt.
-fn decode_utf16_le(bytes: &[u8]) -> String {
-    let u16s: Vec<u16> = bytes
-        .chunks_exact(2)
+// `chunks_exact` liefert nur volle Gruppen; ein unvollständiger Rest zählt als Verlust.
+fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> (String, bool) {
+    let units = bytes.chunks_exact(2).filter_map(|c| match c {
+        &[a, b] => Some(unit([a, b])),
+        _ => None,
+    });
+    let mut lossy = bytes.len() % 2 != 0;
+    let text = char::decode_utf16(units)
+        .map(|c| {
+            c.unwrap_or_else(|_| {
+                lossy = true;
+                char::REPLACEMENT_CHARACTER
+            })
+        })
+        .collect();
+    (text, lossy)
+}
+
+fn decode_utf32(bytes: &[u8], unit: fn([u8; 4]) -> u32) -> (String, bool) {
+    let mut lossy = bytes.len() % 4 != 0;
+    let text = bytes
+        .chunks_exact(4)
         .filter_map(|c| match c {
-            &[a, b] => Some(u16::from_le_bytes([a, b])),
+            &[a, b, c, d] => {
+                let decoded = char::from_u32(unit([a, b, c, d]));
+                lossy |= decoded.is_none();
+                decoded
+            }
             _ => None,
         })
         .collect();
-    String::from_utf16_lossy(&u16s)
-}
-
-fn decode_utf16_be(bytes: &[u8]) -> String {
-    let u16s: Vec<u16> = bytes
-        .chunks_exact(2)
-        .filter_map(|c| match c {
-            &[a, b] => Some(u16::from_be_bytes([a, b])),
-            _ => None,
-        })
-        .collect();
-    String::from_utf16_lossy(&u16s)
-}
-
-fn decode_utf32_le(bytes: &[u8]) -> String {
-    bytes
-        .chunks_exact(4)
-        .filter_map(|c| match c {
-            &[a, b, c, d] => char::from_u32(u32::from_le_bytes([a, b, c, d])),
-            _ => None,
-        })
-        .collect()
-}
-
-fn decode_utf32_be(bytes: &[u8]) -> String {
-    bytes
-        .chunks_exact(4)
-        .filter_map(|c| match c {
-            &[a, b, c, d] => char::from_u32(u32::from_be_bytes([a, b, c, d])),
-            _ => None,
-        })
-        .collect()
+    (text, lossy)
 }
 
 #[cfg(test)]

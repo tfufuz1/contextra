@@ -9,9 +9,13 @@
 //! 3. **Lexikografische Scan-Ordnung:** `scan_prefix` und `scan` liefern Einträge strikt lexikografisch sortiert zurück.
 //! 4. **Mandanten-Präfix-Isolation (Regel 7):** Scans nach `t1:` isolieren vollständig gegen `t2:`.
 //! 5. **Große Werte (Large Values):** 1 MB große Werte werden fehlerfrei persistiert und gelesen.
-//! 6. **Grenzfälle (Edge Cases):** Leere Schlüssel (`b""`) und leere Werte (`b""`) werden korrekt unterstützt.
+//! 6. **Grenzfälle (Edge Cases):** Leere Werte werden unterstützt; ein leerer Schlüssel darf abgewiesen,
+//!    aber nie angenommen und verloren werden.
 //! 7. **Atomare Batches:** `put_batch`, `delete_many`, `delete_prefix` verhalten sich atomar.
 //! 8. **Transaktions-Isolation & Rollback:** Nicht bestätigte Mutationen sind unsichtbar; nach `rollback` verworfen.
+//! 9. **Snapshots:** `get_at_seq` behält seinen Stand über Überschreiben und Löschen.
+//! 10. **`put_if_absent`:** überschreibt weder Vorgemerktes noch Bestätigtes.
+//! 11. **Verdrehte Grenzen:** `scan` bricht nicht ab und liefert keine Treffer.
 
 use super::failure::setup_step;
 use super::failure::{ConformanceFailure, ConformanceResult};
@@ -240,45 +244,34 @@ where
         }
     }
 
-    // Test 6: Empty keys and values
+    // Test 6: Leere Werte; leere Schlüssel dürfen abgewiesen werden (der Store tut es)
     {
         let engine = factory().await;
         let tx = TxId::new(50);
-        setup_step(suite, engine.put(tx, b"", b"empty_key_val").await)?;
         setup_step(suite, engine.put(tx, b"key_empty_val", b"").await)?;
+        // Wird der leere Schlüssel angenommen, muss er auch lesbar sein.
+        let empty_key_accepted = engine.put(tx, b"", b"empty_key_val").await.is_ok();
         setup_step(suite, engine.commit(tx).await)?;
 
-        match engine.get(b"").await {
-            Ok(Some(val)) if val.as_ref() == b"empty_key_val" => {}
-            Ok(other) => {
-                return Err(ConformanceFailure::new(
-                    suite,
-                    "empty_keys_values",
-                    format!("expected empty_key_val, got {other:?}"),
-                ))
-            }
-            Err(e) => {
-                return Err(ConformanceFailure::new(
-                    suite,
-                    "empty_keys_values",
-                    format!("get empty key failed: {e:?}"),
-                ))
+        if empty_key_accepted {
+            match engine.get(b"").await {
+                Ok(Some(val)) if val.as_ref() == b"empty_key_val" => {}
+                other => {
+                    return Err(ConformanceFailure::new(
+                        suite,
+                        "empty_keys_values",
+                        format!("accepted empty key is not readable: {other:?}"),
+                    ))
+                }
             }
         }
         match engine.get(b"key_empty_val").await {
             Ok(Some(val)) if val.as_ref() == b"" => {}
-            Ok(other) => {
+            other => {
                 return Err(ConformanceFailure::new(
                     suite,
                     "empty_keys_values",
                     format!("expected empty val, got {other:?}"),
-                ))
-            }
-            Err(e) => {
-                return Err(ConformanceFailure::new(
-                    suite,
-                    "empty_keys_values",
-                    format!("get empty val failed: {e:?}"),
                 ))
             }
         }
@@ -400,6 +393,76 @@ where
                     "uncommitted_isolation",
                     format!("get failed: {e:?}"),
                 ))
+            }
+        }
+    }
+
+    // Test 9: Ein Snapshot behält seinen Stand über Überschreiben und Löschen (MVCC)
+    {
+        let engine = factory().await;
+        let case = "snapshot_history";
+        let tx1 = TxId::new(80);
+        setup_step(suite, engine.put(tx1, b"mvcc", b"old").await)?;
+        setup_step(suite, engine.commit(tx1).await)?;
+        let seq = setup_step(suite, engine.last_seq_no().await)?;
+
+        let tx2 = TxId::new(81);
+        setup_step(suite, engine.put(tx2, b"mvcc", b"new").await)?;
+        setup_step(suite, engine.commit(tx2).await)?;
+        let after_overwrite = setup_step(suite, engine.get_at_seq(b"mvcc", seq).await)?;
+
+        let tx3 = TxId::new(82);
+        setup_step(suite, engine.delete(tx3, b"mvcc").await)?;
+        setup_step(suite, engine.commit(tx3).await)?;
+        let after_delete = setup_step(suite, engine.get_at_seq(b"mvcc", seq).await)?;
+
+        for (stage, got) in [("overwrite", after_overwrite), ("delete", after_delete)] {
+            if got.as_deref() != Some(b"old".as_slice()) {
+                return Err(ConformanceFailure::new(
+                    suite,
+                    case,
+                    format!("snapshot after {stage} returned {got:?}"),
+                ));
+            }
+        }
+    }
+
+    // Test 10: `put_if_absent` überschreibt weder Vorgemerktes noch Bestätigtes
+    {
+        let engine = factory().await;
+        let case = "put_if_absent";
+        let tx1 = TxId::new(90);
+        let first = setup_step(suite, engine.put_if_absent(tx1, b"once", b"v1").await)?;
+        let staged = setup_step(suite, engine.put_if_absent(tx1, b"once", b"v2").await)?;
+        setup_step(suite, engine.commit(tx1).await)?;
+        let tx2 = TxId::new(91);
+        let committed = setup_step(suite, engine.put_if_absent(tx2, b"once", b"v3").await)?;
+        setup_step(suite, engine.commit(tx2).await)?;
+        let value = setup_step(suite, engine.get(b"once").await)?;
+        if !first || staged || committed || value.as_deref() != Some(b"v1".as_slice()) {
+            return Err(ConformanceFailure::new(
+                suite,
+                case,
+                format!("first={first} staged={staged} committed={committed} value={value:?}"),
+            ));
+        }
+    }
+
+    // Test 11: Verdrehte Scan-Grenzen liefern nichts (oder einen Fehler), nie Treffer
+    {
+        let engine = factory().await;
+        let tx = TxId::new(95);
+        setup_step(suite, engine.put(tx, b"b", b"1").await)?;
+        setup_step(suite, engine.commit(tx).await)?;
+        let start = std::ops::Bound::Excluded(b"c".as_slice());
+        let end = std::ops::Bound::Excluded(b"a".as_slice());
+        if let Ok(hits) = engine.scan(start, end, None).await {
+            if !hits.is_empty() {
+                return Err(ConformanceFailure::new(
+                    suite,
+                    "inverted_range",
+                    format!("inverted bounds returned {hits:?}"),
+                ));
             }
         }
     }

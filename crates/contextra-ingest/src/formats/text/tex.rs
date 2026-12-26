@@ -46,32 +46,38 @@ pub fn parse_tex(text: &str) -> DocumentIr {
             continue;
         }
 
-        // 2. Umgebungen: itemize / enumerate / tabular
-        if line.starts_with("\\begin{itemize}") {
-            in_itemize = true;
-            idx = idx.saturating_add(1);
-            continue;
+        // 2. Umgebungen: itemize / enumerate / tabular. Text dahinter bleibt erhalten.
+        let mut line = line;
+        loop {
+            if let Some(after) = line.strip_prefix("\\begin{itemize}") {
+                in_itemize = true;
+                line = after.trim_start();
+            } else if let Some(after) = line.strip_prefix("\\end{itemize}") {
+                in_itemize = false;
+                line = after.trim_start();
+            } else if let Some(after) = line.strip_prefix("\\begin{enumerate}") {
+                in_enumerate = true;
+                line = after.trim_start();
+            } else if let Some(after) = line.strip_prefix("\\end{enumerate}") {
+                in_enumerate = false;
+                line = after.trim_start();
+            } else {
+                break;
+            }
         }
-        if line.starts_with("\\end{itemize}") {
-            in_itemize = false;
-            idx = idx.saturating_add(1);
-            continue;
-        }
-        if line.starts_with("\\begin{enumerate}") {
-            in_enumerate = true;
-            idx = idx.saturating_add(1);
-            continue;
-        }
-        if line.starts_with("\\end{enumerate}") {
-            in_enumerate = false;
+        if line.is_empty() {
             idx = idx.saturating_add(1);
             continue;
         }
 
-        if line.starts_with("\\begin{tabular}") {
-            let (table_opt, next_idx) = parse_tex_tabular(&lines, idx);
+        if let Some(after) = line.strip_prefix("\\begin{tabular}") {
+            let (table_opt, next_idx, trailing) = parse_tex_tabular(&lines, idx, after);
             if let Some(t) = table_opt {
                 ir.push(BlockKind::Table(t), Locator::default());
+            }
+            let trailing = clean_tex_line(trailing);
+            if !trailing.is_empty() {
+                ir.push(BlockKind::Paragraph { text: trailing }, Locator::default());
             }
             idx = next_idx;
             continue;
@@ -121,8 +127,28 @@ pub fn parse_tex(text: &str) -> DocumentIr {
 }
 
 fn strip_tex_comments(input: &str) -> String {
+    /// Umgebungen, in denen `%` ein gewöhnliches Zeichen ist.
+    const LITERAL: &[&str] = &["verbatim", "lstlisting", "minted"];
+
     let mut clean = String::with_capacity(input.len());
+    let mut literal = false;
     for line in input.lines() {
+        if LITERAL.iter().any(|env| {
+            line.trim_start()
+                .strip_prefix("\\begin{")
+                .and_then(|rest| rest.strip_prefix(env))
+                .is_some_and(|rest| rest.starts_with('}'))
+        }) {
+            literal = true;
+        }
+        if literal {
+            literal = !LITERAL
+                .iter()
+                .any(|env| line.contains(&format!("\\end{{{env}}}")));
+            clean.push_str(line);
+            clean.push('\n');
+            continue;
+        }
         let mut escaped = false;
         for c in line.chars() {
             if c == '\\' {
@@ -265,42 +291,65 @@ fn clean_tex_line(input: &str) -> String {
     out.trim().to_string()
 }
 
-fn parse_tex_tabular(lines: &[&str], start_idx: usize) -> (Option<Table>, usize) {
+/// Tabelle ab Zeile `start_idx`; `head` folgt dort auf `\begin{tabular}`. Liefert auch den
+/// Text hinter `\end{tabular}`.
+fn parse_tex_tabular<'a>(
+    lines: &[&'a str],
+    start_idx: usize,
+    head: &'a str,
+) -> (Option<Table>, usize, &'a str) {
     let mut rows = Vec::new();
-    let mut curr = start_idx.saturating_add(1);
-
-    while curr < lines.len() {
-        let line = lines.get(curr).copied().unwrap_or("").trim();
-        if line.starts_with("\\end{tabular}") {
-            curr = curr.saturating_add(1);
-            break;
+    let mut curr = start_idx;
+    let mut line = skip_column_spec(head);
+    let trailing = loop {
+        let (content, end) = match line.split_once("\\end{tabular}") {
+            Some((content, after)) => (content, Some(after)),
+            None => (line, None),
+        };
+        for row in content.split("\\\\") {
+            let cells: Vec<String> = row.split('&').map(clean_tex_line).collect();
+            if !cells.iter().all(|c| c.is_empty()) {
+                rows.push(cells);
+            }
         }
-
-        let cells: Vec<String> = line
-            .trim_end_matches("\\\\")
-            .split('&')
-            .map(clean_tex_line)
-            .collect();
-        if !cells.is_empty() && !cells.iter().all(|c| c.is_empty()) {
-            rows.push(cells);
-        }
-
         curr = curr.saturating_add(1);
-    }
+        if let Some(after) = end {
+            break after;
+        }
+        match lines.get(curr) {
+            Some(next) => line = next.trim(),
+            None => break "",
+        }
+    };
 
-    if rows.is_empty() {
-        (None, curr)
-    } else {
-        (
-            Some(Table {
-                caption: None,
-                header_rows: 1,
-                rows,
-                origin: (0, 0),
-            }),
-            curr,
-        )
+    let table = (!rows.is_empty()).then_some(Table {
+        caption: None,
+        header_rows: 1,
+        rows,
+        origin: (0, 0),
+    });
+    (table, curr, trailing)
+}
+
+/// Überspringt `[Position]{Spalten}` hinter `\begin{tabular}`.
+fn skip_column_spec(head: &str) -> &str {
+    let mut rest = head.trim_start();
+    if rest.starts_with('[') {
+        rest = rest.split_once(']').map_or("", |(_, after)| after);
     }
+    let Some(spec) = rest.strip_prefix('{') else {
+        return rest;
+    };
+    let mut depth = 0usize;
+    for (at, c) in spec.char_indices() {
+        match c {
+            '{' => depth = depth.saturating_add(1),
+            '}' if depth == 0 => return spec.get(at.saturating_add(1)..).unwrap_or(""),
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    ""
 }
 
 #[cfg(test)]

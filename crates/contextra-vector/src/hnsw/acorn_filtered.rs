@@ -138,7 +138,6 @@ impl HnswIndexCore {
     fn greedy_descent_layer(
         &self,
         ctx: &SearchContext<'_>,
-        deleted: &roaring::RoaringTreemap,
         query: &[f32],
         layer: usize,
         scratch: &mut HnswScratch,
@@ -172,9 +171,6 @@ impl HnswIndexCore {
             self.resolve_connections_into(current.index, layer, ctx, neighbors)?;
             for &neighbor_u32 in neighbors.iter() {
                 let neighbor = neighbor_u32 as usize;
-                if deleted.contains(neighbor as u64) {
-                    self.cold.visited_dead_nodes.fetch_add(1, Ordering::Relaxed);
-                }
                 if visited.insert(neighbor) {
                     let distance = self.resolve_dist(neighbor, query, ctx)?;
                     if best.is_none_or(|b| distance < b.distance) {
@@ -251,7 +247,7 @@ impl HnswIndex {
         core.hot.run_before_traversal_hook();
 
         for layer in (1..=max_layer).rev() {
-            core.greedy_descent_layer(&ctx, deleted, query, layer, scratch)?;
+            core.greedy_descent_layer(&ctx, query, layer, scratch)?;
         }
         if let Some(ram_ep) = core.hot.get_ram_entry_point() {
             if !scratch.ep_buf.contains(&ram_ep) {
@@ -259,7 +255,9 @@ impl HnswIndex {
             }
         }
 
-        let ef = ef.max(k);
+        // Mehr Treffer als Knoten gibt es nicht; ein beliebig großes `ef` des Aufrufers darf
+        // die Vorab-Allokation nicht bestimmen.
+        let ef = ef.max(k).min(total_nodes);
         let expand_cap = core.cold.config.m.saturating_mul(2).max(1);
         let HnswScratch {
             visited,

@@ -38,6 +38,44 @@ pub const PAGE_SLOTS: usize = 128;
 /// unbegrenzter Allokation durch einen fehlerhaften Slot (gleiche Grenze wie die HNSW-Slot-Tabelle).
 pub const MAX_SLOT_GAP: u32 = 1 << 20;
 
+/// Weist einen Slot ab, der zu weit hinter `next_slot` liegt ([`MAX_SLOT_GAP`]).
+pub(crate) fn check_slot_gap(slot: u32, next_slot: u32) -> Result<()> {
+    if slot > next_slot.saturating_add(MAX_SLOT_GAP) {
+        return Err(VectorError::InvalidInput(format!(
+            "slot {slot} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {next_slot}"
+        )));
+    }
+    Ok(())
+}
+
+/// Prüft, ob `quantize_into` diese Kalibrierung zu `code` erzeugt haben kann: Fremde Werte
+/// dürfen weder Distanzen überlaufen lassen noch den Offset-Term verfälschen (`B-377`).
+fn check_calibration(params: Sq8Params, code: &[u8]) -> Result<()> {
+    let csum = code
+        .iter()
+        .fold(0u32, |sum, &c| sum.saturating_add(u32::from(c)));
+    #[expect(clippy::cast_precision_loss, reason = "wie in `quantize_into`")]
+    let csum = csum as f32;
+    let lo = f64::from(params.lo);
+    let hi = lo + 255.0 * f64::from(params.step);
+    let max_abs = lo.abs().max(hi.abs());
+    #[expect(clippy::cast_precision_loss, reason = "Schranke, Rundung unerheblich")]
+    let dim = code.len() as f64;
+    // Halbe Reserve der Einfügegrenze (B-353): `hi` darf durch Rundung knapp darüber liegen.
+    let fits = max_abs * max_abs * dim * 16.0 <= f64::from(f32::MAX);
+    let plausible = params.step >= 0.0
+        && params.norm_sq >= 0.0
+        && params.norm_sq.is_finite()
+        && params.csum.to_bits() == csum.to_bits();
+    if fits && plausible {
+        Ok(())
+    } else {
+        Err(VectorError::InvalidInput(
+            "Sq8Params passen nicht zu den Codes".into(),
+        ))
+    }
+}
+
 /// Affine SQ8-Kalibrierung eines Vektors: `x̂ᵢ = lo + step · cᵢ`.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Sq8Params {
@@ -112,6 +150,13 @@ impl Query {
         let n = query.len() as f32;
         self.n = n;
         self.norm_sq = valid.norm_sq;
+    }
+}
+
+impl Drop for Query {
+    /// Als Anfrage dienen auch gespeicherte Vektoren (Kalibrierung): Codes nicht liegen lassen.
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.code);
     }
 }
 
@@ -529,12 +574,7 @@ impl FlatIndex {
     ) -> Result<()> {
         let vector = valid.slice;
         self.check_dimension(vector)?;
-        if slot.0 > self.next_slot.saturating_add(MAX_SLOT_GAP) {
-            return Err(VectorError::InvalidInput(format!(
-                "slot {} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {}",
-                slot.0, self.next_slot
-            )));
-        }
+        check_slot_gap(slot.0, self.next_slot)?;
         let (page_idx, off) =
             locate(slot.0).ok_or_else(|| VectorError::Index("ChunkSlot overflows usize".into()))?;
         let range = span(off, self.dimension)
@@ -557,7 +597,7 @@ impl FlatIndex {
             .ok_or_else(|| VectorError::Index("FlatIndex code range out of bounds".into()))?;
         let norm_buf;
         let stored_vec: &[f32] = if self.metric == DistanceMetric::Cosine && !store_raw {
-            norm_buf = crate::distance::l2_normalize_cosine(valid)?;
+            norm_buf = zeroize::Zeroizing::new(crate::distance::l2_normalize_cosine(valid)?);
             &norm_buf
         } else {
             vector
@@ -611,6 +651,7 @@ impl FlatIndex {
                 if new_slot == u32::MAX {
                     continue;
                 }
+                check_slot_gap(new_slot, out.next_slot)?;
                 let (dst_page_idx, dst_off) = locate(new_slot)
                     .ok_or_else(|| VectorError::Index("ChunkSlot overflows usize".into()))?;
                 let src_range = span(off, dim)
@@ -714,21 +755,8 @@ impl FlatIndex {
                 actual: code.len(),
             });
         }
-        if !params.lo.is_finite()
-            || !params.step.is_finite()
-            || !params.csum.is_finite()
-            || !params.norm_sq.is_finite()
-        {
-            return Err(VectorError::InvalidInput(
-                "Sq8Params enthalten nicht-endliche Werte".into(),
-            ));
-        }
-        if slot.0 > self.next_slot.saturating_add(MAX_SLOT_GAP) {
-            return Err(VectorError::InvalidInput(format!(
-                "slot {} liegt mehr als {MAX_SLOT_GAP} hinter dem höchsten Slot {}",
-                slot.0, self.next_slot
-            )));
-        }
+        check_calibration(params, code)?;
+        check_slot_gap(slot.0, self.next_slot)?;
         let (page_idx, off) =
             locate(slot.0).ok_or_else(|| VectorError::Index("ChunkSlot overflows usize".into()))?;
         let range = span(off, self.dimension)
@@ -1092,9 +1120,12 @@ impl FlatIndex {
         } = scratch;
         let mut gate = StopGate::new(stop);
         q.prepare(valid);
+        // Mehr als alle Vektoren gibt es nicht: `k` und `end_k` kommen ungeprüft vom Aufrufer
+        // und dürfen die Vorab-Allokation des Heaps nicht bestimmen.
+        let pool = pool.min(self.len);
         // Mit `f32` im RAM überprüft die exakte Distanz eine breitere SQ8-Vorauswahl.
         let rescore_k = if self.store_raw {
-            pool.saturating_mul(2).max(64)
+            pool.saturating_mul(2).max(64).min(self.len)
         } else {
             pool
         };

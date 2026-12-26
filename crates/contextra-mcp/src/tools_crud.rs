@@ -1,8 +1,12 @@
 use crate::protocol::McpError;
 use crate::server::McpServer;
-use crate::store_access::{doc_key, unsupported};
-use crate::validation::validate_collection_name;
-use contextra::ExpectedVersion;
+use crate::store_access::{collection_name, doc_key, unsupported};
+use crate::tools_erase::{
+    confirm_keep_derived, derived_policy, disk_check_label, parse_reason_opt, report_exceptions,
+    stage_label,
+};
+use crate::validation::{collection_arg, id_arg, validate_collection_name};
+use contextra::{EraseStage, ErasureReason, ExpectedVersion, SourceEraseOptions};
 use serde_json::{json, Value};
 
 impl McpServer {
@@ -34,7 +38,14 @@ impl McpServer {
                     )
                 })?;
                 match ae_str.to_lowercase().as_str() {
-                    "enabled" => "enabled",
+                    // Die Engine hat keine automatische Extraktion: nie als eingeschaltet
+                    // bestätigen.
+                    "enabled" => {
+                        return Err(McpError::from(unsupported(
+                            "mcp.create_collection.auto_extraction",
+                            "die Engine bietet keine automatische Extraktion",
+                        )));
+                    }
                     "disabled" => "disabled",
                     invalid => {
                         return Err(McpError::invalid_params(format!(
@@ -91,47 +102,38 @@ impl McpServer {
             .tenant_id
             .ok_or_else(|| McpError::invalid_params("tenant_id not configured on server"))?;
 
-        Err(McpError::from(unsupported(
-            "mcp.drop_collection",
-            &format!("die Engine kann Collection '{col_name}' noch nicht entfernen (FA-01)"),
-        )))
+        let reason = parse_reason_opt(args, ErasureReason::OperatorAction)?;
+        let derived = derived_policy(args)?;
+        let confirm_keep = confirm_keep_derived(args)?;
+        let opts = SourceEraseOptions {
+            soft: false,
+            reason,
+            derived,
+            confirm_keep_derived: confirm_keep,
+            ..SourceEraseOptions::default()
+        };
+
+        let col = collection_name(col_name)?;
+        let report = contextra::drop_collection(&self.db, &col, opts)
+            .await
+            .map_err(McpError::from)?;
+
+        Ok(json!({
+            "ok": report.stage == Some(EraseStage::Purged),
+            "collection": col_name,
+            "stage": report.stage.map(stage_label),
+            "chunks": report.chunks,
+            "derived_kept": report.derived_kept,
+            "exceptions": report_exceptions(&report),
+            "exceptions_unknown": report.exceptions_unknown,
+            "disk_check": report.disk_check.map(disk_check_label),
+        }))
     }
 
     /// Handler für `contextra_delete` — Löscht ein Einzel-Dokument.
     pub(crate) async fn handle_delete(&self, args: &Value) -> Result<Value, McpError> {
-        let col_name = if let Some(col_val) = args.get("collection") {
-            let s = col_val.as_str().ok_or_else(|| {
-                McpError::invalid_params("Invalid params: 'collection' must be a string")
-            })?;
-            if s.trim().is_empty() {
-                "default"
-            } else {
-                validate_collection_name(s)?;
-                s
-            }
-        } else {
-            "default"
-        };
-
-        let id = match args.get("id") {
-            Some(v) => {
-                let s = v.as_str().ok_or_else(|| {
-                    McpError::invalid_params("Invalid params: 'id' must be a string")
-                })?;
-                if s.trim().is_empty() {
-                    return Err(McpError::invalid_params("id cannot be empty"));
-                }
-                if s.len() > 256 {
-                    return Err(McpError::invalid_params(
-                        "id length exceeds limit: max 256 chars",
-                    ));
-                }
-                s
-            }
-            None => {
-                return Err(McpError::invalid_params("missing required field 'id'"));
-            }
-        };
+        let col_name = collection_arg(args)?;
+        let id = id_arg(args)?;
 
         let _tenant_id = self
             .tenant_id

@@ -68,7 +68,17 @@ harness = false
 name = "recovery_sigkill"
 harness = false
 
+[[bench]]
+name = "erasure_chain"
+harness = false
+
+[[bench]]
+name = "ingest_e2e"
+harness = false
+
 [dev-dependencies]
+contextra = { workspace = true }
+contextra-ingest = { path = "../../crates/contextra-ingest" }
 contextra-testkit = { workspace = true }
 criterion = { workspace = true }
 redb = "2"

@@ -57,8 +57,8 @@ from bench_lib import (  # noqa: E402
 
 ALL_SUITES = ["static", "fsync", "stress", "loom", "miri", "asan", "tsan", "fuzz"]
 STRESS_FEATURES = ("fault-injection", "test-hooks", "inspect")
-LOOM_CRITICAL = {"mvcc", "store", "engine", "graph"}
-TSAN_CRATES = {"store", "engine", "mvcc", "vector", "graph"}
+LOOM_CRITICAL = {"store", "engine", "testkit"}  # Workspace-Crates mit Loom-Modellen (vgl. bench_all.py)
+TSAN_CRATES = {"store", "engine", "vector"}
 
 FSYNC_TRACE_LINE = re.compile(
     r"^\s*(?:\[pid\s+\d+\]\s+|\d+\s+)?"
@@ -213,11 +213,23 @@ def hygiene_snapshot() -> dict:
     return {"klasse": klasse, "gruende": degraded}
 
 
+def waehle_crates(alle: list, only: Optional[str]) -> tuple[list, list]:
+    """Waehlt Workspace-Crates nach --crates/--only. Liefert (Auswahl, unbekannte Namen); Namen mit oder ohne 'contextra-'."""
+    if not only:
+        return list(alle), []
+    gewuenscht = [x.strip() for x in only.split(",") if x.strip()]
+    kurz = {short_crate_name(c) for c in alle}
+    unbekannt = sorted({x for x in gewuenscht if short_crate_name(x) not in kurz and x not in alle})
+    wanted = {short_crate_name(x) for x in gewuenscht}
+    sel = [c for c in alle if short_crate_name(c) in wanted or c in gewuenscht]
+    return sel, unbekannt
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Feingranularer Audit-, Static-, Fsync-, Stress- & Deep-Check-Runner")
     ap.add_argument("--root", default=".")
     ap.add_argument("--suites", default="static,fsync", help=f"Kommagetrennt aus {','.join(ALL_SUITES)}")
-    ap.add_argument("--crates", "--only", dest="only", help="Crates (Kurznamen, z. B. store,vector,mvcc)")
+    ap.add_argument("--crates", "--only", dest="only", help="Crates (Kurznamen, z. B. store,vector)")
     ap.add_argument("--profil", choices=["smoke", "laptop", "standard"], default="laptop")
     ap.add_argument("--stress-runner", choices=["auto", "nextest", "cargo"], default="auto")
     ap.add_argument("--stress-fast-build", dest="stress_fast_build", action="store_true", default=None)
@@ -259,8 +271,14 @@ def main() -> int:
     pkgs = ws["pkgs"]
     target_dir = ws["target_dir"]
     all_crates = sorted(pkgs)
-    crates_f = {short_crate_name(x.strip()) for x in args.only.split(",") if x.strip()} if args.only else None
-    sel_crates = [c for c in all_crates if not crates_f or short_crate_name(c) in crates_f or c in crates_f]
+    sel_crates, unbekannt = waehle_crates(all_crates, args.only)
+    if unbekannt:
+        print(f"Fehler: --crates nennt unbekannte Crates {unbekannt}. Bekannt: {[short_crate_name(c) for c in all_crates]}",
+              file=sys.stderr)
+        return 2
+    if not sel_crates:
+        print("Fehler: --crates ergibt keine Crates, es gibt nichts zu pruefen", file=sys.stderr)
+        return 2
 
     has_nextest = shutil.which("cargo-nextest", path=env.get("PATH")) is not None
     stress_runner = ("nextest" if has_nextest else "cargo") if args.stress_runner == "auto" else args.stress_runner
@@ -636,6 +654,9 @@ def main() -> int:
     _write_outputs(outdir, root, meta, steps, clippy_rows)
     bad = [s for s in steps if s["status"] in ("FAIL", "TIMEOUT", "UNGUELTIG", "ABGEBROCHEN")]
     print(f"\nFertig in {meta['duration_min']} min. Schritte={len(steps)}, rot={len(bad)} -> {outdir}/summary.md")
+    if not steps and not meta.get("abbruchgrund"):
+        print("Fehler: Auswahl ergibt 0 Schritte (Suites/Crates passen nicht), nichts gemessen", file=sys.stderr)
+        return 1
     return 1 if (bad or meta.get("abbruchgrund")) else 0
 
 

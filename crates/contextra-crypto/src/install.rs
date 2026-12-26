@@ -45,14 +45,23 @@ impl InstallKey {
     pub fn load_or_create(vfs: &dyn Vfs, dir: &Path) -> Result<Self> {
         let path = dir.join(INSTALL_KEY_FILE);
         if vfs.exists(&path)? {
-            let bytes = Zeroizing::new(vfs.read(&path)?);
-            let key: [u8; KEY_LEN] = bytes.as_slice().try_into().map_err(|_| {
+            let wrong_len = |len: u64| {
                 CryptoError::InvalidInput(format!(
-                    "{INSTALL_KEY_FILE} hat {} statt {KEY_LEN} Byte",
-                    bytes.len()
+                    "{INSTALL_KEY_FILE} hat {len} statt {KEY_LEN} Byte"
                 ))
-            })?;
-            return Ok(Self(Zeroizing::new(key)));
+            };
+            // Länge vor dem Lesen: Wer die Datei schreiben kann, bestimmte sonst den Speicher.
+            let len = vfs.len(&path)?;
+            if u64::try_from(KEY_LEN) != Ok(len) {
+                return Err(wrong_len(len));
+            }
+            let bytes = Zeroizing::new(vfs.read(&path)?);
+            if bytes.len() != KEY_LEN {
+                return Err(wrong_len(u64::try_from(bytes.len()).unwrap_or(u64::MAX)));
+            }
+            let mut key = Zeroizing::new([0u8; KEY_LEN]);
+            key.copy_from_slice(&bytes);
+            return Ok(Self(key));
         }
         let mut key = Zeroizing::new([0u8; KEY_LEN]);
         crate::zufall::fuellen(key.as_mut_slice())?;
@@ -127,12 +136,10 @@ impl InstallKey {
         epoch_mac.update(COMMIT_EPOCH_DOMAIN);
         epoch_mac.update(&commit_epoch.to_le_bytes());
         let mut epoch_raw = epoch_mac.finalize().into_bytes();
-        let epoch_key_arr: [u8; 32] = epoch_raw
-            .as_slice()
-            .try_into()
-            .map_err(|_| CryptoError::Crypto("Commit-Epoch-Schlüssellänge".to_string()))?;
+        // Direkt in den Schutzpuffer: Ein Zwischenarray bliebe ungenullt auf dem Stack.
+        let mut epoch_key = Zeroizing::new([0u8; 32]);
+        epoch_key.copy_from_slice(&epoch_raw);
         epoch_raw.as_mut_slice().zeroize();
-        let epoch_key = Zeroizing::new(epoch_key_arr);
 
         let mut sub_mac = <Hmac<Sha256> as Mac>::new_from_slice(epoch_key.as_slice())
             .map_err(|e| CryptoError::Crypto(format!("Proof-Subject-Hash-MAC: {e}")))?;

@@ -4,7 +4,7 @@ use crate::io::MAX_SEARCH_QUERY_BYTES;
 use crate::protocol::McpError;
 use crate::server::McpServer;
 use crate::store_access::key_to_string;
-use crate::validation::validate_collection_name;
+use crate::validation::collection_arg;
 use contextra::{RecallOptions, SearchQuery};
 use contextra_types::MAX_SEARCH_K;
 use serde_json::{json, Map, Value};
@@ -13,24 +13,6 @@ use serde_json::{json, Map, Value};
 const MAX_RECALL_BUDGET_TOKENS: u64 = 32_768;
 /// Obergrenze für Chunks je Dokument.
 const MAX_RECALL_CHUNKS_PER_DOC: u64 = 32;
-
-/// Liest `collection` (Default `default`) und validiert den Namen.
-fn collection_arg(args: &Value) -> Result<&str, McpError> {
-    match args.get("collection") {
-        None => Ok("default"),
-        Some(v) => {
-            let s = v.as_str().ok_or_else(|| {
-                McpError::invalid_params("Invalid params: 'collection' must be a string")
-            })?;
-            if s.trim().is_empty() {
-                Ok("default")
-            } else {
-                validate_collection_name(s)?;
-                Ok(s)
-            }
-        }
-    }
-}
 
 /// Liest eine optionale positive Ganzzahl und begrenzt sie auf `max`.
 fn capped_usize_arg(args: &Value, key: &str, default: usize, max: u64) -> Result<usize, McpError> {

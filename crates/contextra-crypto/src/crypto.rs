@@ -43,10 +43,6 @@ pub fn hkdf_expand(prk: &[u8], info: &[u8], out: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
-/// Zentraler kryptographischer Schlüsselmanager für symmetrische Verschlüsselung.
-///
-/// Hält den Master-Key im RAM, leitet per HKDF-Expand datei- und mandantenspezifische
-/// Teilschlüssel ab und kapselt symmetrische AEAD-Ver- und Entschlüsselung.
 /// Parameter der Passphrase-Ableitung (AU-S01), im Klartext in `keys.hdr` abgelegt (I-CRY-4).
 ///
 /// Format (20 Byte): `b"CKDF"`, Version `1`, Algorithmus `1` (Argon2id), 2 Byte reserviert (0),
@@ -223,12 +219,17 @@ impl std::fmt::Debug for SecretString {
 /// Reine Rechengröße im Speicher; das Plattenformat von `keys.hdr` liegt in `keys_file.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeysHeader {
-    /// Zufälliges Salt (mindestens 8 Byte, siehe [`KeyManager::open`]).
+    /// Zufälliges Salt (16 bis 10000 Byte, siehe [`KeyManager::open`]).
     pub salt: Vec<u8>,
     /// Argon2id-Kosten.
     pub params: KdfParams,
 }
 
+/// Zentraler Schlüsselmanager für symmetrische Verschlüsselung.
+///
+/// Hält einen 32-Byte-Schlüssel im RAM, leitet per HKDF-Expand datei- und zweckgebundene
+/// Teilschlüssel ab und kapselt AEAD-Ver- und Entschlüsselung. Der Nonce-Zähler gehört zur
+/// Instanz; absichtlich ohne `Clone`.
 pub struct KeyManager {
     pub(crate) key: Zeroizing<[u8; 32]>,
     pub(crate) cipher: Aes256GcmSiv,
@@ -399,8 +400,11 @@ impl KeyManager {
         Ok((ciphertext, nonce_bytes))
     }
 
-    /// Entschlüsselt mit 12-Byte-Nonce. Jede Fehlerursache ist `IntegrityViolation` (kein Detailtext, CG-06).
-    /// Decrypts a block of data using a full 12-byte nonce.
+    /// Entschlüsselt mit 12-Byte-Nonce. Jede Fehlerursache ist `IntegrityViolation` (kein
+    /// Detailtext, CG-06).
+    ///
+    /// # Errors
+    /// `IntegrityViolation`.
     pub fn decrypt_auto_nonce(&self, ciphertext: &[u8], nonce_bytes: &[u8; 12]) -> Result<Vec<u8>> {
         let cipher = &self.cipher;
         let nonce = Nonce::from_slice(nonce_bytes);

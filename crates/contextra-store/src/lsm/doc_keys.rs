@@ -784,6 +784,10 @@ pub(super) async fn collect_orphan_deks(ctx: OrphanDekScan<'_>) -> Result<u64> {
         live.insert(document_id(&store_id, tenant, col, doc_key));
     }
 
+    // 3a-bis. Aktive Legal Holds (`AP4`): Dokument-DEK eines gehaltenen Dokuments niemals als
+    // verwaist abräumen.
+    live.extend(ctx.erasure.held_doc_dek_hashes().await);
+
     // 3b. Offene und abgeschlossene Erasure-Jobs (`Exact`-Regeln).
     let completed_plans = ctx.erasure.completed_plans().await;
     for scope in open_jobs

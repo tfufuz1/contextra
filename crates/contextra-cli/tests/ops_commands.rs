@@ -27,6 +27,9 @@ fn help_lists_new_commands() {
     let text = String::from_utf8_lossy(&out.stdout);
     for needle in [
         "contextra doctor",
+        "contextra drop-collection",
+        "contextra erase-tenant",
+        "--confirm-keep-derived",
         "contextra purge",
         "contextra verify-proof",
         "--proof-out",
@@ -523,4 +526,173 @@ fn t10_cli_verify_proof_besteht_und_lehnt_manipulation_mit_exit_8_ab() {
         &wrong_sid,
     ]);
     assert_eq!(bad_sid.status.code(), Some(8), "{bad_sid:?}");
+}
+
+/// `AP6`: `contextra drop-collection` entfernt eine benannte Collection physisch (und schützt
+/// `"default"`), `contextra erase-tenant` entfernt den gesamten Mandanten inkl. `"default"`.
+#[test]
+fn ap6_cli_drop_collection_und_erase_tenant() {
+    let data = tempfile::tempdir().unwrap();
+    let docs_def = tempfile::tempdir().unwrap();
+    let docs_prj = tempfile::tempdir().unwrap();
+    std::fs::write(
+        docs_def.path().join("def.txt"),
+        "kanarie-cli-default-ap6-1010",
+    )
+    .unwrap();
+    std::fs::write(
+        docs_prj.path().join("prj.txt"),
+        "kanarie-cli-projekte-ap6-2020",
+    )
+    .unwrap();
+    let d = data.path().to_str().unwrap();
+
+    assert!(run(&[
+        "ingest",
+        docs_def.path().to_str().unwrap(),
+        "--collection",
+        "default",
+        "--data-dir",
+        d,
+        "--embedder",
+        "none",
+    ])
+    .status
+    .success());
+    assert!(run(&[
+        "ingest",
+        docs_prj.path().to_str().unwrap(),
+        "--collection",
+        "projekte",
+        "--data-dir",
+        d,
+        "--embedder",
+        "none",
+    ])
+    .status
+    .success());
+
+    // `"default"` darf nicht einzeln gedroppt werden -> Exit 2 (InvalidInput).
+    let drop_def = run(&["drop-collection", "default", "--data-dir", d]);
+    assert_eq!(drop_def.status.code(), Some(2), "{drop_def:?}");
+
+    // `drop-collection projekte` -> Exit 0, Bytes weg, `"default"` bleibt intakt.
+    let drop_prj = run(&[
+        "drop-collection",
+        "projekte",
+        "--reason",
+        "operator_action",
+        "--data-dir",
+        d,
+        "--json",
+    ]);
+    assert_eq!(drop_prj.status.code(), Some(0), "{drop_prj:?}");
+    let prj_json: Value = serde_json::from_slice(&drop_prj.stdout).unwrap();
+    assert_eq!(prj_json["stage"], "Purged", "{prj_json}");
+    assert_ne!(prj_json["disk_check"], "sample_clean", "{prj_json}");
+
+    let scan_prj = run(&[
+        "verify-erased",
+        "--bytes",
+        "kanarie-cli-projekte-ap6-2020",
+        "--data-dir",
+        d,
+    ]);
+    assert_eq!(scan_prj.status.code(), Some(0), "{scan_prj:?}");
+
+    let search_def = run(&[
+        "search",
+        "kanarie-cli-default-ap6-1010",
+        "--collection",
+        "default",
+        "--data-dir",
+        d,
+        "--embedder",
+        "none",
+        "--json",
+    ]);
+    assert!(search_def.status.success(), "{search_def:?}");
+    let hits: Value = serde_json::from_slice(&search_def.stdout).unwrap();
+    assert_eq!(hits["results"].as_array().unwrap().len(), 1, "{hits}");
+
+    // `erase-tenant` entfernt auch `"default"` vollständig.
+    let tenant = run(&[
+        "erase-tenant",
+        "--reason",
+        "tenant_offboarding",
+        "--data-dir",
+        d,
+        "--json",
+    ]);
+    assert_eq!(tenant.status.code(), Some(0), "{tenant:?}");
+    let tenant_json: Value = serde_json::from_slice(&tenant.stdout).unwrap();
+    assert_eq!(tenant_json["stage"], "Purged", "{tenant_json}");
+    assert_ne!(tenant_json["disk_check"], "sample_clean", "{tenant_json}");
+
+    let scan_def = run(&[
+        "verify-erased",
+        "--bytes",
+        "kanarie-cli-default-ap6-1010",
+        "--data-dir",
+        d,
+    ]);
+    assert_eq!(scan_def.status.code(), Some(0), "{scan_def:?}");
+}
+
+/// `B-765`: `--keep-derived` ohne `--confirm-keep-derived` scheitert mit Exit `10`
+/// (`EXIT_POLICY`); mit `--confirm-keep-derived` gelingt der Aufruf.
+#[test]
+fn b765_cli_keep_derived_erfordert_bestaetigung() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let file = docs.path().join("a.txt");
+    std::fs::write(&file, "kanarie-b765-cli-keep-derived").unwrap();
+    let d = data.path().to_str().unwrap();
+    let s = docs.path().to_str().unwrap();
+    ingest(d, s);
+    let source = std::fs::canonicalize(&file).unwrap();
+    let source_str = source.to_str().unwrap();
+
+    // 1. `erase --keep-derived` ohne `--confirm-keep-derived` -> Exit 10 (PolicyViolation).
+    let no_confirm = run(&["erase", source_str, "--keep-derived", "--data-dir", d]);
+    assert_eq!(no_confirm.status.code(), Some(10), "{no_confirm:?}");
+    assert!(
+        String::from_utf8_lossy(&no_confirm.stderr).contains("confirm_keep_derived"),
+        "{no_confirm:?}"
+    );
+
+    // 2. `drop-collection` und `erase-tenant` mit `--keep-derived` ohne Bestätigung -> Exit 10.
+    let drop_no_confirm = run(&[
+        "drop-collection",
+        "andere",
+        "--keep-derived",
+        "--data-dir",
+        d,
+    ]);
+    assert_eq!(
+        drop_no_confirm.status.code(),
+        Some(10),
+        "{drop_no_confirm:?}"
+    );
+
+    let tenant_no_confirm = run(&["erase-tenant", "--keep-derived", "--data-dir", d]);
+    assert_eq!(
+        tenant_no_confirm.status.code(),
+        Some(10),
+        "{tenant_no_confirm:?}"
+    );
+
+    // 3. `erase --keep-derived --confirm-keep-derived` -> Exit 0.
+    let ok = run(&[
+        "erase",
+        source_str,
+        "--keep-derived",
+        "--confirm-keep-derived",
+        "--data-dir",
+        d,
+        "--json",
+    ]);
+    assert_eq!(ok.status.code(), Some(0), "{ok:?}");
+    let v: Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(v["stage"], "purged", "{v}");
 }

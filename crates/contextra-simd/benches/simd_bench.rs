@@ -31,6 +31,11 @@ use contextra_simd::dispatch::{
 use contextra_simd::kernels::scalar::{
     cosine_distance_scalar, dot_product_scalar, euclidean_distance_scalar,
 };
+use contextra_simd::{
+    batch_dot_u8_i8_x4, batch_dot_u8_u8_x4, canonical_distance_f64, cosine_parts_f32_u8_scaled,
+    cosine_parts_u8_u8_scaled, cosine_similarity_parts_u8, euclidean_distance_sq_f32_u8,
+    validate_and_norm_sq, KernelMetric,
+};
 use simsimd::SpatialSimilarity;
 use std::process::ExitCode;
 
@@ -205,7 +210,90 @@ fn bench_simd_distances(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_simd_distances);
+/// Kerne des SQ8-Suchpfads und der Einfügegrenze (B-260), so wie `contextra-vector` sie ruft.
+/// Durchsatz in Elementen je Aufruf; die Batches zählen alle vier Vektoren.
+fn bench_search_path_kernels(c: &mut Criterion) {
+    let mut group = c.benchmark_group("search_path_kernels");
+
+    for dim in [384usize, 768, 1024] {
+        let f_a: Vec<f32> = (0..dim).map(|i| (i as f32) * 0.01 + 0.1).collect();
+        let f_b: Vec<f32> = (0..dim).map(|i| ((i + 1) as f32) * 0.01 + 0.2).collect();
+        let code_a: Vec<u8> = (0..dim).map(|i| (i % 256) as u8).collect();
+        let code_b: Vec<u8> = (0..dim).map(|i| ((i * 7 + 3) % 256) as u8).collect();
+        let query_i8: Vec<i8> = (0..dim).map(|i| ((i % 255) as i16 - 127) as i8).collect();
+        let scales = vec![1.0f32 / 255.0; dim];
+        let mins = vec![-0.5f32; dim];
+        let four = [code_a.as_slice(), &code_b, &code_a, &code_b];
+
+        group.throughput(Throughput::Elements(4 * dim as u64));
+        group.bench_function(BenchmarkId::new("batch_dot_u8_u8_x4", dim), |b| {
+            let mut out = [0u32; 4];
+            b.iter(|| {
+                batch_dot_u8_u8_x4(black_box(&code_a), black_box(four), &mut out)
+                    .expect("valid bench");
+                black_box(out)
+            })
+        });
+        group.bench_function(BenchmarkId::new("batch_dot_u8_i8_x4", dim), |b| {
+            let mut out = [0i32; 4];
+            b.iter(|| {
+                batch_dot_u8_i8_x4(black_box(&query_i8), black_box(four), &mut out)
+                    .expect("valid bench");
+                black_box(out)
+            })
+        });
+
+        group.throughput(Throughput::Elements(dim as u64));
+        group.bench_function(BenchmarkId::new("cosine_similarity_parts_u8", dim), |b| {
+            b.iter(|| {
+                cosine_similarity_parts_u8(black_box(&code_a), black_box(&code_b))
+                    .expect("valid bench")
+            })
+        });
+        group.bench_function(BenchmarkId::new("euclidean_sq_f32_u8", dim), |b| {
+            b.iter(|| {
+                euclidean_distance_sq_f32_u8(
+                    black_box(&f_a),
+                    black_box(&code_a),
+                    black_box(&scales),
+                    black_box(&mins),
+                )
+            })
+        });
+        group.bench_function(BenchmarkId::new("cosine_parts_f32_u8_scaled", dim), |b| {
+            b.iter(|| {
+                cosine_parts_f32_u8_scaled(
+                    black_box(&f_a),
+                    black_box(&code_a),
+                    black_box(&scales),
+                    black_box(&mins),
+                )
+            })
+        });
+        group.bench_function(BenchmarkId::new("cosine_parts_u8_u8_scaled", dim), |b| {
+            b.iter(|| {
+                cosine_parts_u8_u8_scaled(
+                    black_box(&code_a),
+                    black_box(&code_b),
+                    black_box(&scales),
+                    black_box(&mins),
+                )
+            })
+        });
+        group.bench_function(BenchmarkId::new("validate_and_norm_sq", dim), |b| {
+            b.iter(|| validate_and_norm_sq(black_box(&f_a)))
+        });
+        group.bench_function(BenchmarkId::new("canonical_cosine_f64", dim), |b| {
+            b.iter(|| {
+                canonical_distance_f64(black_box(&f_a), black_box(&f_b), KernelMetric::Cosine)
+            })
+        });
+    }
+
+    group.finish();
+}
+
+criterion_group!(benches, bench_simd_distances, bench_search_path_kernels);
 
 fn main() -> ExitCode {
     // Nur `cargo bench` übergibt `--bench`; `cargo test --all-targets` misst nicht.

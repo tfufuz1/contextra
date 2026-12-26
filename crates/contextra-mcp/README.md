@@ -13,7 +13,7 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 ## Features
 - `test-utils`: Hilfsmittel für Tests
 
-## Verfügbare Tools (14 Tools in drei Rechte-Stufen)
+## Verfügbare Tools (15 Tools in drei Rechte-Stufen)
 - **Lesen (Standard):**
   - `contextra_search`: Hybride semantische Suche (Vektor + Text)
   - `contextra_recall`: Kontext-Packer mit Belegrahmen
@@ -27,10 +27,11 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
   - `contextra_upsert`: Dokument idempotent einfügen oder aktualisieren
   - `contextra_delete`: Dokument logisch ausblenden (`Retired`; die Bytes bleiben liegen, auch nach einer Verdichtung, bis `contextra_erase` mit `await=purged` sie entfernt)
   - `contextra_compact`: Zurückgezogene Einträge verdichten
-  - `contextra_create_collection`: Neue Kollektion anlegen
-  - `contextra_drop_collection`: noch nicht unterstützt, meldet einen Fehler und löscht nichts
+  - `contextra_create_collection`: Neue Kollektion anlegen (`auto_extraction: "enabled"` wird abgewiesen)
+  - `contextra_drop_collection`: Gesamte Kollektion (außer `default`) physisch entfernen (`confirm: true`, bei `derived: "keep"` zusätzlich `confirm_keep_derived: true`)
 - **Physisches Löschen (`--allow-erase` + `confirm: true`):**
-  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`Purged`). `state` ist `null`, sobald ein Dokument scheitert; `derived` (`reject`/`cascade`/`keep`) entscheidet über abgeleitete Dokumente, `exceptions` nennt die Ausnahmen aus dem Siegel. Keine Kryptolöschung, kein signierter Beleg; Grenzen: [`docs/BETRIEB-LOESCHUNG.md`](../../docs/BETRIEB-LOESCHUNG.md). Einschaltbar über `--allow-write --allow-erase` (in `contextra mcp` und `contextra-mcp-server`)
+  - `contextra_erase`: Physische Bereinigung aktiver Dateien im `data_dir` (`scope: document|collection|tenant`; `await`: `purged` als Standard, `crypto_erased` für Kryptolöschung in verschlüsselten Stores, `accepted|gated` für Ausblenden). `state` ist `null`, sobald ein Dokument scheitert; `derived` (`reject`/`cascade`/`keep`, bei `keep` mit `confirm_keep_derived: true`) entscheidet über abgeleitete Dokumente, `exceptions` nennt die Ausnahmen aus dem Siegel. Grenzen: [`docs/BETRIEB-LOESCHUNG.md`](../../docs/BETRIEB-LOESCHUNG.md). Einschaltbar über `--allow-write --allow-erase` (in `contextra mcp` und `contextra-mcp-server`)
+  - `contextra_purge`: Physische Bereinigung aller zuvor logisch gelöschten Dokumente, überschriebenen Fassungen und abgelaufenen Löschbelege über alle Kollektionen (`--allow-write --allow-erase` + `confirm: true`, `B-810`)
 
 (`contextra_forget` wurde entfernt; vgl. `test_contextra_forget_removed_and_rejected`.)
 
@@ -40,7 +41,14 @@ Model Context Protocol (MCP) Server über stdio/JSON-RPC 2.0 für Contextra.
 - `contextra_delete` antwortet mit `stage: "retired"`; `contextra_erase` nennt `disk_check` (`sample_clean` = Stichprobe ohne Fund).
 - `CONTEXTRA_MCP_ALLOW_WRITE`: Steuert Schreibberechtigungen (`1`, `true`, `yes`). Standardmäßig `false` (Nur-Lese-Modus).
 - `CONTEXTRA_MCP_QUARANTINE_POLICY`: `strict` (Standard), `flag_only`, `escalate`; unbekannte Werte gelten als `strict`.
+- Audit-Protokoll (`escalate`): Dokument-IDs stehen weder in der Datei noch auf stderr im Klartext, sondern als schlüsselbasierter MAC (`kb3:…`, BLAKE3 keyed). Der Schlüssel (32 Byte, 0600) entsteht neben dem Log als `<log>.key` oder an `CONTEXTRA_MCP_AUDIT_KEY_FILE`; ist er beschädigt, zu offen oder nicht anlegbar, startet der Server nicht. Ohne Log und Schlüsselpfad steht `withheld` statt der ID. Wer Schlüssel und Log liest, kann vermutete IDs nachrechnen (Pseudonymisierung). Erzeugen lässt sich der Schlüssel nur unter Unix. Einträge früherer Versionen bleiben im Klartext; der Start warnt davor.
 - `CONTEXTRA_MCP_INJECTION_CONFIG` (JSON), `CONTEXTRA_MCP_PATTERNS_FILE` (JSON-Liste), `CONTEXTRA_MCP_SECURITY_LOG`: Ist eine benannte Datei nicht lesbar oder ungültig, startet der Server nicht.
+
+## Grenzen je Aufruf
+- Eingabezeile höchstens 4 MiB, Batch höchstens 100 Anfragen; ab 32 MiB gesammelter Antworten werden weitere Anfragen eines Batches nicht ausgeführt (Fehler `-32000`).
+- Das Zeitlimit (5 s) gilt nur für lesende Werkzeuge. Schreib- und Löschaufträge laufen zu Ende, damit ihr Ausgang nie offen bleibt.
+- `SIGTERM` und `SIGINT` beenden den Server nach der laufenden Anfrage mit `close()`.
+- Unbekannte Argumente von `contextra-mcp-server` und falsch getypte Werkzeugargumente (`collection`, `metadata`, `arguments`) sind Fehler.
 
 ## Bekannte Grenzen
 - [V] Ein Nur-Lese-Betrieb ist per vorhandener Konfiguration bereits vollständig vorgesehen und aktiv:
@@ -68,7 +76,7 @@ let policy = SandboxPolicy {
     allow_cloud_egress: false,
     max_execution_ms: 1000,
 };
-let sandbox = McpSandbox::new(policy).expect("sandbox");
+let sandbox = McpSandbox::new(policy);
 
 // 2. JSON-RPC Request verarbeiten
 let ping_req = JsonRpcRequest {

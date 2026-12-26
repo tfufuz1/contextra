@@ -12,7 +12,7 @@ pub enum BreakerStatus {
     Closed,
     /// Schutzschaltung aktiv: Anfragen werden fail-closed abgewiesen.
     Open,
-    /// Probebetrieb: Eine begrenzte Anzahl an Probe-Anfragen wird zugelassen.
+    /// Probebetrieb: Anfragen laufen wieder durch; der erste Fehlschlag öffnet erneut.
     HalfOpen,
 }
 

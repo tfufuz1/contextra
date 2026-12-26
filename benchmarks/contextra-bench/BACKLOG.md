@@ -10,6 +10,12 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
+| `B-1081` | P2 | Messlücken: `drop_collection`, `erase_tenant`, `resume_erasures` und `verify_erased` haben kein Messziel, `erase` nur die Phase in `scale-100k`; `competitive_kv` prüft gelesene Treffer nicht (fehlende Schlüssel würden mitgemessen); Drosselerkennung steht doppelt in `r1.rs` und `storebench/measure.rs` (gehört nach `contextra-sys`); `tools/bench` wertet `invalid_reasons`, `found_after` und `written_per_disk_byte` noch nicht aus. | — | — | Statisch geprüft |
+| `B-1076` | P1 | `AB-6` (`D-207`) in `scale-100k`: `written_per_disk_byte` (proc/Gerät/cgroup) und Positiv-/Negativkontrolle `found_before`/`found_after` (`src/bin/scale_100k.rs`, `tests/scale_100k_smoke.rs`). Code aus `wt/prod-bench` (`a67a88906`) übernommen; wartet auf zentrale `cargo test`/`clippy`-Prüfung. | — | — | Statisch geprüft |
+| `B-1077` | P1 | `engine_harness.rs:BenchStore::erase` prüft `EraseOutcome.stage` gegen das verlangte `AwaitLevel` (`stage_reached` + Unit-Test). Code aus `wt/prod-bench` (`a67a88906`) übernommen; wartet auf zentrale `cargo test`/`clippy`-Prüfung. | — | — | Statisch geprüft |
+| `B-1078` | P1 | Regressions-Gate geschlossen: fehlende Baseline rot ohne Neuanlage (`regression_gate.rs`), leere Baseline und geringere Fallzahl rot (`compare.rs`), unbekannte/wertlose Argumente in `compare-baseline` abgelehnt (`tests/compare_baseline_test.rs`). Code aus `wt/prod-bench` (`a67a88906`) übernommen; wartet auf zentrale `cargo test`/`clippy`-Prüfung. | — | — | Statisch geprüft |
+| `B-1079` | P2 | `contextra-bench` lehnt unbekannte Argumente und `--ann`/`--beir`/`--de-mini` ohne Feature `external-benchmarks` ab (`src/main.rs:check_args`). Code aus `wt/prod-bench` (`a67a88906`) übernommen; wartet auf zentrale `cargo test`/`clippy`-Prüfung. | — | — | Statisch geprüft |
+| `B-1080` | P1 | `r1-measure` und `scale-100k` erfassen Drosselung und Swap über `HostGuard` (`r1.rs`, `block_io_geraet.rs`); `drop_page_cache_dir` ruft `sync_all` vor `DONTNEED`; `scale-100k` bricht bei unlesbarem RSS/PSS ab. Code aus `wt/prod-bench` (`a67a88906`) übernommen (`parse_nice` ohne `.ok()`); wartet auf zentrale `cargo test`/`clippy`-Prüfung. | — | — | Statisch geprüft |
 | `B-1075` | P2 | **Rest der Messfehler-Durchsicht:** (a) Die Criterion-Ziele der Crates (`crates/*/benches`) sind nur stichprobenweise geprüft. (b) `ann_benchmarks`: dass QPS nur die Suchzeit zählt, belegt kein Test. (c) `r1-measure` meldet `page_cache_dropped: false`, obwohl `drop_page_cache_dir` (nur `fadvise`, unbewiesen) vorher läuft. (d) `bench_verify.py` zählt `SKIPPED` (z. B. fehlendes `strace`) nicht als Lücke im Exit-Code. | — | — | Statisch geprüft |
 | `B-1074` | P3 | `contextra-store/benches/lsm_concurrency_bench.rs:bench_lsm_open_close` misst Öffnen und `drop`, nicht `close`, trotz des Namens `lsm_open_close`. Der in `D-207`/`D-184` genannte Vergleichswert (15,0 ms) hängt an dieser Messart: erst mit der nächsten Messung umstellen (`close().await` innerhalb der Uhr) oder umbenennen. | `B-1072` | `B-1063` | Statisch geprüft |
 | `B-1073` | P2 | **Bench-Harness erledigt (FB-12, FB-16, FB-17); offene Laufzeit-/Hardware-Evidenzlücken (FB-18):** **Erledigt:** `testparse._strip_cfg_test_blocks` springt über Strings/Raw-Strings/Chars/Kommentare (0 Fehlalarme auf `infer-http`, FB-12); `FEATURE_BUILD_FAIL`-Fallback in `tools/bench/bench_all.py` greift nicht mehr bei `error[E`/`required-features` (FB-16); `probe_rustc_vv` + `collect_meta`/`write_env` in `tools/bench/bench_all.py` protokollieren `rustc -vV` separat für `stable`/Standard-Toolchain und `nightly` (`ctx.nightly`, mit Fehlerhandling ohne Absturz) in `env.txt` (FB-17). **Offen (reine Hardware-/Laufzeit-Evidenz, FB-18):** Criterion `n ≥ 5` auf ruhigem Gerät, `RLIMIT_MEMLOCK`-Nachweis, Thermik-Pausen unter Last, Miri/TSan `PARTIAL` (20 min), Loom-Modelle, Hybrid-Recall mit echten Embeddings. | — | `D-208`, `D-211` | Statisch geprüft |
@@ -64,20 +70,3 @@ Ebenfalls offen und ohne feste Reihenfolge: `B-1061` (`cargo bench --locked -p c
 - Lokale Läufe einzeln über `tools/cc/iso.sh` starten. `/tmp` ist ein tmpfs und zählt als RAM: keine Cargo-Targets und keine großen Testdaten dort ablegen.
 
 Wissen zu `RESERVE` und vollem Datenträger steht nur noch im Backlog von [`contextra-store`](../../crates/contextra-store/BACKLOG.md).
-
-## Abgebrochene Prüfwelle 2026-12-26
-
-Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-bench` (`a67a88906`, Worktree `../contextra-wt/prod-bench`), **nicht in `main`**. Mitten in der Arbeit abgebrochen (contextra-bench und storebench).
-
-Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
-
-Befunde aus dieser Welle, für `main` offen:
-
-| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
-| --- | --- | --- | --- | --- | --- |
-| `B-1081` | P2 | Messlücken: `drop_collection`, `erase_tenant`, `resume_erasures` und `verify_erased` haben kein Messziel, `erase` nur die Phase in `scale-100k`; `competitive_kv` prüft gelesene Treffer nicht (fehlende Schlüssel würden mitgemessen); Drosselerkennung steht doppelt in `r1.rs` und `storebench/measure.rs` (gehört nach `contextra-sys`); `tools/bench` wertet `invalid_reasons`, `found_after` und `written_per_disk_byte` noch nicht aus. | — | — | Statisch geprüft |
-| `B-1076` | P1 | `AB-6` (`D-207`) ohne Messziel: `scale-100k` misst nur die Löschdauer, nicht die geschriebenen Bytes (Grenze 3× Bestand, `B-590`) und nicht, ob Gelöschtes noch auffindbar ist. | — | — | Statisch geprüft |
-| `B-1077` | P1 | `engine_harness.rs:BenchStore::erase` verwirft `EraseOutcome.stage`: Eine Löschung unterhalb `Purged` wird als `Purged` gemessen. | — | — | Statisch geprüft |
-| `B-1078` | P1 | Regressions-Gate offen: `regression_gate.rs` besteht bei fehlender Baseline und schreibt sie neu; leere Baseline (`{}`) und weniger Fälle als die Baseline bestehen; `compare-baseline` ignoriert unbekannte oder wertlose Argumente. | — | — | Statisch geprüft |
-| `B-1079` | P2 | `contextra-bench --ann/--beir/--de-mini` läuft ohne Feature `external-benchmarks` still die Standardsuite und endet mit Exit 0. | — | — | Statisch geprüft |
-| `B-1080` | P1 | `r1-measure` und `scale-100k` melden gedrosselte Läufe und Swap nicht (`--r1-bestaetigt` unter `iso.sh` ergäbe „Ziel erreicht“); `drop_page_cache_dir` verwirft schmutzige Seiten nicht (kein `sync` vor `DONTNEED`); `scale-100k` meldet unlesbares RSS/PSS als 0. | — | — | Statisch geprüft |

@@ -436,15 +436,92 @@ impl HoldCoordinator {
         }
     }
 
+    /// Entscheidet atomar unter derselben Sperre für ein bereits gehaltenes Dokument auf
+    /// `GatePhase::Restricted` (`DiscardRule::Keep`), ohne ungeschützte Dokumente (`Live`)
+    /// versehentlich als `Erased` zu gaten (`AP4`).
+    #[cfg(not(contextra_loom))]
+    pub(crate) fn mark_restricted_if_held(
+        &self,
+        doc_key: Vec<u8>,
+        gate_id: ErasureId,
+        tracked_erasure_id: Option<ErasureId>,
+        gate: &StoreGate,
+        key_scope: KeyScope,
+    ) -> EraseHoldDecision {
+        let mut guard = ranked_hold!(self.state.lock());
+        match guard.docs.get(&doc_key).cloned() {
+            Some(DocHoldState::HoldRekeying { .. }) => EraseHoldDecision::RetryAfterHold,
+            Some(DocHoldState::Purged) => EraseHoldDecision::AlreadyPurged,
+            Some(DocHoldState::Held { hold_ids }) if !hold_ids.is_empty() => {
+                install_doc_gate(gate, gate_id, key_scope, GatePhase::Restricted);
+                guard.docs.insert(
+                    doc_key,
+                    DocHoldState::Restricted {
+                        hold_ids: hold_ids.clone(),
+                        erasure_id: tracked_erasure_id,
+                    },
+                );
+                EraseHoldDecision::Restricted { hold_ids }
+            }
+            Some(DocHoldState::Restricted {
+                hold_ids,
+                erasure_id: existing,
+            }) if !hold_ids.is_empty() => {
+                install_doc_gate(gate, gate_id, key_scope, GatePhase::Restricted);
+                let stored_id = existing.or(tracked_erasure_id);
+                guard.docs.insert(
+                    doc_key,
+                    DocHoldState::Restricted {
+                        hold_ids: hold_ids.clone(),
+                        erasure_id: stored_id,
+                    },
+                );
+                EraseHoldDecision::Restricted { hold_ids }
+            }
+            _ => EraseHoldDecision::ProceedToPurge,
+        }
+    }
+
+    /// Prüft, ob ein Dokument mit den ersten 16 Hash-Bytes `prefix16` aktuell unter Hold steht
+    /// oder sich im laufenden `HoldRekeying` befindet (Fail-Closed-Guard für `accept_with_keys`
+    /// und `destroy_keys`).
+    #[cfg(not(contextra_loom))]
+    #[must_use]
+    pub(crate) fn has_active_or_rekeying_prefix16(&self, prefix16: &[u8; 16]) -> bool {
+        let guard = ranked_hold!(self.state.lock());
+        guard.docs.iter().any(|(key, state)| {
+            key.first_chunk::<16>() == Some(prefix16)
+                && match state {
+                    DocHoldState::HoldRekeying { .. } => true,
+                    DocHoldState::Held { hold_ids } | DocHoldState::Restricted { hold_ids, .. } => {
+                        !hold_ids.is_empty()
+                    }
+                    DocHoldState::Live | DocHoldState::Gated { .. } | DocHoldState::Purged => false,
+                }
+        })
+    }
+
     /// Stellt beim Öffnen des Stores persistierte Legal-Hold-Zustände wieder her (Recovery).
     pub fn restore_held(&self, doc_key: Vec<u8>, hold_ids: BTreeSet<String>, restricted: bool) {
+        self.restore_held_with_erasure(doc_key, hold_ids, restricted, None);
+    }
+
+    /// Stellt beim Öffnen des Stores persistierte Legal-Hold-Zustände inklusive optionaler
+    /// `erasure_id` wieder her (Recovery).
+    pub fn restore_held_with_erasure(
+        &self,
+        doc_key: Vec<u8>,
+        hold_ids: BTreeSet<String>,
+        restricted: bool,
+        erasure_id: Option<ErasureId>,
+    ) {
         let mut guard = ranked_hold!(self.state.lock());
         if restricted {
             guard.docs.insert(
                 doc_key,
                 DocHoldState::Restricted {
                     hold_ids,
-                    erasure_id: None,
+                    erasure_id,
                 },
             );
         } else if !hold_ids.is_empty() {

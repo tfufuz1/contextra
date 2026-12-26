@@ -173,7 +173,6 @@ pub struct HnswColdCore {
     pub validation_error: Option<String>,
     /// SQ8-only: geteilte Seiten des Flat-Index, aus denen alle Distanzen kommen.
     pub(crate) source: Option<crate::flat::FlatIndex>,
-    pub visited_dead_nodes: AtomicU64,
     pub deleted_nodes: RwLock<RoaringTreemap>,
     pub rng: std::sync::Arc<dyn crate::types::Rng>,
     #[cfg(test)]
@@ -217,7 +216,6 @@ impl HnswIndex {
         let entry_point = self.inner.hot.entry_point.load(Ordering::Acquire);
         let ram_entry_point = self.inner.hot.ram_entry_point.load(Ordering::Acquire);
         let max_layer = self.inner.hot.max_layer.load(Ordering::Acquire);
-        let visited_dead_nodes = self.inner.cold.visited_dead_nodes.load(Ordering::Relaxed);
 
         Ok(Self {
             inner: std::sync::Arc::new(HnswIndexCore {
@@ -248,7 +246,6 @@ impl HnswIndex {
                     config: self.inner.cold.config.clone(),
                     validation_error: self.inner.cold.validation_error.clone(),
                     source: self.inner.cold.source.clone(),
-                    visited_dead_nodes: AtomicU64::new(visited_dead_nodes),
                     deleted_nodes: RwLock::new(src_deleted.clone()),
                     rng: std::sync::Arc::clone(&self.inner.cold.rng),
                     #[cfg(test)]
@@ -304,7 +301,6 @@ impl HnswIndex {
                     config,
                     validation_error: None,
                     source: None,
-                    visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
                     rng,
                     #[cfg(test)]
@@ -355,7 +351,6 @@ impl HnswIndex {
                     config,
                     validation_error,
                     source: None,
-                    visited_dead_nodes: AtomicU64::new(0),
                     deleted_nodes: RwLock::new(RoaringTreemap::new()),
                     rng,
                     #[cfg(test)]

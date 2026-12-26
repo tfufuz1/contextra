@@ -529,8 +529,13 @@ impl LsmStorage {
                     .await
                     .map_err(ContextraError::from)?,
             );
-            let (quarantined, deleted) =
-                handle_orphan_derived_inventory(&store_io, &config.path, &keep).await?;
+            let (quarantined, deleted) = handle_orphan_derived_inventory(
+                &store_io,
+                &config.path,
+                &keep,
+                erasure.pending_ref(),
+            )
+            .await?;
             orphan_derived_quarantined = quarantined;
             orphan_derived_deleted = deleted;
         }
@@ -545,7 +550,9 @@ impl LsmStorage {
                     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                         continue;
                     };
-                    store_io.remove_file(&staging_dir.join(name)).await?;
+                    let staged_path = staging_dir.join(name);
+                    record_hardlink_if_any(&store_io, erasure.pending_ref(), &staged_path).await?;
+                    store_io.remove_file(&staged_path).await?;
                     staged_deleted = staged_deleted.saturating_add(1);
                 }
                 if staged_deleted > 0 {
@@ -576,6 +583,7 @@ impl LsmStorage {
                 || path.extension().is_some_and(|ext| ext == "tmp")
                 || crate::io_seam::is_legacy_temp_name(file_name)
             {
+                record_hardlink_if_any(&store_io, erasure.pending_ref(), &path).await?;
                 match store_io.remove_file(&path).await {
                     Ok(()) => cleanup_removed_any = true,
                     Err(e) => {
@@ -589,6 +597,7 @@ impl LsmStorage {
                 } else if crate::manifest::v3::parse_sst_file_name(file_name).is_some() {
                     // Rest einer nicht veröffentlichten Änderung. Das `MANIFEST` ist seit
                     // `resume` dauerhaft, die Datei kann also nicht mehr dazugehören.
+                    record_hardlink_if_any(&store_io, erasure.pending_ref(), &path).await?;
                     match store_io.remove_file(&path).await {
                         Ok(()) => cleanup_removed_any = true,
                         Err(e) => {
@@ -1175,6 +1184,7 @@ impl LsmStorage {
                 let path = sst.file_path().to_path_buf();
                 block_cache.evict_file(sst.file_id());
                 drop(sst);
+                record_hardlink_if_any(&store_io, erasure.pending_ref(), &path).await?;
                 match store_io.remove_file(&path).await {
                     Ok(()) => removed_stage = true,
                     Err(e) => {
@@ -1580,6 +1590,28 @@ fn may_drop(gate: &crate::erasure::gate::StoreGate, key: &[u8], seq: u64) -> boo
 const ORPHAN_OPEN_GEN_FILE: &str = ".open_gen";
 const ORPHAN_RETENTION_OPENS: u64 = 2;
 
+/// `B-579` (`#A8`): Prüft vor dem Entfernen einer verwaisten/überholten Datei auf externe
+/// Hardlinks (`link_count > 1`) und persistiert den Fund in `pending-delete.list`.
+async fn record_hardlink_if_any(
+    io: &crate::io_seam::StoreIo,
+    pending: &crate::erasure::pending::PendingDelete,
+    path: &std::path::Path,
+) -> Result<()> {
+    match io.link_count(path).await {
+        Ok(Some(links)) if links > 1 => {
+            pending
+                .record_external_hardlink(1)
+                .await
+                .map_err(ContextraError::from)?;
+        }
+        Ok(_) => {}
+        Err(e) => {
+            tracing::debug!(path = ?path, error = %e, "Open-Aufräumen: Namenszahl nicht lesbar");
+        }
+    }
+    Ok(())
+}
+
 /// S-01: Konservative Open-Inventur für unbekannte abgeleitete Dateien.
 ///
 /// Unbekannte Dateien werden nach `<data_dir>/orphan/g{gen:020}-{name}` verschoben statt
@@ -1588,6 +1620,7 @@ async fn handle_orphan_derived_inventory(
     io: &crate::io_seam::StoreIo,
     data_dir: &std::path::Path,
     keep: &std::collections::BTreeSet<String>,
+    pending: &crate::erasure::pending::PendingDelete,
 ) -> Result<(u64, u64)> {
     let orphan_dir = data_dir.join("orphan");
     let gen_path = orphan_dir.join(ORPHAN_OPEN_GEN_FILE);
@@ -1652,7 +1685,9 @@ async fn handle_orphan_derived_inventory(
         if let Some((digits, _)) = name.strip_prefix('g').and_then(|rest| rest.split_once('-')) {
             if let Ok(born) = digits.parse::<u64>() {
                 if current_gen.saturating_sub(born) >= ORPHAN_RETENTION_OPENS {
-                    io.remove_file(&orphan_dir.join(name)).await?;
+                    let orphan_path = orphan_dir.join(name);
+                    record_hardlink_if_any(io, pending, &orphan_path).await?;
+                    io.remove_file(&orphan_path).await?;
                     deleted = deleted.saturating_add(1);
                 }
             }

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 const PDL_MAGIC: &[u8; 8] = b"CTXPDL01";
+const PDL_MAGIC_V2: &[u8; 8] = b"CTXPDL02";
 use crate::erasure::pending_signal::PendingSignal;
 use crate::file_lease::{FileLeaseRegistry, LeaseCheck};
 use crate::lsm::ranked_mutex::{LockScope, RankedMutex, RANK_PENDING_DEL, RANK_PENDING_IO};
@@ -39,8 +40,9 @@ pub(crate) struct PendingDelete {
     leases: Arc<FileLeaseRegistry>,
     /// P1 Stufe 2: Manifest-Referenz, um noch referenzierte Dateien vor `remove_file` zu schützen.
     manifest: Arc<OnceLock<crate::manifest::Manifest>>,
-    /// Seit dem Öffnen entfernte Dateien, die weitere Namen (Hardlinks) hatten. Nur im
-    /// Speicher: Nach einem Absturz ist die Zahl nicht mehr feststellbar.
+    /// Entfernte Dateien, die weitere Namen (Hardlinks) hatten (`D-222` Nr. 6, `B-579`).
+    /// Durabel im `CTXPDL02`-Header von `pending-delete.list` persistiert, sodass ein Absturz
+    /// zwischen `unlink` und `seal` die Ausnahme `ExternalHardlink` niemals verliert.
     hardlinked: Arc<AtomicU32>,
     /// Seit dem Öffnen gescheiterte `sync_dir` nach Entfernungen (`OpenReport`).
     sync_failures: Arc<AtomicU32>,
@@ -103,7 +105,7 @@ impl PendingDelete {
             .await
             .map_err(|e| ErasureError::from((ErasureIoStage::Scan, &e)))?;
         let list_path = erasure_dir.join(PDL_FILE_NAME);
-        let entries = if io
+        let (entries, hardlinked) = if io
             .exists(&list_path)
             .await
             .map_err(|e| ErasureError::from((ErasureIoStage::Scan, &e)))?
@@ -114,7 +116,7 @@ impl PendingDelete {
                 .map_err(|e| ErasureError::from((ErasureIoStage::Scan, &e)))?;
             Self::decode(&bytes)?
         } else {
-            BTreeSet::new()
+            (BTreeSet::new(), 0)
         };
         Ok(Self {
             io,
@@ -129,7 +131,7 @@ impl PendingDelete {
             retry_limit,
             leases: Arc::new(FileLeaseRegistry::new()),
             manifest: Arc::new(OnceLock::new()),
-            hardlinked: Arc::new(AtomicU32::new(0)),
+            hardlinked: Arc::new(AtomicU32::new(hardlinked)),
             sync_failures: Arc::new(AtomicU32::new(0)),
         })
     }
@@ -169,9 +171,10 @@ impl PendingDelete {
         self.data_dir.join(relative)
     }
 
-    fn encode(entries: &BTreeSet<String>) -> Result<Vec<u8>, ErasureError> {
-        let mut buf = Vec::with_capacity(16 + entries.len() * 32);
-        buf.extend_from_slice(PDL_MAGIC);
+    fn encode(entries: &BTreeSet<String>, hardlinked: u32) -> Result<Vec<u8>, ErasureError> {
+        let mut buf = Vec::with_capacity(20 + entries.len() * 32);
+        buf.extend_from_slice(PDL_MAGIC_V2);
+        buf.extend_from_slice(&hardlinked.to_le_bytes());
         let n = u32::try_from(entries.len())
             .map_err(|_| ErasureError::InvalidTarget("pending-delete list too large"))?;
         buf.extend_from_slice(&n.to_le_bytes());
@@ -187,20 +190,31 @@ impl PendingDelete {
         Ok(buf)
     }
 
-    fn decode(bytes: &[u8]) -> Result<BTreeSet<String>, ErasureError> {
+    fn decode(bytes: &[u8]) -> Result<(BTreeSet<String>, u32), ErasureError> {
         if bytes.is_empty() {
-            return Ok(BTreeSet::new());
+            return Ok((BTreeSet::new(), 0));
         }
         if bytes.len() < 16 {
             return Err(ErasureError::PendingListCorrupt(
                 PendingListDefect::Truncated,
             ));
         }
-        if bytes.get(..8) != Some(PDL_MAGIC.as_slice()) {
-            return Err(ErasureError::PendingListCorrupt(
-                PendingListDefect::BadMagic,
-            ));
-        }
+        let is_v2 = match bytes.get(..8) {
+            Some(magic) if magic == PDL_MAGIC.as_slice() => false,
+            Some(magic) if magic == PDL_MAGIC_V2.as_slice() => {
+                if bytes.len() < 20 {
+                    return Err(ErasureError::PendingListCorrupt(
+                        PendingListDefect::Truncated,
+                    ));
+                }
+                true
+            }
+            _ => {
+                return Err(ErasureError::PendingListCorrupt(
+                    PendingListDefect::BadMagic,
+                ));
+            }
+        };
         let payload_end = bytes.len() - 4;
         let payload = bytes
             .get(..payload_end)
@@ -223,6 +237,7 @@ impl PendingDelete {
         let mut r = ByteReader::new(payload.get(8..).ok_or(ErasureError::PendingListCorrupt(
             PendingListDefect::HeaderError,
         ))?);
+        let hardlinked = if is_v2 { r.read_u32()? } else { 0 };
         let n = r.read_u32()? as usize;
         let mut set = BTreeSet::new();
         for _ in 0..n {
@@ -243,7 +258,7 @@ impl PendingDelete {
                 PendingListDefect::TrailingBytes,
             ));
         }
-        Ok(set)
+        Ok((set, hardlinked))
     }
 
     /// Fügt Pfade atomar zur Liste hinzu, löscht sie physisch, synchronisiert das Verzeichnis
@@ -278,11 +293,51 @@ impl PendingDelete {
             let encoded = {
                 let mut st = self.state.lock(io.scope_mut());
                 st.entries.extend(relative_paths);
-                Self::encode(&st.entries)?
+                Self::encode(&st.entries, self.hardlinked.load(Ordering::Acquire))?
             };
             self.write_list(&encoded)
         })
         .map_err(lock_error)?
+    }
+
+    /// Erhöht den persistenten Zähler für entfernte Dateien mit externen Hardlinks (`B-579`,
+    /// `#A8`) und schreibt `pending-delete.list` atomar fort, bevor die Datei gelöscht wird.
+    pub(crate) async fn record_external_hardlink(&self, count: u32) -> Result<(), ErasureError> {
+        if count == 0 {
+            return Ok(());
+        }
+        let this = self.clone();
+        blocking(move || this.record_external_hardlink_blocking(count)).await
+    }
+
+    /// Blockierende Variante von [`Self::record_external_hardlink`] für synchrone Aufräumpfade.
+    pub(crate) fn record_external_hardlink_blocking(&self, count: u32) -> Result<(), ErasureError> {
+        if count == 0 {
+            return Ok(());
+        }
+        LockScope::with_root(|root| {
+            let mut io = self.io_lock.lock(root);
+            self.record_external_hardlink_locked(count, io.scope_mut())
+        })
+        .map_err(lock_error)?
+    }
+
+    fn record_external_hardlink_locked(
+        &self,
+        count: u32,
+        scope: &mut LockScope<RANK_PENDING_IO>,
+    ) -> Result<(), ErasureError> {
+        let next = self
+            .hardlinked
+            .load(Ordering::Acquire)
+            .saturating_add(count);
+        let encoded = {
+            let st = self.state.lock(scope);
+            Self::encode(&st.entries, next)?
+        };
+        self.write_list(&encoded)?;
+        self.hardlinked.store(next, Ordering::Release);
+        Ok(())
     }
 
     fn write_list(&self, encoded: &[u8]) -> Result<(), ErasureError> {
@@ -474,8 +529,9 @@ impl PendingDelete {
                 had_lease_pending = true;
                 continue;
             }
-            // `D-222` Nr. 6: Namenszahl vor dem Entfernen lesen. `None` heißt nicht
-            // feststellbar; ein Lesefehler (auch „fehlt“) entscheidet erst `remove_file`.
+            // `D-222` Nr. 6 & `B-579` (`#A8`): Namenszahl vor dem Entfernen lesen und bei
+            // `link_count > 1` VOR `remove_file` atomar in `pending-delete.list` persistieren,
+            // damit ein Absturz zwischen Unlink und Siegel den Nachweis niemals verliert.
             let links = match self.io.vfs().link_count(&full) {
                 Ok(links) => links,
                 Err(e) => {
@@ -483,11 +539,11 @@ impl PendingDelete {
                     None
                 }
             };
+            if links.is_some_and(|n| n > 1) {
+                self.record_external_hardlink_locked(1, scope)?;
+            }
             match self.io.remove_file_blocking(&full) {
                 Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {
-                    if links.is_some_and(|n| n > 1) {
-                        self.hardlinked.fetch_add(1, Ordering::AcqRel);
-                    }
                     removed_rel.push(rel.clone());
                     if let Some(parent) = full.parent() {
                         if !parent.as_os_str().is_empty() {
@@ -545,7 +601,7 @@ impl PendingDelete {
                     wake = true;
                 }
             }
-            Self::encode(&st.entries)?
+            Self::encode(&st.entries, self.hardlinked.load(Ordering::Acquire))?
         };
         if wake {
             self.signal.wake_with(scope);
@@ -772,5 +828,74 @@ mod tests {
             "nach der Freigabe muss die Liste leer sein"
         );
         assert!(!pdl.has_outstanding().await.unwrap());
+    }
+
+    /// `B-579` (`#A8`): Persistenter Hardlink-Zähler im `CTXPDL02`-Header überlebt Neustarts
+    /// und bleibt abwärtskompatibel zu `CTXPDL01` (`hardlinked = 0`).
+    #[cfg_attr(miri, ignore = "requires OS fsync")]
+    #[tokio::test]
+    async fn b579_external_hardlink_ueberlebt_neustart() {
+        // 1. Abwärtskompatibilität: v1-Format (`CTXPDL01`) dekodiert mit `hardlinked == 0`.
+        let mut v1 = Vec::new();
+        v1.extend_from_slice(PDL_MAGIC);
+        v1.extend_from_slice(&1u32.to_le_bytes());
+        let name = b"alt.sst";
+        v1.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        v1.extend_from_slice(name);
+        let crc = crc32fast::hash(&v1);
+        v1.extend_from_slice(&crc.to_le_bytes());
+        let (v1_entries, v1_hardlinked) = PendingDelete::decode(&v1).unwrap();
+        assert_eq!(v1_hardlinked, 0);
+        assert!(v1_entries.contains("alt.sst"));
+
+        // 2. v2-Format Roundtrip (`CTXPDL02`) inklusive abgeschnittener Prüfung.
+        let encoded_v2 = PendingDelete::encode(&v1_entries, 5).unwrap();
+        assert_eq!(&encoded_v2[..8], PDL_MAGIC_V2);
+        let (v2_entries, v2_hardlinked) = PendingDelete::decode(&encoded_v2).unwrap();
+        assert_eq!(v2_entries, v1_entries);
+        assert_eq!(v2_hardlinked, 5);
+
+        let mut short_v2 = vec![0u8; 16];
+        short_v2[..8].copy_from_slice(PDL_MAGIC_V2);
+        assert!(matches!(
+            PendingDelete::decode(&short_v2),
+            Err(ErasureError::PendingListCorrupt(
+                PendingListDefect::Truncated
+            ))
+        ));
+
+        // 3. Echter Neustart nach `record_external_hardlink` und nach Entfernen einer Datei mit Hardlink.
+        let dir = tempfile::tempdir().unwrap();
+        let erasure_dir = dir.path().join("erasure");
+        let io = crate::io_seam::StoreEnv::system().io;
+
+        {
+            let pdl = PendingDelete::open(io.clone(), &erasure_dir, dir.path().to_path_buf(), 10)
+                .await
+                .unwrap();
+            assert_eq!(pdl.hardlinked_removals(), 0);
+            pdl.record_external_hardlink(2).await.unwrap();
+            assert_eq!(pdl.hardlinked_removals(), 2);
+
+            #[cfg(unix)]
+            {
+                let outside = tempfile::tempdir().unwrap();
+                let target = dir.path().join("linked.sst");
+                std::fs::write(&target, b"daten").unwrap();
+                std::fs::hard_link(&target, outside.path().join("copy.sst")).unwrap();
+                let removed = pdl.remove_after_commit(&[target]).await.unwrap();
+                assert_eq!(removed, 1);
+                assert_eq!(pdl.hardlinked_removals(), 3);
+            }
+        }
+
+        // Neustart: `PendingDelete::open` muss den Zähler aus `pending-delete.list` wiederherstellen.
+        let reopened = PendingDelete::open(io, &erasure_dir, dir.path().to_path_buf(), 10)
+            .await
+            .unwrap();
+        #[cfg(unix)]
+        assert_eq!(reopened.hardlinked_removals(), 3);
+        #[cfg(not(unix))]
+        assert_eq!(reopened.hardlinked_removals(), 2);
     }
 }

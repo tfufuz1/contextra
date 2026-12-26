@@ -5,8 +5,9 @@
 //! starten, fortsetzen und alle Dateien nach den Marken durchsuchen.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Instant;
 
 use contextra::{
@@ -825,6 +826,45 @@ fn read_trace(path: &Path, root: &Path) -> Result<Trace, ContextraError> {
     Ok(trace)
 }
 
+/// `true`: durch die Injektion (`SIGKILL`) beendet; `strace` und `sh` reichen das Signal oder
+/// den Code 137 durch. Jeder andere Fehlschlag (fehlendes `strace`, Panik, Fehler der
+/// Löschung) ist kein Abbruch und macht den Fall fehlerhaft.
+fn killed_by_injection(status: ExitStatus) -> Result<bool, String> {
+    if status.success() {
+        Ok(false)
+    } else if status.signal() == Some(9) || status.code() == Some(137) {
+        Ok(true)
+    } else {
+        Err(format!("Loeschprozess ohne SIGKILL gescheitert: {status}"))
+    }
+}
+
+/// Gründe, aus denen eine Variante nicht bestanden ist. `required` sind die Marken, die vor dem
+/// Löschen im Klartext auffindbar sein müssen; fehlt eine, sagt „keine Treffer“ nichts.
+fn failures(v: &Variant, required: &BTreeSet<String>) -> Vec<String> {
+    let count = |f: fn(&Trial) -> bool| v.trials.iter().filter(|t| f(t)).count();
+    let mut out = Vec::new();
+    for (n, what) in [
+        (count(|t| !t.canary_hits.is_empty()), "Faelle mit Treffern"),
+        (count(|t| t.error.is_some()), "Faelle mit Fehler"),
+        (count(|t| !t.control_present), "Faelle ohne Kontrolle"),
+    ] {
+        if n > 0 {
+            out.push(format!("{n} {what}"));
+        }
+    }
+    if count(|t| t.killed) == 0 {
+        out.push("kein einziger Abbruch".into());
+    }
+    if !v.encrypted {
+        let blind: Vec<&String> = required.difference(&v.marks_before).collect();
+        if !blind.is_empty() {
+            out.push(format!("vor dem Loeschen nicht gefunden: {blind:?}"));
+        }
+    }
+    out
+}
+
 /// Wählt höchstens `max` Abbruchpunkte (mindestens je Schreibstelle den ersten und letzten),
 /// den Rest gleichmäßig verteilt.
 fn select_points(trace: &Trace, max: usize) -> Vec<Point> {
@@ -930,7 +970,10 @@ impl Runner {
                 trial.control_present = claim.control_present;
                 trial.states.extend(claim.states);
             }
-            Err(e) => trial.error = Some(e.to_string()),
+            Err(e) => match &mut trial.error {
+                Some(prev) => prev.push_str(&format!("; recover: {e}")),
+                None => trial.error = Some(e.to_string()),
+            },
         }
         let (canary, control_found) = split_hits(scan(&case.root, &self.marks)?, &self.marks);
         trial.canary_hits = canary;
@@ -978,6 +1021,9 @@ impl Runner {
         let args = phase_args("canary-delete", engine, &case.root.join("db"), encrypted);
         let claim = run_phase(strace, &args)?;
         let trace = read_trace(&trace_file, &case.root)?;
+        if trace.points.is_empty() {
+            return Err(internal("Kanarie: keine Schreibstelle im strace-Protokoll"));
+        }
         let points = select_points(&trace, self.max_points);
         let points_total = trace.points.len();
 
@@ -1024,7 +1070,13 @@ impl Runner {
                     encrypted,
                 ));
             let out = strace.stderr(Stdio::piped()).output()?;
-            let killed = !out.status.success();
+            let (killed, launch_error) = match killed_by_injection(out.status) {
+                Ok(killed) => (killed, None),
+                Err(e) => (
+                    false,
+                    Some(format!("{e}: {}", String::from_utf8_lossy(&out.stderr))),
+                ),
+            };
             // Die abgebrochene Stelle ist der letzte Aufruf der gewählten Art.
             let text = String::from_utf8_lossy(&std::fs::read(&kill_trace)?).into_owned();
             let root = case.root.to_string_lossy().into_owned();
@@ -1041,6 +1093,7 @@ impl Runner {
             }
             // Vor dem Neustart meldet ein getöteter Prozess nichts.
             let claimed = !killed
+                && launch_error.is_none()
                 && serde_json::from_slice::<Claim>(&out.stdout)
                     .map_err(internal)?
                     .purged;
@@ -1056,7 +1109,7 @@ impl Runner {
                     states: Vec::new(),
                     canary_hits: Vec::new(),
                     control_present: false,
-                    error: None,
+                    error: launch_error,
                 },
             )?);
         }
@@ -1083,7 +1136,7 @@ impl Runner {
     }
 }
 
-fn summary(v: &Variant) -> String {
+fn summary(v: &Variant, failed: &[String]) -> String {
     let killed = v.trials.iter().filter(|t| t.killed).count();
     let with_hits = v
         .trials
@@ -1098,10 +1151,17 @@ fn summary(v: &Variant) -> String {
     let never_purged = v.trials.iter().filter(|t| !t.claimed_purged).count();
     let errors = v.trials.iter().filter(|t| t.error.is_some()).count();
     let lost = v.trials.iter().filter(|t| !t.control_present).count();
+    let verdict = match (failed.is_empty(), v.encrypted) {
+        // Ohne Positivkontrolle für Chiffretext belegt ein verschlüsselter Lauf nur,
+        // dass kein Klartext liegt (`B-1106`).
+        (true, true) => "NUR_KLARTEXTFREIHEIT".to_string(),
+        (true, false) => "BESTANDEN".to_string(),
+        (false, _) => format!("FEHLGESCHLAGEN ({})", failed.join("; ")),
+    };
     format!(
         "{} {}: faelle={} getoetet={killed} mit_treffern={with_hits} falsches_purged={false_purged} \
          nie_purged={never_purged} fehler={errors} kontrolle_fehlt={lost} stellen={}/{} \
-         punkte={} bytes={} loeschen_ms={:.0} loeschen_bytes={}",
+         punkte={} bytes={} loeschen_ms={:.0} loeschen_bytes={} urteil={verdict}",
         v.engine,
         if v.encrypted { "verschluesselt" } else { "klar" },
         v.trials.len(),
@@ -1148,25 +1208,50 @@ pub fn main(args: &[String]) -> Result<(), ContextraError> {
             Some(e) => vec![engine_of(e)?],
             None => vec![Engine::Kv, Engine::Own],
         };
+        let required: BTreeSet<String> = runner
+            .marks
+            .iter()
+            .filter(|m| !m.control && !m.name.ends_with("-term"))
+            .map(|m| m.name.clone())
+            .collect();
         let mut lines = Vec::new();
+        let mut red = 0usize;
         for engine in engines {
             for encrypted in [false, true] {
-                let name = format!("{}-{encrypted}.json", engine.name());
+                let path = runner
+                    .out
+                    .join(format!("{}-{encrypted}.json", engine.name()));
+                // Sonst gälte nach einem Abbruch das Ergebnis des Vorlaufs.
+                match std::fs::remove_file(&path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
                 match runner.variant(engine, encrypted) {
                     Ok(v) => {
                         let json = serde_json::to_string_pretty(&v).map_err(internal)?;
-                        std::fs::write(runner.out.join(name), json)?;
-                        lines.push(summary(&v));
+                        std::fs::write(&path, json)?;
+                        let failed = failures(&v, &required);
+                        red += usize::from(!failed.is_empty());
+                        lines.push(summary(&v, &failed));
                     }
-                    Err(e) => lines.push(format!(
-                        "{} verschluesselt={encrypted}: ABGEBROCHEN {e}",
-                        engine.name()
-                    )),
+                    Err(e) => {
+                        red += 1;
+                        lines.push(format!(
+                            "{} verschluesselt={encrypted}: ABGEBROCHEN {e}",
+                            engine.name()
+                        ));
+                    }
                 }
                 eprintln!("[kanarie] {}", lines.last().map_or("", String::as_str));
             }
         }
         println!("{}", lines.join("\n"));
+        if red > 0 {
+            return Err(internal(format!(
+                "Kanarie: {red} Variante(n) nicht bestanden"
+            )));
+        }
         return Ok(());
     }
     let engine = engine_of(arg(1)?)?;
@@ -1189,6 +1274,69 @@ pub fn main(args: &[String]) -> Result<(), ContextraError> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    fn trial(killed: bool) -> Trial {
+        Trial {
+            point: "write db #1".into(),
+            killed,
+            site: None,
+            claimed_purged: false,
+            states: Vec::new(),
+            canary_hits: Vec::new(),
+            control_present: true,
+            error: None,
+        }
+    }
+
+    fn variant(encrypted: bool, found: &[&str], trials: Vec<Trial>) -> Variant {
+        Variant {
+            engine: "own",
+            encrypted,
+            documents: 2,
+            bytes_before: 1,
+            marks_before: found.iter().map(ToString::to_string).collect(),
+            marks_missing_before: BTreeSet::new(),
+            delete_millis: 0.0,
+            delete_write_bytes: 0,
+            sites_total: 1,
+            sites_hit: 1,
+            points_total: 1,
+            trials,
+        }
+    }
+
+    #[test]
+    fn nur_sigkill_zaehlt_als_abbruch() {
+        // Wartestatus: Signal in den unteren Bits, Exit-Code ab Bit 8.
+        assert_eq!(killed_by_injection(ExitStatus::from_raw(0)), Ok(false));
+        assert_eq!(killed_by_injection(ExitStatus::from_raw(9)), Ok(true));
+        assert_eq!(
+            killed_by_injection(ExitStatus::from_raw(137 << 8)),
+            Ok(true)
+        );
+        assert!(killed_by_injection(ExitStatus::from_raw(1 << 8)).is_err());
+        assert!(killed_by_injection(ExitStatus::from_raw(127 << 8)).is_err());
+    }
+
+    #[test]
+    fn blinde_oder_leere_laeufe_sind_nicht_bestanden() {
+        let required = BTreeSet::from(["neu-text".to_string()]);
+        let ok = variant(false, &["neu-text"], vec![trial(true)]);
+        assert!(failures(&ok, &required).is_empty());
+        // Die Bytesuche sah die Marke schon vor dem Löschen nicht.
+        let blind = variant(false, &[], vec![trial(true)]);
+        assert_eq!(failures(&blind, &required).len(), 1);
+        // Verschlüsselt ist genau das erwartet; das Urteil bleibt eingeschränkt.
+        let sealed = variant(true, &[], vec![trial(true)]);
+        assert!(failures(&sealed, &required).is_empty());
+        assert!(summary(&sealed, &[]).ends_with("urteil=NUR_KLARTEXTFREIHEIT"));
+        let no_kill = variant(false, &["neu-text"], vec![trial(false)]);
+        assert_eq!(failures(&no_kill, &required), ["kein einziger Abbruch"]);
+        let mut leak = trial(true);
+        leak.canary_hits.push(("wal".into(), "neu-text".into(), 1));
+        let leak = variant(false, &["neu-text"], vec![leak]);
+        assert_eq!(failures(&leak, &required), ["1 Faelle mit Treffern"]);
+    }
 
     /// Kontrollprobe und Löschung des KV-Zuschnitts: erst gefunden, danach nur die Kontrolle.
     #[test]

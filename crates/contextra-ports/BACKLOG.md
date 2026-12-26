@@ -14,6 +14,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-152` | P1 | Synchrone Ports für `Single-Truth-8R`: Teil A und B (`CommitSink`, `CommitHandle`, `KvCursor::advance_stoppable`, `PhysicalEraseOutcome`) angelegt. Offen: Umsetzung im Store (`DR1-16`, `KvCursor` für `BorrowingScan`), Gate gegen `commit_opaque_blocking` in Ring 3 (`DR1-20`), Konformanztest mit verzögertem VFS in `contextra-testkit`. `Vfs9` entfällt (`D-217`). | — | `D-207`, `D-209`, `D-211` | Statisch geprüft |
 | `B-153` | P2 | `StorageEngine` (27 `BoxFuture`-Methoden), `KvPair`, `MAX_SCAN_MERGE_ACCUMULATOR`, `FrozenViews` und `FrozenCollectionView` entfernen, sobald kein Aufrufer mehr existiert (`Single-Truth-8R` Phase 3 `C5.4`). | `B-537` | `D-194`, `D-207`, `D-211` | Soll |
 | `B-154` | P3 | `SyncTextIndex` hat seit `B-405` keine Umsetzung mehr (`TextTail` implementiert ihn nicht, die Engine nutzt `search_stoppable` direkt); nur `contextra-testkit` (`assert_text_index_contract`) und der `Arc`-Blanket hängen daran. Zusammen mit beiden entfernen. | — | `D-179` | Statisch geprüft |
+| `B-161` | P3 | `InMemoryMetricsSink`: Zahl der Label-Kombinationen unbegrenzt, `MetricKey::new` belegt je Aufruf neu (auch auf dem Lesepfad der Zähler). Erst messen (`B-162`), dann entscheiden. | `B-162` | — | Statisch geprüft |
+| `B-162` | P3 | Kein Bench-Ziel für `KeyScope::contains` (linear über bis zu 4096 Regeln), `compute_plan_hash`, `seal_index_cache`/`open_index_cache` und `MetricsSink::record_*`. Braucht `criterion` als Dev-Abhängigkeit (ändert `Cargo.lock`). | Freigabe für `Cargo.lock` | — | Statisch geprüft |
+| `B-163` | P3 | `LayerWitness::new` (`src/scanner/witness.rs`) meldet für `ScanTechnique::NeedleScan` `MeasureKind::Sample { n, total: n }`: Eine Stichprobe behauptet damit, alle Einheiten gesehen zu haben. Außerhalb liest derzeit niemand `measure_kind()`; die Gesamtzahl müsste die `ScanSession` erfassen (ergänzende Methode). | — | — | Ungeprüft |
 
 ## Spezifikationen
 
@@ -56,22 +59,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - Das Crate bleibt frei von `tokio` (`INV-LAYER-2`). Die Tokio-Umsetzung eines Ports gehört in `contextra-engine` oder `contextra`.
 - `LayerWitness` wird ausschließlich über `ScanSession::finish` erzeugt (`INV-WITNESS-MINT-1`); niemals `Default`, `Deserialize` oder öffentlichen Konstruktor hinzufügen.
 
-## Abgebrochene Prüfwelle 2026-12-26
+## Übernahme Prüfwelle 2026-12-26 (`wt/prod-ports` `5d9539dc1`)
 
-Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-ports` (`5d9539dc1`, Worktree `../contextra-wt/prod-ports`), **nicht in `main`**. Code für B-155 bis B-160 geschrieben (nur rustfmt).
+Änderungen für `B-155` bis `B-160`, `README.md` sowie `tests/port_standards.rs` (mit behobenem Import `contextra_ports::policy::EgressDecision`) wurden additiv auf den `main`-Stand (einschließlich `AP5`/`AP6`-Erweiterungen) übernommen. Evidenz bis zum zentralen Cargo-Prüflauf (Tests, beide Clippy-Läufe, Zero-Panic): **Statisch geprüft** (noch nicht durch den Orchestrator kompiliert/getestet).
 
-Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
-
-Befunde aus dieser Welle, für `main` offen:
-
-| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
-| --- | --- | --- | --- | --- | --- |
-| `B-155` | P1 | `CommitRequest` hat abgeleitetes `Debug` (`src/commit_applier.rs`): `CompactCutover` gibt Manifest-Bytes, `DropCollection` (`AP6`) Absichtsschlüssel, Absichtswert und Collection-Namen im Klartext in Protokolle. Lösung: eigenes `Debug` mit Längen. | Prüflauf | `SPEC §9.2.1` | Statisch geprüft |
-| `B-156` | P2 | `ContextSegment` (Chunk-Text), `EgressDecision::Redact` (Nutzlast) und `GroundingAssessment::reason` erscheinen im `Debug` im Klartext (`src/embedding.rs`, `src/policy.rs`, `src/lifecycle.rs`). | Prüflauf | `SPEC §9.2.1` | Statisch geprüft |
-| `B-157` | P2 | `VfsFile::read_verified`, Standardfassung (`src/vfs.rs`): ein einziger `read_at`, ein Teil-Read liefert still einen gekürzten Puffer; `vec![0; len]` belegt jede Länge vorab (Abbruch bei beschädigtem Längenfeld). | Prüflauf | — | Statisch geprüft |
-| `B-158` | P3 | `StorageEngine::scan_prefix_bounded`, Standardfassung: `limit == 0` liefert alle Treffer statt keinem (`LsmStorage` liefert leer). | Prüflauf | — | Statisch geprüft |
-| `B-159` | P3 | `HistogramState::observe` (`src/metrics.rs`): ein `NaN` oder `inf` verdirbt `sum` dauerhaft. | Prüflauf | — | Statisch geprüft |
-| `B-160` | P3 | `ManualTimer` (`src/clock.rs`): vergiftete Sperre wird verschluckt, die Future hängt dann; jeder erneute `poll` hängt denselben Waker noch einmal an. | Prüflauf | — | Statisch geprüft |
-| `B-161` | P3 | `InMemoryMetricsSink`: Zahl der Label-Kombinationen unbegrenzt, `MetricKey::new` belegt je Aufruf neu (auch auf dem Lesepfad der Zähler). Erst messen (`B-162`), dann entscheiden. | `B-162` | — | Statisch geprüft |
-| `B-163` | P3 | `LayerWitness::new` (`src/scanner/witness.rs`) meldet für `ScanTechnique::NeedleScan` `MeasureKind::Sample { n, total: n }`: Eine Stichprobe behauptet damit, alle Einheiten gesehen zu haben. Außerhalb liest derzeit niemand `measure_kind()`; die Gesamtzahl müsste die `ScanSession` erfassen (ergänzende Methode). | — | — | Ungeprüft |
-| `B-162` | P3 | Kein Bench-Ziel für `KeyScope::contains` (linear über bis zu 4096 Regeln), `compute_plan_hash`, `seal_index_cache`/`open_index_cache` und `MetricsSink::record_*`. Braucht `criterion` als Dev-Abhängigkeit (ändert `Cargo.lock`). | Freigabe für `Cargo.lock` | — | Statisch geprüft |
+- `B-155`: Eigenes redigiertes `Debug` für `CommitRequest` (`src/commit_applier.rs`, inkl. `AP6` `DropCollection` ohne Klartextnamen/-werte).
+- `B-156`: Redigiertes `Debug` mit Längen für `ContextSegment`, `EgressDecision::Redact` und `GroundingAssessment::reason` (`src/embedding.rs`, `src/policy.rs`, `src/lifecycle.rs`).
+- `B-157`: `VfsFile::read_verified`-Standardfassung (`src/vfs.rs`) liest in 64-KiB-Häppchen über Teil-Reads und `Interrupted` hinweg ohne Vorab-Allokation von `len`.
+- `B-158`: `StorageEngine::scan_prefix_bounded`-Standardfassung (`src/storage.rs`) liefert bei `limit == 0` sofort leer.
+- `B-159`: `HistogramState::observe` (`src/metrics.rs`) trennt `NaN`/`inf` in einen optionalen Eimer `non_finite`, ohne `sum`/`count`/`min`/`max` zu verderben.
+- `B-160`: `ManualTimer` (`src/clock.rs`) übersteht vergiftete Sperren, dedupliziert Waker per `will_wake` und weckt außerhalb der Sperre.
+- `B-161`..`B-163` bleiben offen in `## Offen`.

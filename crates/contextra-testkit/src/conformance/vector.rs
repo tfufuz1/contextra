@@ -149,22 +149,24 @@ where
         }
     }
 
-    // Test 3: Upsert
+    // Test 3: Upsert. Ein zweites Dokument liegt näher am neuen Vektor als der alte: Nur ein
+    // wirklich ersetzter Vektor gewinnt die Suche.
     {
         let index = factory().await;
         let tx1 = TxId::new(20);
         setup_step(suite, index.insert(tx1, DocId(100), &[1.0, 0.0, 0.0]))?;
+        setup_step(suite, index.insert(tx1, DocId(101), &[0.6, 0.8, 0.0]))?;
         setup_step(suite, index.commit(tx1))?;
 
         let tx2 = TxId::new(21);
         setup_step(suite, index.insert(tx2, DocId(100), &[0.0, 1.0, 0.0]))?;
         setup_step(suite, index.commit(tx2))?;
 
-        if index.len() != 1 {
+        if index.len() != 2 {
             return Err(ConformanceFailure::new(
                 suite,
                 "upsert",
-                format!("len after upsert expected 1, got {}", index.len()),
+                format!("len after upsert expected 2, got {}", index.len()),
             ));
         }
 

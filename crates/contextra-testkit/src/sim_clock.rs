@@ -42,18 +42,26 @@ impl SimClock {
 
     /// Wanduhr springt rückwärts (saturierend bei 0); die monotone Uhr bleibt stehen.
     pub fn jump_back(&self, d: Duration) {
-        let delta = u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
-        self.wall
-            .set_nanos(self.wall.now_nanos().saturating_sub(delta));
+        self.wall.rewind(d);
     }
 
     /// Seed-deterministischer Sprung bis `max`; liefert die vorzeichenbehaftete Änderung in ns.
     pub fn jump_random(&self, max: Duration) -> i128 {
-        let mut x = self.rng.load(Ordering::SeqCst);
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.rng.store(x, Ordering::SeqCst);
+        let step = |mut x: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        // Vergleichen und Tauschen: nebenläufige Aufrufer ziehen nie denselben Wert.
+        let mut state = self.rng.load(Ordering::SeqCst);
+        while let Err(seen) =
+            self.rng
+                .compare_exchange_weak(state, step(state), Ordering::SeqCst, Ordering::SeqCst)
+        {
+            state = seen;
+        }
+        let x = step(state);
         let cap = u64::try_from(max.as_nanos()).unwrap_or(u64::MAX).max(1);
         let nanos = x % cap;
         let d = Duration::from_nanos(nanos);

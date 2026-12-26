@@ -192,9 +192,11 @@ async fn test_storage_engine_snapshot_and_seq_visibility() {
         None,
         "Seq 0 should see nothing"
     );
-    // InMemoryStorageEngine stores (val, seq) of the current version:
-    // get_at_seq checks: if val_seq <= seq { return val } else { return None }.
-    // When overwritten at seq2, val_seq becomes seq2.
+    // Der ältere Snapshot behält nach dem Überschreiben seinen Stand.
+    assert_eq!(
+        store.get_at_seq(b"mvcc_key", seq1).await.unwrap(),
+        Some(Bytes::from_static(b"version_1"))
+    );
     assert_eq!(
         store.get_at_seq(b"mvcc_key", seq2).await.unwrap(),
         Some(Bytes::from_static(b"version_2"))

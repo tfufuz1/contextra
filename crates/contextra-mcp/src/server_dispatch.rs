@@ -1,4 +1,5 @@
-use crate::protocol::{response_from_error, JsonRpcRequest, JsonRpcResponse};
+use crate::protocol::{response_from_error, JsonRpcRequest, JsonRpcResponse, McpError};
+use crate::sandbox::{McpSandbox, ToolCategory};
 use crate::server::McpServer;
 use serde_json::{json, Value};
 
@@ -19,7 +20,48 @@ pub(crate) fn response_value(resp: JsonRpcResponse) -> Value {
     }
 }
 
+/// Obergrenze der gesammelten Antworten eines Batches im Speicher.
+const MAX_BATCH_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Zählt die serialisierte Länge, ohne sie zu puffern.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn serialized_len(value: &Value) -> usize {
+    let mut count = ByteCount(0);
+    match serde_json::to_writer(&mut count, value) {
+        Ok(()) => count.0,
+        // Nicht messbar zählt als voll: danach wird nichts mehr ausgeführt.
+        Err(_) => usize::MAX,
+    }
+}
+
 impl McpServer {
+    /// Führt ein Werkzeug aus. Das Zeitlimit gilt nur für lesende Werkzeuge: Ein Abbruch
+    /// mitten in einem Schreib- oder Löschauftrag ließe dessen Ausgang offen, und der Client
+    /// bekäme einen Fehler für etwas, das teilweise oder ganz geschehen ist.
+    async fn run_tool(&self, name: &str, args: &Value) -> Result<Value, McpError> {
+        match McpSandbox::try_classify_method(name) {
+            Ok(ToolCategory::DatabaseWrite | ToolCategory::DatabaseErase) => {
+                self.call_tool(name, args).await
+            }
+            _ => {
+                self.sandbox
+                    .execute_with_timeout(name, self.call_tool(name, args))
+                    .await
+            }
+        }
+    }
     /// Verarbeitet einen Parsed JSON-RPC 2.0 Request (Einzelanfrage, Notification oder Batch Array).
     /// Gibt `Some(Value)` zurück, falls eine Antwort nach stdout gesendet werden muss,
     /// oder `None`, falls der Client eine Notification war (keine Antwort erforderlich).
@@ -52,59 +94,13 @@ impl McpServer {
                 )));
             }
 
-            let mut responses = Vec::new();
-            for item in arr {
-                let req_id = item.get("id").cloned();
-                match serde_json::from_value::<JsonRpcRequest>(item.clone()) {
-                    Ok(req) => {
-                        if req.id.is_none() || req.id == Some(Value::Null) {
-                            let method = req.method.clone();
-                            let resp = self.handle(req).await;
-                            if let Some(err) = resp.error {
-                                tracing::warn!(
-                                    method = %method,
-                                    code = err.code,
-                                    error = %err.message,
-                                    "MCP notification handling returned error"
-                                );
-                            }
-                        } else {
-                            let resp = self.handle(req).await;
-                            if let Ok(v) = serde_json::to_value(resp) {
-                                responses.push(v);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        let resp =
-                            JsonRpcResponse::err(req_id, -32600, format!("Invalid Request: {e}"));
-                        if let Ok(v) = serde_json::to_value(resp) {
-                            responses.push(v);
-                        }
-                    }
-                }
-            }
-
-            if responses.is_empty() {
-                None
-            } else {
-                Some(Value::Array(responses))
-            }
+            self.handle_batch(arr, MAX_BATCH_RESPONSE_BYTES).await
         } else if val.is_object() {
             let req_id = val.get("id").cloned();
             match serde_json::from_value::<JsonRpcRequest>(val) {
                 Ok(req) => {
                     if req.id.is_none() || req.id == Some(Value::Null) {
-                        let method = req.method.clone();
-                        let resp = self.handle(req).await;
-                        if let Some(err) = resp.error {
-                            tracing::warn!(
-                                method = %method,
-                                code = err.code,
-                                error = %err.message,
-                                "MCP notification handling returned error"
-                            );
-                        }
+                        self.handle_notification(req).await;
                         None
                     } else {
                         let resp = self.handle(req).await;
@@ -120,6 +116,50 @@ impl McpServer {
         } else {
             let resp = JsonRpcResponse::err(None, -32600, "Invalid Request");
             Some(response_value(resp))
+        }
+    }
+
+    /// Arbeitet einen Batch der Reihe nach ab. Sobald die Antworten `max_bytes` erreichen,
+    /// werden weitere Anfragen mit `id` nicht mehr ausgeführt und als solche gemeldet.
+    async fn handle_batch(&self, items: &[Value], max_bytes: usize) -> Option<Value> {
+        let mut responses = Vec::new();
+        let mut used = 0usize;
+        for item in items {
+            let req_id = item.get("id").cloned();
+            let response = match serde_json::from_value::<JsonRpcRequest>(item.clone()) {
+                Ok(req) if req.id.is_none() || req.id == Some(Value::Null) => {
+                    self.handle_notification(req).await;
+                    continue;
+                }
+                Ok(_) if used >= max_bytes => JsonRpcResponse::err(
+                    req_id,
+                    -32000,
+                    "Batch response limit reached: request not executed, send it separately",
+                ),
+                Ok(req) => self.handle(req).await,
+                Err(e) => JsonRpcResponse::err(req_id, -32600, format!("Invalid Request: {e}")),
+            };
+            let value = response_value(response);
+            used = used.saturating_add(serialized_len(&value));
+            responses.push(value);
+        }
+        (!responses.is_empty()).then_some(Value::Array(responses))
+    }
+
+    /// Notifications bekommen keine Antwort; ein Fehler steht nur im Log.
+    async fn handle_notification(&self, req: JsonRpcRequest) {
+        // `notifications/*` des MCP-Lebenszyklus braucht keine Aktion.
+        if req.method.starts_with("notifications/") {
+            return;
+        }
+        let method = req.method.clone();
+        if let Some(err) = self.handle(req).await.error {
+            tracing::warn!(
+                method = %method,
+                code = err.code,
+                error = %err.message,
+                "MCP notification handling returned error"
+            );
         }
     }
 
@@ -148,7 +188,7 @@ impl McpServer {
                 json!({
                     "protocolVersion": "2024-11-05",
                     "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "contextra", "version": "0.1.0" }
+                    "serverInfo": { "name": "contextra", "version": env!("CARGO_PKG_VERSION") }
                 }),
             ),
             // Notification — Client bestätigt erfolgte Initialisierung; keine Antwort nötig,
@@ -184,15 +224,7 @@ impl McpServer {
                 };
                 let args = req.params.get("arguments").cloned().unwrap_or_default();
 
-                let dispatch_res = if tool_name == "contextra_explain" {
-                    self.sandbox
-                        .execute_with_timeout(tool_name, self.handle_explain(&args))
-                        .await
-                } else {
-                    self.sandbox
-                        .execute_with_timeout(tool_name, self.call_tool(tool_name, &args))
-                        .await
-                };
+                let dispatch_res = self.run_tool(tool_name, &args).await;
 
                 match dispatch_res {
                     Ok(content) => JsonRpcResponse::ok(
@@ -215,36 +247,20 @@ impl McpServer {
             | "contextra_insert"
             | "contextra_get"
             | "contextra_collections"
+            | "contextra_explain"
             | "contextra_upsert"
             | "contextra_delete"
             | "contextra_create_collection"
             | "contextra_drop_collection"
             | "contextra_erase"
+            | "contextra_purge"
             | "contextra_erase_status"
             | "contextra_erase_dry_run"
             | "contextra_recall"
-            | "contextra_compact" => {
-                let tool_name = req.method.as_str();
-                match self
-                    .sandbox
-                    .execute_with_timeout(tool_name, self.call_tool(tool_name, &req.params))
-                    .await
-                {
-                    Ok(res) => JsonRpcResponse::ok(id, res),
-                    Err(e) => response_from_error(id, e),
-                }
-            }
-
-            "contextra_explain" => {
-                match self
-                    .sandbox
-                    .execute_with_timeout("contextra_explain", self.handle_explain(&req.params))
-                    .await
-                {
-                    Ok(res) => JsonRpcResponse::ok(id, res),
-                    Err(e) => response_from_error(id, e),
-                }
-            }
+            | "contextra_compact" => match self.run_tool(&req.method, &req.params).await {
+                Ok(res) => JsonRpcResponse::ok(id, res),
+                Err(e) => response_from_error(id, e),
+            },
 
             // ── Ping ───────────────────────────────────────────────────────────
             "ping" => JsonRpcResponse::ok(id, json!({})),
@@ -252,5 +268,52 @@ impl McpServer {
             // ── Unbekannte Methode ──────────────────────────────────────────────
             other => JsonRpcResponse::err(id, -32601, format!("Method not found: {other}")),
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod batch_tests {
+    use super::*;
+    use crate::NoEmbedder;
+
+    #[tokio::test]
+    async fn b820_batch_fuehrt_ueber_der_antwortgrenze_nichts_mehr_aus() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = std::sync::Arc::new(contextra::open(dir.path()).await.unwrap());
+        let server = McpServer::with_write_permission(db, NoEmbedder::shared(), true).unwrap();
+        let items = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "contextra_create_collection",
+                   "params": {"collection": "spaet"}}),
+        ];
+
+        let out = server.handle_batch(&items, 1).await.unwrap();
+
+        assert!(out[0]["error"].is_null(), "{out}");
+        assert_eq!(out[1]["id"], 2);
+        assert_eq!(out[1]["error"]["code"], -32000, "{out}");
+        assert!(server.find_collection("spaet").await.unwrap().is_none());
+    }
+
+    /// Ein Zeitlimit von 0 ms darf keinen Schreibauftrag abbrechen (`B-817`).
+    #[tokio::test]
+    async fn b817_zeitlimit_bricht_schreibende_werkzeuge_nicht_ab() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = std::sync::Arc::new(contextra::open(dir.path()).await.unwrap());
+        let sandbox = McpSandbox::new(crate::sandbox::SandboxPolicy {
+            allow_db_writes: true,
+            max_execution_ms: 0,
+            ..Default::default()
+        });
+        let server =
+            McpServer::with_sandbox(db, NoEmbedder::shared(), std::sync::Arc::new(sandbox));
+
+        let out = server
+            .run_tool("contextra_insert", &json!({"id": "d", "text": "Quitte"}))
+            .await
+            .unwrap();
+
+        assert_eq!(out["ok"], true, "{out}");
     }
 }

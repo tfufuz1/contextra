@@ -1,5 +1,8 @@
 // Bench über die Fassade `VectorIndex` (SPEC §10.2, PLAN VEC-WP-51).
-// Gruppen: Flat-Scan SQ8 + Rescoring (20k×384), exakter f32-Flat-Scan, HNSW-Präfix ef=64, gefiltert 1 %.
+// Gruppen: Flat-Scan SQ8 + Rescoring (20k×384), exakter f32-Flat-Scan, HNSW-Präfix ef=64, gefiltert
+// 10 % (ACORN) und 1 %, dazu der Lebenszyklus im SQ8-only-Betrieb (Suche, Umschlüsseln, Index-Cache).
+// `filtered_1pct_k10` erlaubt mit dem Standard-`n` 200 Slots, unter `flat_threshold` = 1 000, und
+// misst deshalb den exakten Scan über eine dünne Bitmap; den Graphpfad misst `filtered_10pct_k10`.
 // Größe per Umgebung `CONTEXTRA_BENCH_N` (Standard 20 000). Daten: gleichverteilte,
 // normierte Zufallsvektoren mit festem Seed — für Latenz geeignet, nicht für Recall
 // (Recall-Gates laufen gegen die echte Fixture, VEC-WP-50).
@@ -11,14 +14,20 @@
     clippy::cast_possible_truncation
 )]
 
+use contextra_ports::IndexCacheMeta;
+use contextra_types::CommitSeq;
 use contextra_vector::distance::compute_distance_trusted;
 use contextra_vector::flat::{FlatIndex, FlatScratch};
 use contextra_vector::types::{ChunkSlot, DistanceMetric};
-use contextra_vector::{SearchRequest, VectorIndex};
+use contextra_vector::{
+    InsertOutcome, PublishOutcome, SearchRequest, SearchScratch, VectorConfig, VectorIndex,
+    VectorWriter,
+};
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use roaring::RoaringBitmap;
+use std::sync::atomic::AtomicBool;
 
 const DIM: usize = 384;
 
@@ -57,6 +66,7 @@ fn bench_vector_index(c: &mut Criterion) {
         .unwrap_or(20_000);
     let queries = unit_vectors(64, 99);
     let all: RoaringBitmap = (0..n as u32).collect();
+    let ten_pct: RoaringBitmap = (0..n as u32).step_by(10).collect();
     // 1 % Selektivität: jeder hundertste Slot.
     let one_pct: RoaringBitmap = (0..n as u32).step_by(100).collect();
 
@@ -164,6 +174,15 @@ fn bench_vector_index(c: &mut Criterion) {
                 )
             })
         });
+        group.bench_function(BenchmarkId::new("filtered_10pct_k10", n), |b| {
+            b.iter(|| {
+                qi = (qi + 1) % queries.len();
+                black_box(
+                    hnsw.search(&SearchRequest::new(&queries[qi], 10, &ten_pct).with_ef(64))
+                        .expect("s"),
+                )
+            })
+        });
         group.bench_function(BenchmarkId::new("filtered_1pct_k10", n), |b| {
             b.iter(|| {
                 qi = (qi + 1) % queries.len();
@@ -177,5 +196,72 @@ fn bench_vector_index(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_vector_index);
+/// SQ8-only mit HNSW-Segment: die Pfade, die die Engine je Anfrage, je Kompaktierung und
+/// beim Laden bzw. Schreiben des Index-Caches geht.
+fn bench_lifecycle(c: &mut Criterion) {
+    let n: usize = std::env::var("CONTEXTRA_BENCH_N")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5_000);
+    let config = VectorConfig {
+        store_raw: false,
+        flat_threshold: 1_000,
+        tail_limit: usize::MAX,
+        ..VectorConfig::new(DistanceMetric::Cosine)
+    };
+    let mut writer = VectorWriter::new(config);
+    for (i, v) in unit_vectors(n, 7).iter().enumerate() {
+        let outcome = writer.insert(ChunkSlot(i as u32), v).expect("insert");
+        assert_eq!(outcome, InsertOutcome::Inserted);
+    }
+    let job = writer.build_job(n as u32).expect("job");
+    let built = job.run(&AtomicBool::new(false)).expect("build");
+    assert_eq!(
+        writer.publish_build(built).expect("publish"),
+        PublishOutcome::Published
+    );
+    let queries = unit_vectors(64, 99);
+    let all: RoaringBitmap = (0..n as u32).collect();
+    let meta = IndexCacheMeta {
+        covered_seq: CommitSeq::from_wire(1),
+        fingerprint: [0; 32],
+    };
+    let cache = writer.to_cache(&meta).expect("cache");
+    // Jeder zwanzigste Slot entfällt: unter der Neubauschwelle, das Segment wird übernommen.
+    let keep: RoaringBitmap = (0..n as u32).filter(|s| s % 20 != 0).collect();
+    let mut map = vec![u32::MAX; n];
+    for (new, old) in keep.iter().enumerate() {
+        map[old as usize] = new as u32;
+    }
+
+    let mut group = c.benchmark_group("vector_lifecycle");
+    group.sample_size(10);
+    let reader = writer.reader();
+    let mut scratch = SearchScratch::default();
+    let mut out = Vec::new();
+    let mut qi = 0usize;
+    group.bench_function(BenchmarkId::new("sq8_segment_ef64_k10", n), |b| {
+        b.iter(|| {
+            qi = (qi + 1) % queries.len();
+            let req = SearchRequest::new(&queries[qi], 10, &all).with_ef(64);
+            reader.search_into(&req, &mut scratch, &mut out).expect("s");
+            black_box(&out);
+        })
+    });
+    group.bench_function(BenchmarkId::new("compact_into_5pct", n), |b| {
+        b.iter(|| black_box(writer.compact_into(&map, &keep).expect("compact").len()))
+    });
+    group.bench_function(BenchmarkId::new("to_cache", n), |b| {
+        b.iter(|| black_box(writer.to_cache(&meta).expect("to_cache").len()))
+    });
+    group.bench_function(BenchmarkId::new("from_cache", n), |b| {
+        b.iter(|| {
+            let loaded = VectorWriter::from_cache(config, DIM, &meta, &cache).expect("from_cache");
+            black_box(loaded.len())
+        })
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_vector_index, bench_lifecycle);
 criterion_main!(benches);

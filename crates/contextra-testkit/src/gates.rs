@@ -172,4 +172,34 @@ mod tests {
         assert!(!AlwaysOpenGate.is_active());
         assert_eq!(AlwaysOpenGate.check(b"k"), GateDecision::Open);
     }
+
+    #[test]
+    fn every_method_is_forwarded_and_recorded() {
+        let g = RecordingGate::new(Arc::new(AlwaysRestrictedGate));
+        let tenant = TenantId::SYSTEM;
+        assert!(g.is_active());
+        assert_eq!(g.epoch(), 1);
+        assert_eq!(g.check_version(b"k", Seq(2)), GateDecision::Restricted);
+        assert_eq!(g.check_prefix(b"p"), RangeGate::EntirelyBlocked);
+        assert_eq!(g.check_doc(tenant, "c", DocId(3)), GateDecision::Restricted);
+        assert_eq!(g.gated_seq(b"k"), Some(Seq(u64::MAX)));
+        assert_eq!(
+            g.calls(),
+            vec![
+                GateCall::IsActive,
+                GateCall::Epoch,
+                GateCall::CheckVersion(b"k".to_vec(), Seq(2)),
+                GateCall::CheckPrefix(b"p".to_vec()),
+                GateCall::CheckDoc(tenant, "c".to_string(), DocId(3)),
+                GateCall::GatedSeq(b"k".to_vec()),
+            ]
+        );
+        let open = AlwaysOpenGate;
+        assert_eq!(open.epoch(), 0);
+        assert_eq!(open.check_version(b"k", Seq(1)), GateDecision::Open);
+        assert_eq!(open.check_prefix(b"p"), RangeGate::EntirelyOpen);
+        assert_eq!(open.check_doc(tenant, "c", DocId(1)), GateDecision::Open);
+        assert_eq!(open.discard_rule(b"k", Seq(1)), DiscardRule::Keep);
+        assert_eq!(open.gated_seq(b"k"), None);
+    }
 }

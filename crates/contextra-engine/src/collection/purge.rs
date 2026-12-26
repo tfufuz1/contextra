@@ -725,6 +725,21 @@ impl CollectionHandle {
         Ok(out)
     }
 
+    /// Prüft, ob die gewünschte Löschstufe vom Store unterstützt wird (`AP5`).
+    ///
+    /// Fail-closed vor jeder Zustandsänderung: `AwaitLevel::CryptoErased` ist nur zulässig,
+    /// wenn der Store ab Genesis versiegelt ist (`INCOMPAT_SEALED_SINCE_GENESIS`) und
+    /// Dokument-DEKs in `keys.hdr` v2 führt (`supports_crypto_erased() == true`).
+    fn ensure_await_level_supported(&self, level: AwaitLevel) -> Result<()> {
+        if level == AwaitLevel::CryptoErased && !self.storage.supports_crypto_erased() {
+            return Err(ContextraError::capability_unsupported(
+                "erase.crypto_erased",
+                "AwaitLevel::CryptoErased erfordert einen verschlüsselten Store mit Dokument-DEKs ab Genesis (SEALED_SINCE_GENESIS und keys.hdr v2)",
+            ));
+        }
+        Ok(())
+    }
+
     /// Prüft Ableitungen nach [`EraseOptions::derived`] und löscht dann.
     async fn erase_batch_checked(
         &self,
@@ -734,6 +749,7 @@ impl CollectionHandle {
         control: bool,
     ) -> Result<(Vec<BatchEraseItem>, ErasureMarks)> {
         self.check_batch(&doc_keys)?;
+        self.ensure_await_level_supported(level)?;
         let mut seen = BTreeSet::new();
         let roots: Vec<DocKey> = doc_keys
             .into_iter()
@@ -767,8 +783,9 @@ impl CollectionHandle {
                 });
             }
         }
+        let initiates_purge = matches!(level, AwaitLevel::CryptoErased | AwaitLevel::Purged);
         // Vor den Quellen: Bricht der Lauf ab, stehen sie noch und derselbe Aufruf setzt fort.
-        let gone = if level == AwaitLevel::Purged && kept.values().any(|d| !d.is_empty()) {
+        let gone = if initiates_purge && kept.values().any(|d| !d.is_empty()) {
             self.detach_sources(&accepted.iter().cloned().collect(), options)
                 .await?
         } else {
@@ -781,7 +798,7 @@ impl CollectionHandle {
                 (doc, count)
             })
             .collect();
-        if level == AwaitLevel::Purged {
+        if initiates_purge {
             self.remember_kept(&kept).await?;
         }
         let (mut items, marks) = self
@@ -913,14 +930,40 @@ impl CollectionHandle {
         options: &EraseOptions,
         control: bool,
     ) -> Result<(Vec<BatchEraseItem>, ErasureMarks)> {
+        self.ensure_open()?;
+        self.ensure_await_level_supported(level)?;
         let result = self
             .erase_batch_locked(doc_keys, level, options, control)
             .await;
-        let failed = match &result {
-            Ok((items, _)) => items.iter().any(|i| i.outcome.is_err()),
-            Err(_) => true,
+        let should_wake = match level {
+            AwaitLevel::Purged => match &result {
+                Ok((items, _)) => items.iter().any(|i| i.outcome.is_err()),
+                Err(_) => true,
+            },
+            // Bei regulärem `CryptoErased` bleibt der offene Auftrag bewusst im Zustand
+            // `KeysDestroyed`, bis `resume_erasures()` oder `purge()` die physische
+            // Bereinigung vollendet; nur bei echtem Abbruch/Fehler wird der Worker geweckt.
+            AwaitLevel::CryptoErased => match &result {
+                Ok((items, _)) => items.iter().any(|i| {
+                    matches!(
+                        &i.outcome,
+                        Err(e)
+                            if !matches!(
+                                e,
+                                ContextraError::NotFound(_) | ContextraError::InvalidInput(_)
+                            )
+                    )
+                }),
+                Err(e) => !matches!(
+                    e,
+                    ContextraError::CapabilityUnsupported(_)
+                        | ContextraError::NotFound(_)
+                        | ContextraError::InvalidInput(_)
+                ),
+            },
+            AwaitLevel::Accepted | AwaitLevel::Gated => false,
         };
-        if failed && level == AwaitLevel::Purged {
+        if should_wake {
             // Was dauerhaft angenommen ist, führt der Worker zu Ende.
             self.erasure.wake.notify_one();
         }
@@ -944,8 +987,10 @@ impl CollectionHandle {
             .doc_locks
             .purge_many(self.tenant, self.col, docs.iter())
             .await;
+        let crypto_only = level == AwaitLevel::CryptoErased;
         let purge = level == AwaitLevel::Purged;
-        let _run = if purge {
+        let kernel_job = crypto_only || purge;
+        let _run = if kernel_job {
             Some(self.erasure.run.lock().await)
         } else {
             None
@@ -955,7 +1000,8 @@ impl CollectionHandle {
         // Er wird fortgesetzt, nicht durch einen zweiten Auftrag überholt.
         let mut blocked: BTreeMap<DocKey, ContextraError> = BTreeMap::new();
         let mut resumed: BTreeMap<DocKey, usize> = BTreeMap::new();
-        if purge {
+        let mut crypto_resumed: BTreeMap<DocKey, usize> = BTreeMap::new();
+        if kernel_job {
             let mut wanted = BTreeMap::new();
             for doc_key in &docs {
                 let source = self
@@ -975,21 +1021,55 @@ impl CollectionHandle {
                     wanted.insert(Bytes::copy_from_slice(&key), (doc_key, slots));
                 }
             }
-            let keys = wanted.keys().cloned().collect();
-            let (done, failed) = self.drive_open_jobs(Some(&keys)).await?;
-            for (key, (doc_key, slots)) in wanted {
-                if done.contains(&key) {
-                    resumed.insert(doc_key.clone(), slots);
+            let keys: BTreeSet<Bytes> = wanted.keys().cloned().collect();
+            if purge {
+                let (done, failed) = self.drive_open_jobs(Some(&keys)).await?;
+                for (key, (doc_key, slots)) in wanted {
+                    if done.contains(&key) {
+                        resumed.insert(doc_key.clone(), slots);
+                    }
+                    if let Some((_, e)) =
+                        failed.iter().find(|(job, _)| job.scope.keys.contains(&key))
+                    {
+                        blocked.insert(doc_key.clone(), repeat_error(e));
+                    }
                 }
-                if let Some((_, e)) = failed.iter().find(|(job, _)| job.scope.keys.contains(&key)) {
-                    blocked.insert(doc_key.clone(), repeat_error(e));
+            } else {
+                // `AwaitLevel::CryptoErased`: offene Aufträge nur bis `KeysDestroyed` treiben,
+                // niemals vorzeitig bis `Purged` (`AP5`).
+                let mut done = BTreeSet::new();
+                let mut failed = Vec::new();
+                for job in self.storage.erasure_kernel().open_jobs() {
+                    if !keys.iter().any(|key| job.scope.keys.contains(key)) {
+                        continue;
+                    }
+                    match kernel::drive_job_until_crypto_erased(&self.storage, job.id).await {
+                        Ok(_) => {
+                            for (pattern, _) in job.scope.keys.rules() {
+                                if decode_manifest_key(pattern.bytes()).is_some() {
+                                    done.insert(Bytes::copy_from_slice(pattern.bytes()));
+                                }
+                            }
+                        }
+                        Err(e) => failed.push((job, e)),
+                    }
+                }
+                for (key, (doc_key, slots)) in wanted {
+                    if done.contains(&key) {
+                        crypto_resumed.insert(doc_key.clone(), slots);
+                    }
+                    if let Some((_, e)) =
+                        failed.iter().find(|(job, _)| job.scope.keys.contains(&key))
+                    {
+                        blocked.insert(doc_key.clone(), repeat_error(e));
+                    }
                 }
             }
         }
 
         let retire: Vec<DocKey> = docs
             .iter()
-            .filter(|d| !blocked.contains_key(*d))
+            .filter(|d| !blocked.contains_key(*d) && !crypto_resumed.contains_key(*d))
             .cloned()
             .collect();
         let mut manifests: BTreeMap<DocKey, Option<DocumentManifest>> = retire
@@ -1011,6 +1091,20 @@ impl CollectionHandle {
                 items.push(BatchEraseItem {
                     doc_key,
                     outcome: Err(e),
+                });
+                continue;
+            }
+            if let Some(affected_slots) = crypto_resumed.remove(&doc_key) {
+                items.push(BatchEraseItem {
+                    doc_key,
+                    outcome: Ok(EraseOutcome {
+                        stage: EraseStage::CryptoErased,
+                        affected_slots,
+                        exceptions: Vec::new(),
+                        exceptions_unknown: false,
+                        derived_kept: 0,
+                        crypto_erased: true,
+                    }),
                 });
                 continue;
             }
@@ -1097,7 +1191,7 @@ impl CollectionHandle {
                 self.erasure_gate
                     .block_slots(self.tenant, self.col, *gen, slots);
             }
-            let affected_slots = if purge {
+            let affected_slots = if kernel_job {
                 records.keys.len()
             } else {
                 manifest.as_ref().map_or(0, |m| m.chunk_slots.len())
@@ -1105,23 +1199,26 @@ impl CollectionHandle {
             let stage = match level {
                 AwaitLevel::Accepted => EraseStage::Retired,
                 AwaitLevel::Gated => EraseStage::Gated,
+                AwaitLevel::CryptoErased => EraseStage::CryptoErased,
                 AwaitLevel::Purged => EraseStage::Purged,
             };
-            if purge {
-                self.mark_vectors(&mut records).await?;
-                records.mark_names();
-                let uri = match &manifest {
-                    Some(manifest) => Some(manifest.source.uri.clone()),
-                    // Schon weich gelöscht: die beim Ausblenden gemerkte URI (`B-742`).
-                    None => self.retired_uri(&doc_key),
-                };
-                if let Some(uri) = uri {
-                    records.marks.push_name(uri.as_bytes());
+            if kernel_job {
+                if purge {
+                    self.mark_vectors(&mut records).await?;
+                    records.mark_names();
+                    let uri = match &manifest {
+                        Some(manifest) => Some(manifest.source.uri.clone()),
+                        // Schon weich gelöscht: die beim Ausblenden gemerkte URI (`B-742`).
+                        None => self.retired_uri(&doc_key),
+                    };
+                    if let Some(uri) = uri {
+                        records.marks.push_name(uri.as_bytes());
+                    }
+                    records
+                        .marks
+                        .claim((self.tenant, self.col, doc_key.clone()));
+                    marks.extend(std::mem::take(&mut records.marks));
                 }
-                records
-                    .marks
-                    .claim((self.tenant, self.col, doc_key.clone()));
-                marks.extend(std::mem::take(&mut records.marks));
                 to_purge.push((doc_key.clone(), records));
                 purged_items.push(items.len());
             }
@@ -1139,11 +1236,12 @@ impl CollectionHandle {
         }
 
         if !to_purge.is_empty() {
-            if control {
+            if control && purge {
                 marks = self.confirm_marks(marks).await?;
             }
-            let (exceptions, crypto_erased) =
-                self.purge_documents(to_purge, options, false).await?;
+            let (exceptions, crypto_erased) = self
+                .purge_documents_at(to_purge, options, level, false)
+                .await?;
             for index in purged_items {
                 if let Some(Ok(outcome)) = items.get_mut(index).map(|i| &mut i.outcome) {
                     outcome.exceptions.clone_from(&exceptions);
@@ -1216,9 +1314,13 @@ impl CollectionHandle {
             let decoded =
                 crate::sealed::decode_vectors(&self.storage, self.tenant, self.col, items).await?;
             for (coord, vec_res) in coords.into_iter().zip(decoded) {
-                let gated =
-                    coord.is_some_and(|(t, c, g, s)| self.erasure_gate.is_blocked(t, c, g, s));
-                if let Some((_dim, values)) = crate::sealed::unless_gated_vector(vec_res, gated)? {
+                let revoked_ok = coord.is_some_and(|(t, c, g, s)| {
+                    self.erasure_gate.is_blocked(t, c, g, s)
+                        || self.is_record_revocation_expected(g, s, &record_key(t, c, g, s))
+                });
+                if let Some((_dim, values)) =
+                    crate::sealed::unless_gated_vector(vec_res, revoked_ok)?
+                {
                     f(&values);
                 }
             }
@@ -1237,15 +1339,16 @@ impl CollectionHandle {
     }
 
     /// Retired die lebenden Dokumente in begrenzten atomaren Commits und liefert je Dokument
-    /// das Manifest, das dabei entfernt wurde (`None`: es gab keines). Bei `Purged` steht im
-    /// selben Commit die Absicht, sodass ein Absturz vor dem Journal-Auftrag nichts verliert.
+    /// das Manifest, das dabei entfernt wurde (`None`: es gab keines). Bei `CryptoErased` und
+    /// `Purged` steht im selben Commit die Absicht, sodass ein Absturz vor dem Journal-Auftrag
+    /// nichts verliert.
     pub(super) async fn retire_documents(
         &self,
         docs: &[DocKey],
         level: AwaitLevel,
         options: &EraseOptions,
     ) -> Result<Vec<Option<DocumentManifest>>> {
-        let intent = if level == AwaitLevel::Purged {
+        let intent = if matches!(level, AwaitLevel::CryptoErased | AwaitLevel::Purged) {
             Some(encode_intent(options, &self.name)?)
         } else {
             None
@@ -1310,7 +1413,9 @@ impl CollectionHandle {
                         key: intent_key(self.tenant, self.col, doc_key),
                         value: value.clone(),
                     });
-                    self.await_scan(doc_key);
+                    if level == AwaitLevel::Purged {
+                        self.await_scan(doc_key);
+                    }
                 }
             }
             if let (Some(manifest), None) = (&manifest, intent) {
@@ -1404,6 +1509,20 @@ impl CollectionHandle {
         options: &EraseOptions,
         resumed: bool,
     ) -> Result<(Vec<ErasureException>, bool)> {
+        self.purge_documents_at(docs, options, AwaitLevel::Purged, resumed)
+            .await
+    }
+
+    /// Wie [`Self::purge_documents`], steuert aber anhand von `level`, ob der Löschkern
+    /// vollständig bis `Purged` (`drive_job` + Beleg/Nachweis) oder nur bis `CryptoErased`
+    /// (`drive_job_until_crypto_erased`, ohne `Purged`/Beleg) getrieben wird (`AP5`).
+    pub(super) async fn purge_documents_at(
+        &self,
+        docs: Vec<(DocKey, DocRecords)>,
+        options: &EraseOptions,
+        level: AwaitLevel,
+        resumed: bool,
+    ) -> Result<(Vec<ErasureException>, bool)> {
         let target_key = match docs.as_slice() {
             [(only, _)] => hex_key(only),
             many => format!("batch:{}", many.len()),
@@ -1412,7 +1531,7 @@ impl CollectionHandle {
         // Zuletzt im Plan: Teilt sich der Auftrag, steht die Absicht bis zum Schluss.
         let mut exact_keys = Vec::new();
         for (doc_key, records) in docs {
-            if !resumed {
+            if !resumed && level == AwaitLevel::Purged {
                 self.await_scan(&doc_key);
             }
             record_keys.extend(records.keys);
@@ -1425,7 +1544,7 @@ impl CollectionHandle {
             }
             exact_keys.push(intent_key(self.tenant, self.col, &doc_key));
         }
-        self.purge_keys(target_key, record_keys, exact_keys, options, resumed)
+        self.purge_keys(target_key, record_keys, exact_keys, options, level, resumed)
             .await
     }
 
@@ -1439,7 +1558,7 @@ impl CollectionHandle {
         let view = self.applier.view(self.tenant, self.col);
         let gen = view.as_ref().map_or(GenerationId(0), |v| v.gen);
         let mut slots = Vec::new();
-        self.scan_generation(gen, |_, slot, _| {
+        self.scan_generation_from_with_revoked(gen, 0, |_, slot, _| {
             if view.as_ref().is_some_and(|v| v.vis.is_retired(slot)) {
                 slots.push(slot);
             }
@@ -1460,7 +1579,7 @@ impl CollectionHandle {
         // Nach einer Verdichtung kennt der Store den Retire-Zeitpunkt nicht mehr.
         for gen in 0..self.current_gen().0 {
             let mut records = 0u64;
-            self.scan_generation(GenerationId(gen), |_, _, _| {
+            self.scan_generation_from_with_revoked(GenerationId(gen), 0, |_, _, _| {
                 records = records.saturating_add(1);
             })
             .await?;
@@ -1502,10 +1621,14 @@ impl CollectionHandle {
     }
 
     async fn purge_retired_inner(&self) -> Result<(EraseOutcome, ErasureMarks, Vec<DocKey>)> {
-        let mut documents = self.retired_current_records().await?;
-        for (doc_key, recs) in self.older_generations(None).await? {
+        let current = self.retired_current_records_with_revoked().await?;
+        let older = self.older_generations_all_with_revoked().await?;
+        let mut documents = current.by_doc;
+        let mut revoked_keys = current.revoked_keys;
+        for (doc_key, recs) in older.by_doc {
             documents.entry(doc_key).or_default().absorb(recs);
         }
+        revoked_keys.extend(older.revoked_keys);
 
         let options = EraseOptions {
             reason: ErasureReason::OperatorAction,
@@ -1539,7 +1662,8 @@ impl CollectionHandle {
             crypto_erased: false,
         };
         let keys: Vec<DocKey> = documents.keys().cloned().collect();
-        let mut all_crypto_erased = !documents.is_empty();
+        let had_work = !documents.is_empty() || !revoked_keys.is_empty();
+        let mut all_crypto_erased = had_work;
         let mut documents = documents.into_iter().peekable();
         while documents.peek().is_some() {
             let mut chunk: Vec<(DocKey, DocRecords)> =
@@ -1577,6 +1701,58 @@ impl CollectionHandle {
                 }
             }
         }
+        // Bereits kryptografisch widerrufene retired Datensätze (`B-734`): zuerst etwaige offene
+        // Löschaufträge für diese Schlüssel abschließen (inkl. Beleg/Proof), anschließend
+        // verbleibende verwaiste Schlüssel bis `Purged` physisch bereinigen.
+        if !revoked_keys.is_empty() {
+            let revoked_count = revoked_keys.len();
+            let _run = self.erasure.run.lock().await;
+            let (_, failed) = self.drive_open_jobs(Some(&revoked_keys)).await?;
+            if let Some((_, err)) = failed.into_iter().next() {
+                return Err(err);
+            }
+            let mut remaining = BTreeSet::new();
+            for key in revoked_keys {
+                if self
+                    .storage
+                    .get_tracked(TxId::new(0), &key)
+                    .await?
+                    .is_some()
+                {
+                    remaining.insert(key);
+                }
+            }
+            outcome.affected_slots = outcome.affected_slots.saturating_add(revoked_count);
+            if !remaining.is_empty() {
+                let (revoked_exceptions, _) = self
+                    .purge_keys(
+                        "revoked-retired".to_string(),
+                        remaining,
+                        Vec::new(),
+                        &options,
+                        AwaitLevel::Purged,
+                        false,
+                    )
+                    .await?;
+                union_exceptions(&mut outcome.exceptions, &revoked_exceptions);
+            }
+            all_crypto_erased &= self.storage.supports_crypto_erased();
+        }
+        // Kein `Purged`, solange ein angenommener Auftrag dieser Collection offen ist, etwa nach
+        // `erase(…, CryptoErased)`: dessen Schlüssel findet der Scan oben nicht mehr (`B-734`).
+        {
+            let _run = self.erasure.run.lock().await;
+            let own = self.open_job_manifest_keys();
+            if !own.is_empty() {
+                let (_, failed) = self.drive_open_jobs(Some(&own)).await?;
+                if let Some((_, err)) = failed.into_iter().next() {
+                    return Err(err);
+                }
+                if !self.open_job_manifest_keys().is_empty() {
+                    outcome.stage = EraseStage::Purging;
+                }
+            }
+        }
         outcome.crypto_erased = all_crypto_erased;
         // Abgelöste Generationen sind jetzt leer; der Index wird beim nächsten Bedarf neu gebaut.
         self.erasure
@@ -1584,6 +1760,30 @@ impl CollectionHandle {
             .lock()
             .remove(&(self.tenant, self.col));
         Ok((outcome, marks, keys))
+    }
+
+    /// `true`, wenn für `(gen, slot, key)` ein widerrufener Dokument-DEK erwartet sein darf:
+    /// abgelöste Generation, bereits retired Slot in der aktuellen Generation oder aktiver
+    /// offener Löschauftrag im Erasure-Kernel (`B-734`). Für aktive Dokumente ohne offenen
+    /// Löschauftrag stets `false` (fail-closed).
+    fn is_record_revocation_expected(
+        &self,
+        gen: GenerationId,
+        slot: ChunkSlot,
+        key: &[u8],
+    ) -> bool {
+        let retired_or_old = self
+            .applier
+            .view(self.tenant, self.col)
+            .is_some_and(|v| gen < v.gen || (gen == v.gen && v.vis.is_retired(slot)));
+        if retired_or_old {
+            return true;
+        }
+        self.storage
+            .erasure_kernel()
+            .open_jobs()
+            .iter()
+            .any(|job| job.scope.keys.contains(key))
     }
 
     /// Datensätze eines Dokuments in der Generation des Quellendatensatzes (`B-703`).
@@ -1629,7 +1829,8 @@ impl CollectionHandle {
             let gated = self
                 .erasure_gate
                 .is_blocked(self.tenant, self.col, gen, slot);
-            match crate::sealed::unless_gated(record, gated)? {
+            let revoked_ok = gated || self.is_record_revocation_expected(gen, slot, &key);
+            match crate::sealed::unless_gated(record, revoked_ok)? {
                 Some(record) => out.add(key, vector, &record),
                 // Die Schlüssel stehen aus dem Quellendatensatz fest; ohne Klartext fehlen nur
                 // die Marken. Sie auszulassen ließe den Datensatz liegen.
@@ -1641,22 +1842,61 @@ impl CollectionHandle {
 
     /// Retirte Datensätze der aktuellen Generation, seitenweise gelesen, je Dokument.
     async fn retired_current_records(&self) -> Result<BTreeMap<DocKey, DocRecords>> {
+        Ok(self.retired_current_records_with_revoked().await?.by_doc)
+    }
+
+    /// Retirte Datensätze der aktuellen Generation samt Schlüsseln bereits widerrufener
+    /// Datensätze (`B-734`), die mangels DEK keinen Klartext/`doc_key` mehr liefern.
+    async fn retired_current_records_with_revoked(&self) -> Result<RetiredScan> {
         // Sicht einmal holen: Generation und Sichtbarkeit stammen aus derselben Sicht.
         let view = self.applier.view(self.tenant, self.col);
         let gen = view.as_ref().map_or(GenerationId(0), |v| v.gen);
         let (tenant, col) = (self.tenant, self.col);
-        let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
-        self.scan_generation(gen, |key, slot, record| {
+        let mut out = RetiredScan::default();
+        self.scan_generation_from_with_revoked(gen, 0, |key, slot, scanned| {
             let retired = view.as_ref().is_some_and(|v| v.vis.is_retired(slot));
-            if retired {
-                out.entry(record.doc_key.clone()).or_default().add(
-                    key,
-                    vector_key(tenant, col, gen, slot),
-                    &record,
-                );
+            match scanned {
+                ScannedRecord::Decoded(record) => {
+                    if retired {
+                        out.by_doc.entry(record.doc_key.clone()).or_default().add(
+                            key,
+                            vector_key(tenant, col, gen, slot),
+                            &record,
+                        );
+                    }
+                }
+                ScannedRecord::Revoked => {
+                    // `ScannedRecord::Revoked` entsteht ausschließlich für gesperrte, retirte
+                    // oder in Löschung befindliche Datensätze; ihr Schlüssel gehört in den Plan.
+                    out.revoked_keys.insert(key);
+                }
             }
         })
         .await?;
+        Ok(out)
+    }
+
+    /// Alle Datensätze abgelöster Generationen samt Schlüsseln bereits widerrufener Datensätze
+    /// (`B-734`).
+    async fn older_generations_all_with_revoked(&self) -> Result<RetiredScan> {
+        let mut out = RetiredScan::default();
+        for gen in 0..self.current_gen().0 {
+            let gen = GenerationId(gen);
+            self.scan_generation_from_with_revoked(gen, 0, |key, slot, scanned| match scanned {
+                ScannedRecord::Decoded(record) => {
+                    let doc_key = record.doc_key.clone();
+                    let vector = vector_key(self.tenant, self.col, gen, slot);
+                    out.by_doc
+                        .entry(doc_key)
+                        .or_default()
+                        .add(key, vector, &record);
+                }
+                ScannedRecord::Revoked => {
+                    out.revoked_keys.insert(key);
+                }
+            })
+            .await?;
+        }
         Ok(out)
     }
 
@@ -1667,19 +1907,10 @@ impl CollectionHandle {
         &self,
         want: Option<&BTreeSet<DocKey>>,
     ) -> Result<BTreeMap<DocKey, DocRecords>> {
-        let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
         let Some(want) = want else {
-            for gen in 0..self.current_gen().0 {
-                let gen = GenerationId(gen);
-                self.scan_generation(gen, |key, slot, record| {
-                    let doc_key = record.doc_key.clone();
-                    let vector = vector_key(self.tenant, self.col, gen, slot);
-                    out.entry(doc_key).or_default().add(key, vector, &record);
-                })
-                .await?;
-            }
-            return Ok(out);
+            return Ok(self.older_generations_all_with_revoked().await?.by_doc);
         };
+        let mut out: BTreeMap<DocKey, DocRecords> = BTreeMap::new();
         let index = self.old_generation_index().await?;
         for doc_key in want {
             for (gen, slot) in index.candidates(doc_key) {
@@ -1701,8 +1932,10 @@ impl CollectionHandle {
                     GenerationId(gen),
                     ChunkSlot(slot),
                 );
+                let revoked_ok = gated
+                    || self.is_record_revocation_expected(GenerationId(gen), ChunkSlot(slot), &key);
                 // Der Index entstand aus lesbaren Datensätzen; er benennt das Dokument.
-                let Some(record) = crate::sealed::unless_gated(record, gated)? else {
+                let Some(record) = crate::sealed::unless_gated(record, revoked_ok)? else {
                     let vector =
                         vector_key(self.tenant, self.col, GenerationId(gen), ChunkSlot(slot));
                     out.entry(doc_key.clone()).or_default().add_unopened(
@@ -1773,7 +2006,28 @@ impl CollectionHandle {
         start: u32,
         mut f: impl FnMut(Bytes, ChunkSlot, ChunkRecord),
     ) -> Result<()> {
+        self.scan_generation_from_with_revoked(gen, start, |key, slot, scanned| {
+            if let ScannedRecord::Decoded(record) = scanned {
+                f(key, slot, record);
+            }
+        })
+        .await
+    }
+
+    /// Wie [`Self::scan_generation_from`], meldet aber auch gesperrte, retirte oder in
+    /// Löschung befindliche Datensätze mit bereits widerrufenem DEK als
+    /// [`ScannedRecord::Revoked`] (`B-734`). Aktive Datensätze ohne offenen Löschauftrag
+    /// scheitern bei Schlüsselfehlern weiterhin hart (fail-closed).
+    async fn scan_generation_from_with_revoked(
+        &self,
+        gen: GenerationId,
+        start: u32,
+        mut f: impl FnMut(Bytes, ChunkSlot, ScannedRecord),
+    ) -> Result<()> {
         let prefix = record_prefix(self.tenant, self.col, gen);
+        let view = self.applier.view(self.tenant, self.col);
+        let is_old_gen = view.as_ref().is_some_and(|v| gen < v.gen);
+        let open_jobs = self.storage.erasure_kernel().open_jobs();
         // Der Cursor ist ausschließend: Er zeigt auf den letzten schon gelesenen Slot.
         let mut cursor: Option<Bytes> = start
             .checked_sub(1)
@@ -1802,8 +2056,27 @@ impl CollectionHandle {
                 let gated = self
                     .erasure_gate
                     .is_blocked(self.tenant, self.col, gen, slot);
-                if let Some(record) = crate::sealed::unless_gated(record, gated)? {
-                    f(key, slot, record);
+                let retired_in_view = view
+                    .as_ref()
+                    .is_some_and(|v| v.gen == gen && v.vis.is_retired(slot));
+                let in_open_job = open_jobs.iter().any(|job| job.scope.keys.contains(&key));
+                let revoked_allowed = gated || is_old_gen || retired_in_view || in_open_job;
+                match crate::sealed::unless_gated(record, revoked_allowed)? {
+                    Some(record) => f(key, slot, ScannedRecord::Decoded(record)),
+                    None => {
+                        tracing::debug!(
+                            tenant = self.tenant.0,
+                            col = self.col.0,
+                            gen = gen.0,
+                            slot = slot.0,
+                            gated,
+                            is_old_gen,
+                            retired_in_view,
+                            in_open_job,
+                            "Widerrufenen Datensatz beim Generationen-Scan als Revoked eingesammelt"
+                        );
+                        f(key, slot, ScannedRecord::Revoked);
+                    }
                 }
             }
             match next {
@@ -1823,16 +2096,27 @@ impl CollectionHandle {
     #[cfg(not(test))]
     pub(super) fn count_read(&self) {}
 
-    /// Nimmt einen Auftrag je Schlüsselmenge an und führt ihn bis zum Löschbeleg. `target_key`
-    /// benennt das Ziel im Journal (Dokumentschlüssel oder Stapel).
+    /// Nimmt einen Auftrag je Schlüsselmenge an und führt ihn bis zum Zielzustand (`Purged`
+    /// oder `CryptoErased`). `target_key` benennt das Ziel im Journal (Dokumentschlüssel oder
+    /// Stapel).
+    ///
+    /// Bei `AwaitLevel::CryptoErased` laufen alle Teilaufträge nur bis `Gated` + `destroy_keys`
+    /// (kein `begin_purge`/`seal`/`complete`, kein `DeletionProofV4`). Bei einem Split-Plan
+    /// hängen alle Ziel-DEKs am letzten Teilauftrag; `crypto_erased == true` wird erst gemeldet,
+    /// nachdem **alle** Teilaufträge `destroy_keys` abgeschlossen haben (`AP5`).
     async fn purge_keys(
         &self,
         target_key: String,
         record_keys: BTreeSet<Bytes>,
         exact_keys: Vec<Bytes>,
         options: &EraseOptions,
+        level: AwaitLevel,
         resumed: bool,
     ) -> Result<(Vec<ErasureException>, bool)> {
+        let crypto_only = level == AwaitLevel::CryptoErased;
+        if crypto_only {
+            self.ensure_await_level_supported(level)?;
+        }
         // Der Löschpfad darf nicht von der Bereinigungsschwelle des Normalbetriebs abhängen.
         if let Some(view) = self.applier.view(self.tenant, self.col) {
             view.purge_text_now();
@@ -1856,6 +2140,12 @@ impl CollectionHandle {
         } else {
             Vec::new()
         };
+        if crypto_only && key_targets.is_empty() {
+            return Err(ContextraError::capability_unsupported(
+                "erase.crypto_erased",
+                "Kein Dokument-DEK-Ziel für AwaitLevel::CryptoErased vorhanden",
+            ));
+        }
         let patterns = kernel::scope_patterns(&record_keys, exact_keys);
         #[allow(unused_mut)]
         let mut parts = kernel::split_patterns(patterns);
@@ -1879,6 +2169,7 @@ impl CollectionHandle {
         }
         let total_parts = parts.len();
         let mut crypto_erased = false;
+        let mut completed_crypto_parts = 0usize;
         for (part_idx, patterns) in parts.into_iter().enumerate() {
             // Split-Plan-Schutz (`AP5`): DEK-Widerrufsziele hängen ausschließlich am letzten
             // Teilauftrag (mit `dm:` und `erase-intent:`), damit frühere Teilaufträge alle
@@ -1912,24 +2203,51 @@ impl CollectionHandle {
                 }
                 other => other?,
             }
-            let more = kernel::drive_job(&self.storage, id, &self.erasure).await?;
-            union_exceptions(&mut exceptions, &more);
-            if is_last && self.storage.supports_crypto_erased() {
-                crypto_erased = self
-                    .storage
-                    .completed_erasures()
-                    .await
-                    .iter()
-                    .any(|done| done.id == id && done.guarantee.crypto_erased);
+            if crypto_only {
+                let key_epoch = kernel::drive_job_until_crypto_erased(&self.storage, id).await?;
+                completed_crypto_parts = completed_crypto_parts.saturating_add(1);
+                if is_last {
+                    crypto_erased = completed_crypto_parts == total_parts
+                        && !part_key_targets.is_empty()
+                        && key_epoch >= 1
+                        && self.storage.supports_crypto_erased();
+                }
+                #[cfg(test)]
+                if let Some(hook) = self.erasure.crash_after_part.lock().take() {
+                    hook();
+                    return Err(ContextraError::DurabilityOutcomeUnknown {
+                        reason: "Test: Abbruch nach dem Teilauftrag".into(),
+                    });
+                }
+            } else {
+                let more = kernel::drive_job(&self.storage, id, &self.erasure).await?;
+                union_exceptions(&mut exceptions, &more);
+                if is_last && self.storage.supports_crypto_erased() {
+                    crypto_erased = self
+                        .storage
+                        .completed_erasures()
+                        .await
+                        .iter()
+                        .any(|done| done.id == id && done.guarantee.crypto_erased);
+                }
+                #[cfg(test)]
+                if let Some(hook) = self.erasure.crash_after_part.lock().take() {
+                    hook();
+                    return Err(ContextraError::DurabilityOutcomeUnknown {
+                        reason: "Test: Abbruch nach dem Teilauftrag".into(),
+                    });
+                }
+                self.finish_completed((!resumed).then_some(id)).await?;
             }
-            #[cfg(test)]
-            if let Some(hook) = self.erasure.crash_after_part.lock().take() {
-                hook();
+        }
+        if crypto_only {
+            if !crypto_erased {
                 return Err(ContextraError::DurabilityOutcomeUnknown {
-                    reason: "Test: Abbruch nach dem Teilauftrag".into(),
+                    reason: "Kryptografischer Widerruf (CryptoErased) nicht für alle Teilaufträge bestätigt"
+                        .into(),
                 });
             }
-            self.finish_completed((!resumed).then_some(id)).await?;
+            return Ok((exceptions, true));
         }
         #[cfg(test)]
         exceptions.extend(self.erasure.injected.lock().take());
@@ -1952,6 +2270,23 @@ impl CollectionHandle {
         }
         Ok((exceptions, crypto_erased))
     }
+}
+
+/// Ergebnis eines Datensatzes beim Scan einer Generation (`B-734`).
+enum ScannedRecord {
+    /// Regulär dekodierter Datensatz.
+    Decoded(ChunkRecord),
+    /// Gesperrter, retirter oder in Löschung befindlicher Datensatz mit bereits
+    /// widerrufenem DEK (`ContextraError::Crypto(_)`).
+    Revoked,
+}
+
+/// Ergebnis eines Scans nach retirten Datensätzen samt Schlüsseln bereits widerrufener
+/// Datensätze (`B-734`).
+#[derive(Default)]
+struct RetiredScan {
+    by_doc: BTreeMap<DocKey, DocRecords>,
+    revoked_keys: BTreeSet<Bytes>,
 }
 
 /// Derselbe Fehler für ein weiteres Dokument im selben Auftrag (`ContextraError` ist nicht

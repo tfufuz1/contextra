@@ -3,7 +3,8 @@
 //!
 //! Zwei Plätze à 65 536 Byte. Je Platz:
 //! `header[64] ‖ nonce[12] ‖ cmt4[32] ‖ reserved[4] ‖ Chiffrat ‖ Nullen ‖ tag[16] (bei 65 488) ‖
-//! blake3[32] (bei 65 504)`. Der Klartext liegt ausschließlich in einer `LockedRegion`.
+//! blake3[32] (bei 65 504)`. Gelesen wird der Klartext direkt in eine `LockedRegion`. Nur beim
+//! Schreiben steht er für die Dauer der Verschlüsselung zusätzlich in einem genullten Heap-Puffer.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;

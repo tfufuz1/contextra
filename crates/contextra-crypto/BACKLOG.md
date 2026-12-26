@@ -15,7 +15,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-302` | P2 | Krypto-Härtung, Rest: TPM2 Signed PCR Policy (`systemd-pcrlock`, als weiterer Slot in `keys.hdr`, `D-215`) und RFC-9180-HPKE-Export/Import. | `B-300` | `D-203`, `D-211`, `D-215` | Soll |
 | `B-304` | P1 | Befunde der Angreiferprüfung außerhalb dieses Crates umsetzen (Liste unten unter „Befunde für `store`, `engine` und Doku“); SSTable-AAD erledigt. | — | `SPEC §9.1` | Statisch geprüft |
 | `B-308` | P3 | Rest: Ingest-Zeit vorher und nachher messen. `ensure_keys` steht (Sync-Werte unten); Aufrufer ist `LsmStorage::ensure_document_keys`, die noch kein Schreibpfad nutzt. | `D-229` Teilschritt 5 | `D-221`, `D-229` | Soll |
-| `B-311` | P3 | `README.md`: Minimalbeispiel und Typnamen (`aead::seal_record_with_nonce`, `dek::Dek`, `secret::SecretKey`, `UnitKey`, Reifegrad `stable`) gibt es im Code nicht oder widersprechen `capabilities.toml` (`beta`). | — | — | Statisch geprüft |
+| `B-319` | P3 | Bekannte Grenze: HMAC- und HKDF-Zwischenzustände (`sha2 0.10`, `hkdf 0.12`) werden beim Freigeben nicht genullt. | neue Version der Abhängigkeiten | `SPEC §4 R-2` | Statisch geprüft |
 
 ## Lücken der Registratur (statisch geprüft)
 
@@ -105,19 +105,14 @@ Einzelheiten: `docs/SPEC-IMPL-DR1.md` §1.3 geht dem übrigen Text der Datei vor
 - `DR1-09` (`B-301`, `D-216`): Prüfung verlangt erwarteten Schlüssel und `store_id` als Parameter, vertraut nie dem Schlüssel im Beleg; `try_sign`; unzulässige Flag-Kombinationen ablehnen.
 - Danach folgen im Store `DR1-12` bis `DR1-18`. Der Schlüsseltresor steht bereit: `contextra_sys::vault::LockedRegion` (`DR1-05`).
 
-## Abgebrochene Prüfwelle 2026-12-26
+## Übernahme Prüfwelle 2026-12-26 (`wt/prod-crypto` `30d4400bd`)
 
-Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-crypto` (`30d4400bd`, Worktree `../contextra-wt/prod-crypto`), **nicht in `main`**. B-311, B-315 bis B-318 und B-320 samt Benches und Tests sind committet. Der Prüflauf wurde abgebrochen, ein Abschlussbericht fehlt: als ungeprüft behandeln. Vor dem Merge alle Läufe einschließlich store und engine wiederholen.
+Änderungen für `B-311`, `B-315`, `B-316`, `B-317`, `B-318` und `B-320` samt Tests (`tests/subject_keys.rs`, `tests/install_key.rs`, `tests/key_provider.rs`) und Benches (`benches/crypto_benchmarks.rs`) wurden in den Arbeitsbaum von `main` übernommen (ohne bestehenden `AP5`-Stand zu berühren). Evidenz bis zum zentralen Cargo-Prüflauf (Tests, beide Clippy-Läufe, Zero-Panic, `store`/`engine`): **Statisch geprüft** (noch nicht durch den Orchestrator kompiliert/getestet).
 
-Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
-
-Befunde aus dieser Welle, für `main` offen:
-
-| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
-| --- | --- | --- | --- | --- | --- |
-| `B-315` | P1 | `subject_keys.rs:wipe_file`: Fehlt die Datei, wird das Verzeichnis nicht synchronisiert. Nach entferntem, noch nicht dauerhaftem Eintrag meldet `wipe_medium` Erfolg, und `keys.hdr` kann nach Stromausfall wiederkehren. | — | `L-1`…`L-9` | Statisch geprüft |
-| `B-316` | P1 | `subject_keys.rs:sign_deletion_proof`: unterschreibt auch nach einem Schreibfehler (Zustand auf dem Medium unbekannt) und für eine `key_epoch`, die nie erreicht wurde. | — | `D-216` | Statisch geprüft |
-| `B-317` | P3 | `install.rs:load_or_create` liest `install.key` unbegrenzt ein; `proof_subject_hash` lässt eine Kopie des Epochenschlüssels auf dem Stack. | — | `SPEC §4 R-2` | Statisch geprüft |
-| `B-318` | P2 | `record_crypto.rs:open`: Records früherer Boot-Epochen ziehen je Aufruf OS-Zufall für eine nie benutzte Nonce-Basis; Lesen scheitert ohne Entropie und kostet einen Systemaufruf. | — | — | Statisch geprüft |
-| `B-319` | P3 | Bekannte Grenze: HMAC- und HKDF-Zwischenzustände (`sha2 0.10`, `hkdf 0.12`) werden beim Freigeben nicht genullt. | neue Version der Abhängigkeiten | `SPEC §4 R-2` | Statisch geprüft |
-| `B-320` | P2 | `subject_keys.rs:wipe_file`: Scheitert das Überschreiben, wird die Datei trotzdem entfernt; der erste Aufruf meldet den Fehler, die Wiederholung `Ok`, obwohl nie überschrieben wurde. Entfernen oder für einen zweiten Versuch stehen lassen ist abzuwägen. | Entscheidung Besitzer | `SPEC §9.2` | Statisch geprüft |
+- `B-311`: `README.md` an den Code angeglichen (Typnamen, `RecordCipher`-Beispiel, Reifegrad `beta`, `keys.wipe`).
+- `B-315`: `subject_keys.rs:wipe_file` synchronisiert `parent` auch bei fehlender Datei, damit früher entfernte Einträge dauerhaft sind.
+- `B-316`: `subject_keys.rs:sign_deletion_proof` prüft `ensure_writable()` und lehnt `input.key_epoch > epoch_kek_id` mit `InvalidInput` ab.
+- `B-317`: `install.rs:load_or_create` prüft `vfs.len` vor `vfs.read`; `proof_subject_hash` schreibt den Epochenschlüssel direkt in `Zeroizing<[u8; 32]>`.
+- `B-318`: `record_crypto.rs:open` öffnet frühere Boot-Epochen ohne `KeyManager::from_key` (kein OS-Zufall je Lesezugriff).
+- `B-320`: `subject_keys.rs:wipe_medium` schreibt vorab `keys.wipe` (sperrt `open`/`recover`/`create`/`inspect_keys_header`/`KeyManager` v1+v2 bis Abschluss), entfernt Dateien erst nach erfolgreichem Überschreiben und meldet neue `#[non_exhaustive]`-Variante `CryptoError::WipeIncomplete { locked, cause }`.
+- `B-319` bleibt als bekannte Abhängigkeitsgrenze in `## Offen`.

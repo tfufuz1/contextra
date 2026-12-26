@@ -24,6 +24,8 @@ pub(crate) struct Transport {
     /// `Err` hält den Baufehler fest; es gibt bewusst keinen Ersatz-Client ohne Härtung.
     http: std::result::Result<reqwest::Client, String>,
     policy: EndpointPolicy,
+    /// Basis-URL eines Unix-Sockets; der HTTP-Client verbindet dann nur dorthin.
+    unix_base: Option<String>,
     max_response_bytes: usize,
     pub(super) audit_sink: Arc<dyn EgressAuditSink>,
     pub(super) payload_gate: Arc<dyn PayloadGate>,
@@ -52,6 +54,7 @@ impl Transport {
         Self {
             http: build_client(config, Arc::new(SystemResolver)),
             policy: config.policy.clone(),
+            unix_base: unix_socket(&config.base_url).map(|(base, _path)| base),
             max_response_bytes: config.max_response_bytes,
             audit_sink,
             payload_gate,
@@ -117,19 +120,33 @@ impl Transport {
             .http
             .as_ref()
             .map_err(|e| OllamaError::Internal(format!("Client construction failed: {e}")))?;
-        // Die Richtlinie kennt Unix-Sockets (`SPEC`, `INV-EGRESS-1`), dieser Client noch nicht:
-        // Sonst scheiterte der Aufruf erst beim Senden, als Netzfehler mit Wiederholung.
-        if url.starts_with("unix:") {
-            return Err(OllamaError::InvalidInput(
-                "Unix-Sockets kann der HTTP-Client noch nicht ansprechen (B-652)".into(),
-            ));
-        }
-        let endpoint = self.policy.approve(url, self.audit_sink.as_ref())?;
+        let endpoint = if url.starts_with("unix:") {
+            self.approve_unix(url)?
+        } else {
+            self.policy.approve(url, self.audit_sink.as_ref())?
+        };
         self.breaker
             .check(self.clock.as_ref())
             .map_err(|_msg| OllamaError::CircuitBreakerOpen)?;
         self.check_payload(texts)?;
         Ok((http, endpoint))
+    }
+
+    /// Die Basis-URL ist genau der Socket-Pfad: Er wird gegen die Freigabeliste geprüft, der
+    /// Rest dahinter ist der API-Pfad.
+    fn approve_unix(&self, url: &str) -> Result<ApprovedEndpoint> {
+        let parts = self.unix_base.as_deref().and_then(|base| {
+            let api_path = url.strip_prefix(base)?;
+            api_path.starts_with('/').then_some((base, api_path))
+        });
+        let Some((base, api_path)) = parts else {
+            return Err(OllamaError::InvalidInput(
+                "Unix socket endpoints need a valid unix base URL on a Unix platform".into(),
+            ));
+        };
+        self.policy
+            .approve(base, self.audit_sink.as_ref())?
+            .over_socket(api_path)
     }
 
     async fn dispatch(
@@ -152,6 +169,8 @@ impl Transport {
                     inner,
                     max_bytes: self.max_response_bytes,
                     received: 0,
+                    breaker: self.breaker.clone(),
+                    clock: self.clock.clone(),
                 })
             }
             Err(e) => {
@@ -177,7 +196,7 @@ fn build_client(
     config: &OllamaConfig,
     lookup: Arc<dyn Resolve>,
 ) -> std::result::Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .timeout(config.request_timeout)
         .connect_timeout(config.connect_timeout)
         .read_timeout(config.read_timeout)
@@ -187,9 +206,27 @@ fn build_client(
             config.policy.clone(),
             lookup,
         )))
-        .pool_max_idle_per_host(8)
-        .build()
-        .map_err(|e| e.to_string())
+        .pool_max_idle_per_host(8);
+    #[cfg(unix)]
+    let builder = match unix_socket(&config.base_url) {
+        Some((_base, path)) => builder.unix_socket(path),
+        None => builder,
+    };
+    builder.build().map_err(|e| e.to_string())
+}
+
+/// Basis-URL ohne Schrägstrich am Ende und Socket-Pfad, wenn die URL einen Unix-Socket nennt.
+/// Der Pfad ist derselbe, den [`EndpointPolicy`] prüft.
+fn unix_socket(base_url: &str) -> Option<(String, std::path::PathBuf)> {
+    if !cfg!(unix) || !base_url.starts_with("unix:") {
+        return None;
+    }
+    let base = base_url.trim_end_matches('/');
+    match reqwest::Url::parse(base) {
+        Ok(url) => Some((base.to_string(), url.path().into())),
+        // Unlesbar: `approve_unix` lehnt jede Anfrage ab.
+        Err(_unparsable) => None,
+    }
 }
 
 /// Antwort, deren Körper nur bis `max_response_bytes` gelesen werden kann.
@@ -197,6 +234,8 @@ pub(crate) struct BoundedResponse {
     inner: reqwest::Response,
     max_bytes: usize,
     received: usize,
+    breaker: Arc<CircuitBreaker>,
+    clock: Arc<dyn Clock>,
 }
 
 impl BoundedResponse {
@@ -217,6 +256,10 @@ impl BoundedResponse {
             }
         }
         let chunk = self.inner.chunk().await.map_err(|e| {
+            // Ein 5xx hat schon beim Empfang der Kopfzeilen gezählt.
+            if !self.inner.status().is_server_error() {
+                self.breaker.record_failure(self.clock.as_ref());
+            }
             let timeout = e.is_timeout();
             let e = e.without_url();
             if timeout {

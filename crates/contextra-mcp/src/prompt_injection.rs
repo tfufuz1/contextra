@@ -48,6 +48,7 @@
 mod audit;
 mod guard;
 mod policy;
+mod pseudonym;
 
 #[cfg(test)]
 mod tests;

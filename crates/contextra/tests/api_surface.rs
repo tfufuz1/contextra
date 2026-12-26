@@ -81,6 +81,8 @@ fn bytesuche_ist_frei_exportiert_und_sagt_keine_loeschung_zu() {
         "proof_verifying_key",
         "deletion_proof",
         "verify_deletion_proof",
+        "drop_collection",
+        "erase_tenant",
     ] {
         assert!(
             erase.iter().any(|n| n == name),
@@ -89,6 +91,8 @@ fn bytesuche_ist_frei_exportiert_und_sagt_keine_loeschung_zu() {
     }
     let _: fn(&std::path::Path, &str) -> _ = contextra::scan_bytes;
     let _: fn(&contextra::Contextra) -> [u8; 16] = contextra::store_id;
+    // `B-823`: für `mcp`, das über `CollectionHandle` sucht.
+    let _: fn(&contextra::Contextra) -> bool = contextra::text_index_incomplete;
     let _: fn(&[u8], &[u8; 32], &[u8; 16]) -> _ = contextra::verify_deletion_proof;
 }
 

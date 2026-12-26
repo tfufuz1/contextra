@@ -20,6 +20,8 @@ GOOD = {
                    "settle_secs": 4.0, "recall_at_10": 0.95, "hybrid_p50_ns": 5000, "hybrid_p99_ns": 9000}],
     "reopen": {"open_ms": 10.0, "first_query_ms": 2.0, "hits": 10, "recall_at_10": 0.94},
     "aborted_at_docs": None, "error": None,
+    "invalid_reasons": [],
+    "erase": {"docs_erased": 100, "found_before": 100, "found_after": 0},
 }
 
 
@@ -71,6 +73,28 @@ class ScaleFindingsTest(unittest.TestCase):
     def test_leer(self):
         _, p = runner.scale_findings({}, 0.90)
         self.assertTrue(p)
+
+    def test_loeschnachweis_gut_ist_kein_problem(self):
+        _, p = runner.scale_findings(copy.deepcopy(GOOD), 0.90)
+        self.assertEqual(p, [])
+
+    def test_found_after_ungleich_null_ist_fail(self):
+        self.check(lambda d: d["erase"].update(found_after=3), "noch auffindbar")
+
+    def test_positivkontrolle_verfehlt_ist_fail(self):
+        self.check(lambda d: d["erase"].update(found_before=99), "Positivkontrolle")
+
+    def test_loeschphase_fehlt_ist_fail(self):
+        self.check(lambda d: d.update(erase=None), "Loeschphase fehlt")
+
+    def test_loeschfeld_fehlt_ist_fail(self):
+        self.check(lambda d: d["erase"].pop("found_after"), "found_after")
+
+    def test_invalid_reasons_nicht_leer_ist_fail(self):
+        self.check(lambda d: d.update(invalid_reasons=["gedrosselt"]), "UNGUELTIG")
+
+    def test_invalid_reasons_fehlt_ist_fail(self):
+        self.check(lambda d: d.pop("invalid_reasons"), "invalid_reasons fehlt")
 
 
 if __name__ == "__main__":

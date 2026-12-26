@@ -832,3 +832,112 @@ fn pdf_text_ohne_font_ist_ein_fehler() {
         );
     }
 }
+
+// ---------------------------------------------------------------- PDF: Fonts und Seitenbaum
+
+/// Ändert jedes Font-Objekt eines sonst unveränderten Test-PDF.
+fn pdf_mit_font(
+    pages: usize,
+    edit: impl Fn(&mut lopdf::Document, &mut lopdf::Dictionary),
+) -> Vec<u8> {
+    let content: Vec<Vec<u8>> = (0..pages).map(|_| page(&["Hallo"])).collect();
+    let mut doc = lopdf::Document::load_mem(&pdf(&content, None)).unwrap();
+    let id = *doc
+        .objects
+        .iter()
+        .find(|(_, object)| object.as_dict().is_ok_and(|dict| dict.has_type(b"Font")))
+        .unwrap()
+        .0;
+    let mut font = doc.get_dictionary(id).unwrap().clone();
+    edit(&mut doc, &mut font);
+    doc.objects.insert(id, lopdf::Object::Dictionary(font));
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn pdf_type0_ohne_zeichenzuordnung_ist_ein_fehler() {
+    let bytes = pdf_mit_font(1, |_, font| {
+        font.set("Subtype", "Type0");
+        font.set("Encoding", "Identity-H");
+    });
+    ist_corrupt(&bytes, "Zeichenzuordnung");
+}
+
+#[test]
+fn pdf_abgeschnittene_zeichenzuordnung_ist_ein_fehler() {
+    let cmap = b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap \
+        1 begincodespacerange <00> <FF> endcodespacerange \
+        1 beginbfrange <20> <7E> <0020> endbfrange endcmap end end";
+    let bytes = pdf_mit_font(1, |doc, font| {
+        let stream = lopdf::Stream::new(
+            lopdf::dictionary! { "Filter" => "FlateDecode" },
+            flate_abgerissen(cmap),
+        );
+        let id = doc.add_object(stream);
+        font.set("ToUnicode", id);
+    });
+    ist_corrupt(&bytes, "ToUnicode");
+}
+
+/// `lopdf` baut `/Differences` je Seite neu auf; die Summe hat eine Grenze.
+#[test]
+fn pdf_font_arbeit_ueber_alle_seiten_ist_begrenzt() {
+    let bytes = pdf_mit_font(50, |_, font| {
+        let mut differences = vec![lopdf::Object::Integer(0)];
+        differences.extend((0..200_000).map(|_| lopdf::Object::Name(b"A".to_vec())));
+        font.set(
+            "Encoding",
+            lopdf::dictionary! { "Type" => "Encoding", "Differences" => differences },
+        );
+    });
+    let result = extract(FormatId::Pdf, &bytes);
+    assert!(
+        matches!(
+            result,
+            Err(IngestError::LimitExceeded {
+                kind: LimitKind::DecompressedBytes,
+                ..
+            })
+        ),
+        "{:?}",
+        result.map(|_| ())
+    );
+}
+
+#[test]
+fn pdf_nicht_lesbare_seiten_fallen_auf() {
+    let mut doc = lopdf::Document::load_mem(&pdf(&[page(&["Hallo"])], None)).unwrap();
+    let pages_id = doc
+        .catalog()
+        .unwrap()
+        .get(b"Pages")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    doc.get_object_mut(pages_id)
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set("Count", 3);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    ist_corrupt(&bytes, "Seitenbaum");
+}
+
+#[test]
+fn pdf_abgeschnittener_objektstrom_ist_ein_fehler() {
+    use lopdf::{dictionary, Stream};
+    let stream = Stream::new(
+        dictionary! { "Type" => "ObjStX", "N" => 1, "First" => 6, "Filter" => "FlateDecode" },
+        flate_abgerissen(b"900 0 (ungenutzt)"),
+    );
+    let mut doc = lopdf::Document::load_mem(&pdf(&[page(&["Hallo"])], None)).unwrap();
+    doc.add_object(stream);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let at = bytes.windows(6).position(|w| w == b"ObjStX").unwrap();
+    bytes[at..at + 6].copy_from_slice(b"ObjStm");
+    ist_corrupt(&bytes, "Objektstrom");
+}

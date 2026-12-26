@@ -36,6 +36,7 @@ const ERASURE_FILES: &[&str] = &[
     "journal.new",
     "pending-delete.list",
     "ledger.log",
+    "holds.bin",
 ];
 
 /// Vermerk in `segment-loss/` (auch als Temp-Datei). Der Store schreibt sie leer.
@@ -210,6 +211,15 @@ pub(crate) async fn verify(deps: &StoreDeps) -> Result<(), ErasureError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erasure_holds_datei_und_atomare_temp_datei_erkannt() {
+        assert!(is_listed_or_temp("holds.bin", ERASURE_FILES));
+        assert!(is_listed_or_temp(".holds.bin.42.1.tmp", ERASURE_FILES));
+        assert!(!is_listed_or_temp("holds.bin.bak", ERASURE_FILES));
+        assert!(!is_listed_or_temp("holds.bin.tmp", ERASURE_FILES));
+        assert!(!is_listed_or_temp("unbekannt.tmp", ERASURE_FILES));
+    }
 
     #[test]
     fn schluesseldateien_nach_namen() {

@@ -21,7 +21,9 @@ test-utils = []
 contextra = { path = "../contextra", default-features = false, features = ["http-embeddings"] }
 contextra-types = { workspace = true }
 contextra-ports = { workspace = true }
-tokio = { workspace = true }
+contextra-sys = { workspace = true }
+# `signal`: geordneter Abbau bei SIGTERM/SIGINT.
+tokio = { workspace = true, features = ["signal"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -37,6 +37,7 @@ pub struct ToolDefinition {
 /// | `contextra_create_collection` | `DatabaseWrite` | Create collection |
 /// | `contextra_drop_collection` | `DatabaseWrite` | Delete entire collection |
 /// | `contextra_erase` | `DatabaseErase` | Permanently erase a scope |
+/// | `contextra_purge` | `DatabaseErase` | Physically purge all retired data and expired receipts |
 /// | `contextra_erase_status` | `DatabaseRead` | Read erase progress |
 /// | `contextra_erase_dry_run` | `DatabaseRead` | Preview erase counts |
 /// | `contextra_recall` | `DatabaseRead` | Token-budgeted context packing with `install.key` framing |
@@ -59,7 +60,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_insert",
         category: ToolCategory::DatabaseWrite,
-        description: "Store a document (auto-embedding, auto-chunking using MarkdownChunker, ~512 tokens).",
+        description: "Store a document (auto-embedding, auto-chunking using MarkdownChunker, ~512 tokens). Replaces an existing document with the same id.",
         input_schema: || json!({
             "type": "object",
             "properties": {
@@ -138,7 +139,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_create_collection",
         category: ToolCategory::DatabaseWrite,
-        description: "Create a new collection with optional auto_extraction mode.",
+        description: "Create a new collection. auto_extraction=enabled is not supported and returns an error.",
         input_schema: || json!({
             "type": "object",
             "properties": {
@@ -151,12 +152,15 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_drop_collection",
         category: ToolCategory::DatabaseWrite,
-        description: "Delete an entire collection.",
+        description: "Permanently delete an entire collection (except 'default'). Requires confirm=true. When derived='keep', confirm_keep_derived=true is required (Art. 17 GDPR, B-765).",
         input_schema: || json!({
             "type": "object",
             "properties": {
-                "collection": { "type": "string" },
-                "confirm":    { "type": "boolean" }
+                "collection":           { "type": "string" },
+                "confirm":              { "type": "boolean" },
+                "reason":               { "type": "string", "enum": ["user_request","legal_request","retention_expiry","operator_action","tenant_offboarding"], "default": "operator_action" },
+                "derived":              { "type": "string", "enum": ["reject","cascade","keep"], "default": "reject" },
+                "confirm_keep_derived": { "type": "boolean", "default": false }
             },
             "required": ["collection", "confirm"]
         }),
@@ -164,18 +168,31 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
     ToolDefinition {
         name: "contextra_erase",
         category: ToolCategory::DatabaseErase,
-        description: "Confirmed, durable erase of one (id) or several (ids) documents. await=accepted|gated only hides them; await=purged removes them physically from the data directory (not from backups or filesystem snapshots). state is null unless every document reached it. disk_check=sample_clean means a scan for samples of the erased text found nothing; it is not a proof for every byte.",
+        description: "Confirmed, durable erase of one (id) or several (ids) documents, an entire collection (scope='collection', except 'default'), or the whole tenant (scope='tenant'). await=accepted|gated only hides documents; await=crypto_erased destroys keys in encrypted stores; await=purged removes them physically from the data directory (not from backups or filesystem snapshots). derived='keep' requires confirm_keep_derived=true (B-765). state is null unless every document reached it. disk_check=sample_clean means a scan for samples of the erased text found nothing; it is not a proof for every byte.",
         input_schema: || json!({
             "type":"object",
             "properties":{
-                "scope":{"type":"string","enum":["document","collection"]},
+                "scope":{"type":"string","enum":["document","collection","tenant"]},
                 "collection":{"type":"string"}, "id":{"type":"string"},
                 "ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256},
                 "reason":{"type":"string","enum":["user_request","legal_request","retention_expiry","operator_action","tenant_offboarding"]},
-                "await":{"type":"string","enum":["accepted","gated","purged"],"default":"purged"},
-                "derived":{"type":"string","enum":["reject","cascade","keep"],"default":"reject","description":"Documents derived from the target: reject the erase, erase them too, or keep them explicitly."},
+                "await":{"type":"string","enum":["accepted","gated","crypto_erased","purged"],"default":"purged"},
+                "derived":{"type":"string","enum":["reject","cascade","keep"],"default":"reject","description":"Documents derived from the target: reject the erase, erase them too, or keep them explicitly (requires confirm_keep_derived=true, Art. 17 GDPR, B-765)."},
+                "confirm_keep_derived":{"type":"boolean","default":false,"description":"Explicit confirmation required when derived='keep' (Art. 17 GDPR, B-765): kept derivations must be anonymized or backed by an independent legal basis."},
                 "confirm":{"type":"boolean"}
             }, "required":["scope","reason","confirm"]
+        }),
+    },
+    ToolDefinition {
+        name: "contextra_purge",
+        category: ToolCategory::DatabaseErase,
+        description: "Physically purge all previously retired (soft-deleted) documents and superseded versions across all collections, plus expired erasure receipts. Requires --allow-erase and confirm=true (B-810).",
+        input_schema: || json!({
+            "type": "object",
+            "properties": {
+                "confirm": { "type": "boolean" }
+            },
+            "required": ["confirm"]
         }),
     },
     ToolDefinition {
@@ -188,7 +205,7 @@ pub const TOOL_REGISTRY: &[ToolDefinition] = &[
         name: "contextra_erase_dry_run",
         category: ToolCategory::DatabaseRead,
         description: "Preview what contextra_erase would affect, without changing anything.",
-        input_schema: || json!({"type":"object","properties":{"scope":{"type":"string","enum":["document","collection"]},"collection":{"type":"string"},"id":{"type":"string"},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256},"derived":{"type":"string","enum":["reject","cascade","keep"],"default":"reject"}},"required":["scope"]}),
+        input_schema: || json!({"type":"object","properties":{"scope":{"type":"string","enum":["document","collection","tenant"]},"collection":{"type":"string"},"id":{"type":"string"},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256},"derived":{"type":"string","enum":["reject","cascade","keep"],"default":"reject"}},"required":["scope"]}),
     },
     ToolDefinition {
         name: "contextra_recall",

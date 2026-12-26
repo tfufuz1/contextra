@@ -1,6 +1,6 @@
 use crate::protocol::McpError;
 use crate::server::McpServer;
-use crate::validation::validate_collection_name;
+use crate::validation::{collection_arg, id_arg};
 use contextra_types::ProvenanceRecord;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,45 +28,8 @@ impl McpServer {
         reason = "D-93/none-is-meaning: Fehler bzw. leerer Kanal bedeutet hier fachlich „kein Wert“"
     )]
     pub(crate) async fn handle_explain(&self, args: &Value) -> Result<Value, McpError> {
-        self.sandbox
-            .validate_tool_call("contextra_explain", args)
-            .map_err(McpError::from)?;
-
-        let id = match args.get("id") {
-            Some(v) => {
-                let s = v.as_str().ok_or_else(|| {
-                    McpError::invalid_params("Invalid params: 'id' must be a string")
-                })?;
-                if s.trim().is_empty() {
-                    return Err(McpError::invalid_params("id cannot be empty"));
-                }
-                if s.len() > 256 {
-                    return Err(McpError::invalid_params(
-                        "id length exceeds limit: max 256 chars",
-                    ));
-                }
-                s
-            }
-            None => {
-                return Err(McpError::invalid_params(
-                    "id fehlt: missing required field 'id'",
-                ));
-            }
-        };
-
-        let col_name = if let Some(col_val) = args.get("collection") {
-            let s = col_val.as_str().ok_or_else(|| {
-                McpError::invalid_params("Invalid params: 'collection' must be a string")
-            })?;
-            if s.trim().is_empty() {
-                "default"
-            } else {
-                validate_collection_name(s)?;
-                s
-            }
-        } else {
-            "default"
-        };
+        let id = id_arg(args)?;
+        let col_name = collection_arg(args)?;
 
         let doc_opt = match self.find_collection(col_name).await? {
             None => None,

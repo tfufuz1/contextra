@@ -217,7 +217,7 @@ def format_report(diag: dict, root: Path, data_dir: Path) -> str:
     lines.append("  Microbench (einzeln): python3 tools/bench/bench_micro.py --crate store --profil laptop")
     lines.append("  Skalierung (sicher):  python3 tools/bench/bench_scale.py --preset laptop")
     lines.append("  Audit + Fsync:        python3 tools/bench/bench_verify.py --suites static,fsync")
-    lines.append("  Stress (Nextest):     python3 tools/bench/bench_verify.py --suites stress --crates store,mvcc")
+    lines.append("  Stress (Nextest):     python3 tools/bench/bench_verify.py --suites stress --crates store,vector")
     lines.append("  Voll-Lauf (Laptop):   python3 tools/bench/bench_all.py --profil laptop")
     return sanitize_paths("\n".join(lines) + "\n", root)
 

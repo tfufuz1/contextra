@@ -358,8 +358,10 @@ class ScaleAuswertungTest(unittest.TestCase):
 
 class VerifyTest(unittest.TestCase):
     def test_abbruch_endet_nicht_mit_null_und_anderer_stand_wird_abgelehnt(self):
+        # Ein Crate genuegt: ohne Crates bricht der Lauf frueher mit Exit 2 ab (leere Auswahl, s. waehle_crates).
         with tempfile.TemporaryDirectory() as td, fake_env(
-                verify, load_workspace_metadata=lambda r, e: ({"pkgs": {}, "target_dir": Path(r) / "t"}, ""),
+                verify, load_workspace_metadata=lambda r, e: ({"pkgs": {"contextra-store": {
+                    "dir": Path(r) / "s", "features": set(), "targets": []}}, "target_dir": Path(r) / "t"}, ""),
                 compute_safe_build_jobs=abbruch, fsync_probe=None, fsync_is_effective=None, thermal_cooldown=None):
             self.assertEqual(run_main(verify, ["--root", td, "--out-dir", td + "/o"]), 1)
             out = Path(td) / "alt"

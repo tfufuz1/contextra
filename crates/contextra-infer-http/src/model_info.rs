@@ -46,7 +46,7 @@ impl OllamaClient {
             quantization_level: Option<String>,
         }
 
-        let url = format!("{}/api/show", self.base_url());
+        let url = self.api_url("api/show");
         let req = ShowRequest { name: model };
 
         // Der Körper enthält nur den Modellnamen, keine Nutztexte.

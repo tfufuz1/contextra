@@ -266,7 +266,8 @@ impl BenchStore {
     ///
     /// # Errors
     ///
-    /// Ungültiger Schlüssel, unbekanntes Dokument oder Fehler des Löschkerns.
+    /// Ungültiger Schlüssel, unbekanntes Dokument, Fehler des Löschkerns oder eine niedrigere
+    /// Stufe als verlangt: Sonst würde eine unvollständige Löschung als Messwert gezählt.
     pub async fn erase(
         &self,
         doc_key: &str,
@@ -275,7 +276,12 @@ impl BenchStore {
         let target = contextra_engine::EraseTarget::Document {
             doc_key: DocKey::try_new(doc_key.as_bytes().to_vec())?,
         };
-        self.col.erase(target, level).await?;
+        let outcome = self.col.erase(target, level).await?;
+        if !stage_reached(level, outcome.stage) {
+            return Err(ContextraError::Internal(
+                format!("Loeschung {level:?} erreichte nur {:?}", outcome.stage).into(),
+            ));
+        }
         Ok(())
     }
 
@@ -287,5 +293,43 @@ impl BenchStore {
     pub async fn close(self) -> Result<(), ContextraError> {
         drop(self.col);
         self.engine.close().await
+    }
+}
+
+/// `Restricted` ist keine Löschung und erfüllt deshalb keine verlangte Stufe außer `Accepted`.
+fn stage_reached(level: contextra_types::AwaitLevel, stage: contextra_types::EraseStage) -> bool {
+    use contextra_types::{AwaitLevel, EraseStage};
+    match level {
+        AwaitLevel::Accepted => true,
+        AwaitLevel::Gated => matches!(
+            stage,
+            EraseStage::Gated | EraseStage::CryptoErased | EraseStage::Purging | EraseStage::Purged
+        ),
+        AwaitLevel::CryptoErased => {
+            matches!(stage, EraseStage::CryptoErased | EraseStage::Purged)
+        }
+        AwaitLevel::Purged => stage == EraseStage::Purged,
+    }
+}
+
+#[cfg(test)]
+mod erase_stage_tests {
+    use super::stage_reached;
+    use contextra_types::{AwaitLevel, EraseStage};
+
+    #[test]
+    fn niedrigere_stufe_erfuellt_die_verlangte_nicht() {
+        for stage in [
+            EraseStage::Retired,
+            EraseStage::Gated,
+            EraseStage::CryptoErased,
+            EraseStage::Purging,
+            EraseStage::Restricted,
+        ] {
+            assert!(!stage_reached(AwaitLevel::Purged, stage), "{stage:?}");
+        }
+        assert!(stage_reached(AwaitLevel::Purged, EraseStage::Purged));
+        assert!(!stage_reached(AwaitLevel::Gated, EraseStage::Retired));
+        assert!(!stage_reached(AwaitLevel::Gated, EraseStage::Restricted));
     }
 }

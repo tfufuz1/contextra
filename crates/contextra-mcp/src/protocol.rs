@@ -63,7 +63,8 @@ impl From<contextra_types::ContextraError> for McpError {
     fn from(err: contextra_types::ContextraError) -> Self {
         match err {
             contextra_types::ContextraError::InvalidInput(msg)
-            | contextra_types::ContextraError::NotFound(msg) => Self::invalid_params(msg),
+            | contextra_types::ContextraError::NotFound(msg)
+            | contextra_types::ContextraError::PolicyViolation(msg) => Self::invalid_params(msg),
             other if other.class() == contextra_types::ErrorClass::Deadline => {
                 Self::Timeout(other.to_string())
             }

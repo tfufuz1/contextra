@@ -31,6 +31,13 @@ pub fn strip_html(html: &str) -> String {
         let opens_tag = bytes
             .get(pos.saturating_add(1))
             .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, b'/' | b'!' | b'?'));
+        // Ein Kommentar endet erst bei `-->`; `>` davor gehört zu ihm.
+        if let Some(comment) = html.get(pos..).and_then(|rest| rest.strip_prefix("<!--")) {
+            pos = comment
+                .find("-->")
+                .map_or(len, |end| pos.saturating_add(end + 7));
+            continue;
+        }
         if bytes.get(pos) == Some(&b'<') && opens_tag {
             // Check for <script> or <style>
             if match_tag_start(bytes, pos, b"script") {

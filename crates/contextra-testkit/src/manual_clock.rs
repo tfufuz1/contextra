@@ -70,14 +70,30 @@ impl ManualClock {
     ///
     /// **Ablauf:**
     /// 1. Konvertiert die [`Duration`] in Nanosekunden (`u128` zu `u64`).
-    /// 2. Bei Überlauf wird auf `u64::MAX` abgesichert (Sättigung).
-    /// 3. Addiert das Delta atomar mittels `fetch_add` mit `SeqCst`-Ordnung.
+    /// 2. Bei Überlauf der Dauer oder der Summe bleibt die Uhr bei `u64::MAX` stehen.
+    /// 3. Addiert das Delta atomar mit `SeqCst`-Ordnung.
     ///
     /// **Nebenwirkungen:**
     /// Erhöht den von allen Threads gesehenen Zeitstempel sofort.
     pub fn advance(&self, duration: Duration) {
         let delta = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
-        self.nanos.fetch_add(delta, Ordering::SeqCst);
+        self.update(|now| now.saturating_add(delta));
+    }
+
+    /// Stellt die Uhr atomar zurück; bleibt bei 0 stehen.
+    pub(crate) fn rewind(&self, duration: Duration) {
+        let delta = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+        self.update(|now| now.saturating_sub(delta));
+    }
+
+    fn update(&self, f: impl Fn(u64) -> u64) {
+        let mut now = self.nanos.load(Ordering::SeqCst);
+        while let Err(seen) =
+            self.nanos
+                .compare_exchange_weak(now, f(now), Ordering::SeqCst, Ordering::SeqCst)
+        {
+            now = seen;
+        }
     }
 
     // ANCHOR[contextra-testkit:MANUAL-CLOCK-SET-001]

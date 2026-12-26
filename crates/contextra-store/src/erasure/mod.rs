@@ -25,11 +25,13 @@
 //! steht in `contextra-engine`, Modul `erasure`.
 //!
 //! ## Öffentliche Fläche
-//! Ausschließlich [`StoreErasureKernel`], [`StoreErasureConfig`] und [`BootReport`] sind `pub`.
+//! Ausschließlich [`StoreErasureKernel`], [`StoreErasureConfig`], [`BootReport`],
+//! [`LegalHoldRecord`] und [`LegalHoldReleaseOutcome`] sind `pub`.
 
 pub(crate) mod filter;
 pub(crate) mod gate;
 pub mod hold_coord;
+pub mod holds;
 pub(crate) mod inventory;
 pub(crate) mod journal;
 pub(crate) mod pending;
@@ -38,8 +40,12 @@ pub(crate) mod purge_lsm;
 pub(crate) mod purge_segments;
 pub(crate) mod quarantine;
 
+pub use holds::{LegalHoldRecord, LegalHoldReleaseOutcome};
+
 use crate::erasure::filter::CollapseMap;
 use crate::erasure::gate::{GatePhase, JobGate, StoreGate};
+use crate::erasure::hold_coord::HoldCoordinator;
+use crate::erasure::holds::{synthetic_hold_gate_id, HoldStore};
 use crate::erasure::journal::{
     decode_resolved_scope, encode_resolved_scope, is_valid_key_revocation_kind, layer_sort_key,
     Journal, JournalRecord, MAX_KEY_REVOCATION_TARGETS,
@@ -329,6 +335,8 @@ pub struct StoreErasureKernel {
     deps: OnceLock<StoreDeps>,
     gate: Arc<StoreGate>,
     pending: Arc<PendingDelete>,
+    holds: Arc<tokio::sync::Mutex<HoldStore>>,
+    hold_coord: Arc<HoldCoordinator>,
     state: Arc<crate::lsm::lock_order::OrderedMutex<KernelState>>,
     /// Synchroner Snapshot für `open_jobs()` und `status()` ohne `.await` auf Rang 150.
     status_cache: Arc<parking_lot::RwLock<BTreeMap<ErasureId, ErasureStatus>>>,
@@ -404,6 +412,27 @@ impl StoreErasureKernel {
             let filter = build_filter(&self.gate, &self.collapse_snapshot());
             erase_wal_cut(self.deps_ref()?, &self.gate, &filter, None, &self.pending).await?;
         }
+        // `AP4`: Vor dem Umschalten auf `GatePhase::Erased` prüfen, welche ehemals als
+        // `Restricted` gesperrten Dokumente inzwischen ohne aktiven Hold sind (`ReadyToPurge`),
+        // damit `DiscardRule::MayDrop` sie nun physisch bereinigen darf. Aktive Holds bleiben
+        // geschützt im Gate.
+        let (clear_hashes, drop_hold_gates) = {
+            let snap = self.gate.snapshot();
+            if snap.restricted_doc_hashes.is_empty() {
+                (Vec::new(), Vec::new())
+            } else {
+                let holds = self.holds.lock().await;
+                let mut unheld = Vec::new();
+                let mut drop_ids = Vec::new();
+                for hash in &snap.restricted_doc_hashes {
+                    if holds.get_doc(hash).is_none() {
+                        unheld.push(*hash);
+                        drop_ids.push(synthetic_hold_gate_id(hash));
+                    }
+                }
+                (unheld, drop_ids)
+            }
+        };
         let mut ks = self.state.lock().await;
         if ks.journal.is_poisoned() {
             return Err(ErasureError::JournalPoisoned);
@@ -444,8 +473,19 @@ impl StoreErasureKernel {
                 job_mut.transition_to(ErasureState::Purging)?;
                 job_mut.raw_records.push(rec);
                 let jg = job_mut.to_job_gate();
-                self.gate
-                    .install_snapshot(|s, ep| s.with_upserted_job(ep, jg.clone()));
+                if clear_hashes.is_empty() {
+                    self.gate
+                        .install_snapshot(|s, ep| s.with_upserted_job(ep, jg.clone()));
+                } else {
+                    self.gate.install_snapshot(|s, ep| {
+                        s.with_upserted_job_clearing_unheld(
+                            ep,
+                            jg.clone(),
+                            &clear_hashes,
+                            &drop_hold_gates,
+                        )
+                    });
+                }
             }
             self.refresh_caches(&ks);
         }
@@ -504,6 +544,10 @@ impl StoreErasureKernel {
             .await?,
         );
 
+        let holds_open =
+            HoldStore::open_with_key(io.clone(), cfg.dir.clone(), key_manager.clone()).await?;
+        let hold_coord = Arc::new(HoldCoordinator::new());
+
         let j_open = Journal::open_with_key(
             io.clone(),
             cfg.dir.clone(),
@@ -529,8 +573,8 @@ impl StoreErasureKernel {
         // könnte nie enden und belegte dauerhaft einen Platz von `max_open_jobs`.
         jobs.retain(|_, j| !matches!(j.state, ErasureState::Requested));
 
-        if j_open.corrupt || invalid_state_history {
-            // I-7: Unlesbare oder unzulässige Journal-Historie fail-closed behandeln.
+        if j_open.corrupt || invalid_state_history || holds_open.corrupt {
+            // I-7: Unlesbare oder unzulässige Journal-Historie oder korrupte holds.bin fail-closed behandeln.
             j_open.journal.poison();
             gate.set_fail_closed();
             health.poison_journal();
@@ -546,6 +590,8 @@ impl StoreErasureKernel {
                 deps: OnceLock::new(),
                 gate,
                 pending,
+                holds: Arc::new(tokio::sync::Mutex::new(holds_open.store)),
+                hold_coord,
                 state: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
                     crate::lsm::lock_order::RANK_ERASURE_KERNEL,
                     ks,
@@ -577,8 +623,56 @@ impl StoreErasureKernel {
                 gate_jobs.push(Arc::new(job.to_job_gate()));
             }
         }
-        if !gate_jobs.is_empty() {
-            gate.install_snapshot(|_old, ep| GateSnapshot::from_jobs(ep, gate_jobs.clone()));
+
+        // `AP4`: Persistierte Legal Holds in `HoldCoordinator` und `StoreGate` hydrieren,
+        // damit ein Neustart weder gehaltene Dokumente vergisst noch `Restricted` öffnet.
+        let mut restricted_doc_hashes = std::collections::BTreeSet::new();
+        let mut existing_gate_ids: std::collections::BTreeSet<ErasureId> =
+            gate_jobs.iter().map(|j| j.id).collect();
+        for doc in holds_open.store.docs().values() {
+            let hold_ids: std::collections::BTreeSet<String> = doc.holds.keys().cloned().collect();
+            hold_coord.restore_held_with_erasure(
+                doc.doc_key_hash.to_vec(),
+                hold_ids,
+                doc.restricted,
+                doc.erasure_id,
+            );
+            if doc.restricted {
+                restricted_doc_hashes.insert(doc.doc_key_hash);
+                let gate_id = doc
+                    .erasure_id
+                    .unwrap_or_else(|| synthetic_hold_gate_id(&doc.doc_key_hash));
+                if existing_gate_ids.insert(gate_id) {
+                    match contextra_ports::erasure::KeyScope::new(vec![(
+                        contextra_ports::erasure::KeyPattern::Exact(doc.doc_key_hash.to_vec()),
+                        contextra_ports::erasure::Verdict::In,
+                    )]) {
+                        Ok(scope) => {
+                            gate_jobs.push(Arc::new(JobGate {
+                                id: gate_id,
+                                scope: Arc::new(scope),
+                                docs: Vec::new(),
+                                up_to: Seq(u64::MAX),
+                                phase: GatePhase::Restricted,
+                                reinsert_after_sealed: false,
+                                sealed: false,
+                            }));
+                        }
+                        Err(err) => {
+                            tracing::warn!(error = %err, "Konnte Restricted-Gate-Scope beim Boot nicht bauen");
+                        }
+                    }
+                }
+            }
+        }
+        if !gate_jobs.is_empty() || !restricted_doc_hashes.is_empty() {
+            gate.install_snapshot(|_old, ep| {
+                GateSnapshot::from_jobs_and_restricted(
+                    ep,
+                    gate_jobs.clone(),
+                    restricted_doc_hashes.clone(),
+                )
+            });
         }
 
         let jobs_open = u32::try_from(jobs.values().filter(|j| !j.state.is_terminal()).count())
@@ -611,6 +705,8 @@ impl StoreErasureKernel {
             deps: OnceLock::new(),
             gate,
             pending,
+            holds: Arc::new(tokio::sync::Mutex::new(holds_open.store)),
+            hold_coord,
             state: Arc::new(crate::lsm::lock_order::OrderedMutex::new(
                 crate::lsm::lock_order::RANK_ERASURE_KERNEL,
                 ks,
@@ -646,9 +742,103 @@ impl StoreErasureKernel {
     }
 
     pub(crate) fn attach_deps(&self, deps: StoreDeps) {
+        self.gate.set_store_id(deps.manifest.state().store_id());
         if self.deps.set(deps).is_err() {
             tracing::warn!("erasure kernel store deps already attached");
         }
+    }
+
+    pub(crate) fn holds_store(&self) -> &Arc<tokio::sync::Mutex<HoldStore>> {
+        &self.holds
+    }
+
+    pub(crate) fn hold_coord(&self) -> &Arc<HoldCoordinator> {
+        &self.hold_coord
+    }
+
+    pub(crate) async fn held_doc_dek_hashes(&self) -> Vec<[u8; 16]> {
+        self.holds.lock().await.held_dek_hashes_16()
+    }
+
+    /// Prüft synchron über `open_views_cache`, ob für dieses Dokument bereits ein aktiver
+    /// Löschauftrag im Gate oder im Purge läuft (verhindert späte Holds nach `publish_gate`).
+    pub(crate) fn has_active_erasure_for_doc(&self, tenant: u32, col: u32, doc_key: &str) -> bool {
+        let Ok(dk) = contextra_types::DocKey::try_new(doc_key.as_bytes().to_vec()) else {
+            return false;
+        };
+        let mkey = crate::record::manifest_key(
+            contextra_types::TenantId(u64::from(tenant)),
+            contextra_types::CatalogColId(col),
+            &dk,
+        );
+        let views = self.open_views_cache.read();
+        views.iter().any(|v| {
+            matches!(
+                v.state,
+                ErasureState::Gating
+                    | ErasureState::Gated
+                    | ErasureState::KeysDestroying
+                    | ErasureState::Purging
+                    | ErasureState::Verifying
+            ) && crate::erasure::gate::scope_contains(&v.scope.keys, mkey.as_ref())
+        })
+    }
+
+    async fn active_holds_blocking_key_targets(
+        &self,
+        targets: &[KeyRevocationTarget],
+        plan: &ResolvedScope,
+    ) -> Vec<String> {
+        let store_id = self.deps.get().map(|d| d.manifest.state().store_id());
+        let mut matched = std::collections::BTreeSet::new();
+        {
+            let holds = self.holds.lock().await;
+            for h in holds.matching_holds_for_key_targets(store_id, targets) {
+                matched.insert(h);
+            }
+            if targets
+                .iter()
+                .any(|t| t.kind == KeyRevocationTarget::KIND_SUBJECT)
+            {
+                for h in holds.matching_holds_for_scope(store_id, plan) {
+                    matched.insert(h);
+                }
+            }
+        }
+        for t in targets {
+            if t.kind == KeyRevocationTarget::KIND_DOCUMENT
+                && self.hold_coord.has_active_or_rekeying_prefix16(&t.id_hash)
+            {
+                matched.insert("active-rekeying".to_string());
+            }
+        }
+        matched.into_iter().collect()
+    }
+
+    async fn active_holds_blocking_job(
+        &self,
+        targets: &[KeyRevocationTarget],
+        plan: &ResolvedScope,
+    ) -> Vec<String> {
+        let store_id = self.deps.get().map(|d| d.manifest.state().store_id());
+        let mut matched = std::collections::BTreeSet::new();
+        {
+            let holds = self.holds.lock().await;
+            for h in holds.matching_holds_for_key_targets(store_id, targets) {
+                matched.insert(h);
+            }
+            for h in holds.matching_holds_for_scope(store_id, plan) {
+                matched.insert(h);
+            }
+        }
+        for t in targets {
+            if t.kind == KeyRevocationTarget::KIND_DOCUMENT
+                && self.hold_coord.has_active_or_rekeying_prefix16(&t.id_hash)
+            {
+                matched.insert("active-rekeying".to_string());
+            }
+        }
+        matched.into_iter().collect()
     }
 
     fn deps_ref(&self) -> Result<&StoreDeps, ErasureError> {
@@ -1147,6 +1337,17 @@ impl ErasureKernel for StoreErasureKernel {
 
             self.ensure_no_active_manifest_in_scope(plan).await?;
 
+            // `AP4` (`D-222` Nr. 12): Fail-Closed-Guard — kein Schlüsselwiderrufsplan für
+            // Ziele unter aktivem Legal Hold.
+            if !norm_targets.is_empty()
+                && !self
+                    .active_holds_blocking_key_targets(&norm_targets, plan)
+                    .await
+                    .is_empty()
+            {
+                return Err(ErasureError::InvalidTransition);
+            }
+
             let mut ks = self.state.lock().await;
             if ks.journal.is_poisoned() {
                 return Err(ErasureError::JournalPoisoned);
@@ -1278,6 +1479,25 @@ impl ErasureKernel for StoreErasureKernel {
         Box::pin(crate::lsm::lock_order::operation(async move {
             let deps = self.deps_ref()?;
 
+            // Phase 0 (`AP4`, `D-222` Nr. 12): Fail-Closed-Vorprüfung gegen persistente Legal
+            // Holds und laufendes `HoldRekeying`, bevor `KeysDestroying` ins Journal geschrieben
+            // oder irgendein Schlüssel widerrufen wird.
+            let (peek_targets, peek_plan) = {
+                let ks = self.state.lock().await;
+                if ks.journal.is_poisoned() {
+                    return Err(ErasureError::JournalPoisoned);
+                }
+                let job = ks.jobs.get(&id).ok_or(ErasureError::NotFound)?;
+                (job.revoke_targets.clone(), Arc::clone(&job.plan))
+            };
+            if !self
+                .active_holds_blocking_job(&peek_targets, &peek_plan)
+                .await
+                .is_empty()
+            {
+                return Err(ErasureError::InvalidTransition);
+            }
+
             // Phase 1: Zustand prüfen, ggf. `KeysDestroying` durabel protokollieren, Sperre lösen.
             let (registry, base_epoch, mapped_targets) = {
                 let mut ks = self.state.lock().await;
@@ -1293,6 +1513,12 @@ impl ErasureKernel for StoreErasureKernel {
                     return Err(ErasureError::InvalidTransition);
                 }
                 if job.holds > 0 {
+                    return Err(ErasureError::InvalidTransition);
+                }
+                if job.revoke_targets.iter().any(|t| {
+                    t.kind == KeyRevocationTarget::KIND_DOCUMENT
+                        && self.hold_coord.has_active_or_rekeying_prefix16(&t.id_hash)
+                }) {
                     return Err(ErasureError::InvalidTransition);
                 }
                 if job.keys_destroyed {
@@ -1620,6 +1846,7 @@ impl ErasureKernel for StoreErasureKernel {
                 attempt,
                 current_state,
                 plan,
+                revoke_targets,
             ) = {
                 let ks = self.state.lock().await;
                 if ks.journal.is_poisoned() {
@@ -1638,8 +1865,11 @@ impl ErasureKernel for StoreErasureKernel {
                     job.attempt,
                     job.state.clone(),
                     Arc::clone(&job.plan),
+                    job.revoke_targets.clone(),
                 )
             };
+
+            let active_hold_ids = self.active_holds_blocking_job(&revoke_targets, &plan).await;
 
             // Ausstehende Dateilöschungen können Nutzdaten außerhalb jeder Scanner-Sicht
             // tragen (alte Segmente/SSTables nach dem Manifest-Wechsel): nie `Sealed`, solange
@@ -1669,7 +1899,12 @@ impl ErasureKernel for StoreErasureKernel {
                     objects: unprovenanced,
                 });
             }
-            if holds > 0 {
+            for hold_id in &active_hold_ids {
+                exceptions.push(ErasureException::LegalHold {
+                    checkpoint: hold_id.clone(),
+                });
+            }
+            if holds > 0 && active_hold_ids.is_empty() {
                 exceptions.push(ErasureException::LegalHold {
                     checkpoint: "active".to_string(),
                 });
@@ -1740,8 +1975,9 @@ impl ErasureKernel for StoreErasureKernel {
                 deps.quarantine_retention,
                 clk.as_ref(),
                 &self.quarantine_first_seen,
+                Some(&self.pending),
             )?;
-            quarantine::dispose_for_purge(deps, &plan.keys, &unexpired).await?;
+            quarantine::dispose_for_purge(deps, &plan.keys, &unexpired, &self.pending).await?;
             // `B-571`: Keine unbekannte oder unreferenzierte Datei beim Siegel.
             if gated_seq.is_some() {
                 inventory::verify(deps).await?;
@@ -1763,9 +1999,10 @@ impl ErasureKernel for StoreErasureKernel {
 
             let layers_root = contextra_crypto::compute_witness_merkle_root(&witness_leaves);
             let gated = gated_seq.is_some();
-            // `D-222` Nr. 12: Ein Auftrag mit aktivem Legal Hold (`holds > 0`) darf im Siegel
-            // niemals `purged = true` erhalten.
-            let purged = gated && all_zero_remaining && !missing_or_disabled && holds == 0;
+            // `D-222` Nr. 12: Ein Auftrag mit aktivem Legal Hold (`holds > 0` oder HoldStore)
+            // darf im Siegel niemals `purged = true` erhalten.
+            let has_active_holds = holds > 0 || !active_hold_ids.is_empty();
+            let purged = gated && all_zero_remaining && !missing_or_disabled && !has_active_holds;
             // Altstores ohne `INCOMPAT_SEALED_SINCE_GENESIS` melden niemals `crypto_erased = true`.
             let crypto_erased =
                 gated && keys_destroyed && deps.manifest.state().sealed_since_genesis();
@@ -2208,6 +2445,7 @@ impl StoreErasureKernel {
             deps.quarantine_retention,
             clk.as_ref(),
             &self.quarantine_first_seen,
+            Some(&self.pending),
         )?;
         Ok(!blockers.is_empty())
     }
@@ -2215,7 +2453,12 @@ impl StoreErasureKernel {
     /// Verwirft alle Dateien in `quarantine/` und `wal.quarantine/` explizit (`D-91`).
     pub fn discard_quarantine(&self) -> Result<usize, ErasureError> {
         let deps = self.deps_ref()?;
-        discard_quarantine_in_io(&deps.io, &deps.data_dir, &self.quarantine_first_seen)
+        discard_quarantine_in_io(
+            &deps.io,
+            &deps.data_dir,
+            &self.quarantine_first_seen,
+            Some(&self.pending),
+        )
     }
 }
 
@@ -2223,9 +2466,10 @@ fn discard_quarantine_in_io(
     io: &crate::io_seam::StoreIo,
     data_dir: &Path,
     seen_map: &parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
+    pending: Option<&PendingDelete>,
 ) -> Result<usize, ErasureError> {
     let mut removed = 0usize;
-    let mut seen = seen_map.lock();
+    let mut removed_paths = Vec::new();
     let vfs = io.vfs();
     for sub in quarantine::QUARANTINE_DIRS {
         let dir = data_dir.join(sub);
@@ -2244,9 +2488,20 @@ fn discard_quarantine_in_io(
                 continue;
             }
             let path = dir.join(&name);
+            if let Some(pdl) = pending {
+                match vfs.link_count(&path) {
+                    Ok(Some(links)) if links > 1 => {
+                        pdl.record_external_hardlink_blocking(1)?;
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::debug!(path = %path.display(), error = %e, "Quarantäne-Namenszahl nicht lesbar");
+                    }
+                }
+            }
             match vfs.remove_file(&path) {
                 Ok(()) => {
-                    seen.remove(&path);
+                    removed_paths.push(path);
                     removed += 1;
                 }
                 Err(contextra_types::ContextraError::NotFound(_)) => {}
@@ -2261,6 +2516,12 @@ fn discard_quarantine_in_io(
         vfs.sync_dir(&dir)
             .map_err(|e| ErasureError::from((ErasureIoStage::QuarantineSyncDir, &e)))?;
     }
+    if !removed_paths.is_empty() {
+        let mut seen = seen_map.lock();
+        for path in removed_paths {
+            seen.remove(&path);
+        }
+    }
     Ok(removed)
 }
 
@@ -2274,68 +2535,72 @@ fn scan_and_prune_quarantine(
     retention: std::time::Duration,
     clock: &dyn contextra_ports::Clock,
     seen_map: &parking_lot::Mutex<BTreeMap<PathBuf, u64>>,
+    pending: Option<&PendingDelete>,
 ) -> Result<Vec<PathBuf>, ErasureError> {
     let mono_now = clock.monotonic_nanos();
     let wall_now = clock.now_unix_nanos();
     let retention_ns = u64::try_from(retention.as_nanos()).unwrap_or(u64::MAX);
     let mut blockers = Vec::new();
     let mut expired = Vec::new();
-    let mut seen = seen_map.lock();
     let vfs = io.vfs();
-    let previous = quarantine::load_ledger(vfs.as_ref(), data_dir)?;
-    let mut ledger = quarantine::Ledger::new();
+    {
+        let mut seen = seen_map.lock();
+        let previous = quarantine::load_ledger(vfs.as_ref(), data_dir)?;
+        let mut ledger = quarantine::Ledger::new();
 
-    for sub in quarantine::QUARANTINE_DIRS {
-        let dir = data_dir.join(sub);
-        let names = match vfs.list_dir(&dir) {
-            Ok(n) => n,
-            Err(contextra_types::ContextraError::NotFound(_)) => continue,
-            Err(contextra_types::ContextraError::Io(e))
-                if e.kind() == std::io::ErrorKind::NotFound =>
-            {
-                continue
+        for sub in quarantine::QUARANTINE_DIRS {
+            let dir = data_dir.join(sub);
+            let names = match vfs.list_dir(&dir) {
+                Ok(n) => n,
+                Err(contextra_types::ContextraError::NotFound(_)) => continue,
+                Err(contextra_types::ContextraError::Io(e))
+                    if e.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    continue
+                }
+                Err(e) => return Err(ErasureError::Io(e.to_string())),
+            };
+            for name in names {
+                if sub == "orphan" && name == ".open_gen" {
+                    continue;
+                }
+                let path = dir.join(&name);
+                let len = vfs
+                    .len(&path)
+                    .map_err(|e| ErasureError::Io(e.to_string()))?;
+                let key = format!("{sub}/{name}");
+                let mono_delta = seen
+                    .insert(path.clone(), mono_now)
+                    .map_or(0, |last| mono_now.saturating_sub(last));
+                let mut sighting = previous
+                    .as_ref()
+                    .and_then(|l| l.get(&key))
+                    .filter(|s| s.len == len)
+                    .copied()
+                    .unwrap_or(quarantine::Sighting {
+                        age_ns: 0,
+                        last_wall_ns: wall_now,
+                        len,
+                    });
+                let by_wall_only = wall_now.saturating_sub(sighting.last_wall_ns) > mono_delta;
+                sighting.advance(wall_now, mono_delta);
+                ledger.insert(key, sighting);
+                if sighting.age_ns >= retention_ns {
+                    expired.push((path, by_wall_only));
+                } else {
+                    blockers.push(path);
+                }
             }
-            Err(e) => return Err(ErasureError::Io(e.to_string())),
-        };
-        for name in names {
-            if sub == "orphan" && name == ".open_gen" {
-                continue;
-            }
-            let path = dir.join(&name);
-            let len = vfs
-                .len(&path)
-                .map_err(|e| ErasureError::Io(e.to_string()))?;
-            let key = format!("{sub}/{name}");
-            let mono_delta = seen
-                .insert(path.clone(), mono_now)
-                .map_or(0, |last| mono_now.saturating_sub(last));
-            let mut sighting = previous
-                .as_ref()
-                .and_then(|l| l.get(&key))
-                .filter(|s| s.len == len)
-                .copied()
-                .unwrap_or(quarantine::Sighting {
-                    age_ns: 0,
-                    last_wall_ns: wall_now,
-                    len,
-                });
-            let by_wall_only = wall_now.saturating_sub(sighting.last_wall_ns) > mono_delta;
-            sighting.advance(wall_now, mono_delta);
-            ledger.insert(key, sighting);
-            if sighting.age_ns >= retention_ns {
-                expired.push((path, by_wall_only));
-            } else {
-                blockers.push(path);
-            }
+        }
+
+        // Erst das Alter dauerhaft festhalten, dann löschen: Ein Absturz dazwischen verliert nichts.
+        if (previous.is_some() || !ledger.is_empty()) && previous.as_ref() != Some(&ledger) {
+            quarantine::store_ledger(vfs.as_ref(), data_dir, &ledger)?;
         }
     }
 
-    // Erst das Alter dauerhaft festhalten, dann löschen: Ein Absturz dazwischen verliert nichts.
-    if (previous.is_some() || !ledger.is_empty()) && previous.as_ref() != Some(&ledger) {
-        quarantine::store_ledger(vfs.as_ref(), data_dir, &ledger)?;
-    }
-
     let mut touched = std::collections::BTreeSet::new();
+    let mut removed_paths = Vec::new();
     for (path, by_wall_only) in expired {
         if by_wall_only {
             tracing::warn!(
@@ -2344,15 +2609,32 @@ fn scan_and_prune_quarantine(
                  löscht die Analysekopie früher"
             );
         }
+        if let Some(pdl) = pending {
+            match vfs.link_count(&path) {
+                Ok(Some(links)) if links > 1 => {
+                    pdl.record_external_hardlink_blocking(1)?;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::debug!(path = %path.display(), error = %e, "Quarantäne-Namenszahl nicht lesbar");
+                }
+            }
+        }
         match vfs.remove_file(&path) {
             Ok(()) | Err(contextra_types::ContextraError::NotFound(_)) => {}
             Err(contextra_types::ContextraError::Io(e))
                 if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(ErasureError::Io(e.to_string())),
         }
-        seen.remove(&path);
+        removed_paths.push(path.clone());
         if let Some(dir) = path.parent() {
             touched.insert(dir.to_path_buf());
+        }
+    }
+    if !removed_paths.is_empty() {
+        let mut seen = seen_map.lock();
+        for path in removed_paths {
+            seen.remove(&path);
         }
     }
     // F-01: Entfernungen erst nach bestätigtem `sync_dir` als dauerhaft behandeln.
@@ -2378,14 +2660,14 @@ mod quarantine_restart_tests {
         let clock = ManualClock::new(1_000_000_000_000);
 
         let seen = parking_lot::Mutex::new(BTreeMap::new());
-        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen, None).unwrap();
         clock.advance(std::time::Duration::from_secs(90));
         let seen = parking_lot::Mutex::new(BTreeMap::new());
-        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen, None).unwrap();
         assert!(f.exists(), "vor Fristende darf nichts fallen");
         clock.advance(std::time::Duration::from_secs(20));
         let seen = parking_lot::Mutex::new(BTreeMap::new());
-        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+        scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen, None).unwrap();
         assert!(!f.exists(), "Neustart darf die Frist nicht verlängern");
     }
 
@@ -2405,9 +2687,16 @@ mod quarantine_restart_tests {
             mono: 0.into(),
         };
         let seen = parking_lot::Mutex::new(BTreeMap::new());
-        scan_and_prune_quarantine(io, dir, std::time::Duration::from_nanos(100), &clock, &seen)
-            .unwrap()
-            .len()
+        scan_and_prune_quarantine(
+            io,
+            dir,
+            std::time::Duration::from_nanos(100),
+            &clock,
+            &seen,
+            None,
+        )
+        .unwrap()
+        .len()
     }
 
     #[cfg_attr(miri, ignore = "requires OS fsync")]
@@ -2473,7 +2762,7 @@ mod quarantine_restart_tests {
         };
         let seen = parking_lot::Mutex::new(BTreeMap::new());
         let retention = std::time::Duration::from_nanos(100);
-        let res = scan_and_prune_quarantine(&io, data_dir, retention, &clock, &seen);
+        let res = scan_and_prune_quarantine(&io, data_dir, retention, &clock, &seen, None);
         assert!(matches!(res, Err(ErasureError::Io(_))), "{res:?}");
         // Neustart nach dem Absturz: `fail_sync` gilt für dieses Dateisystem dauerhaft.
         let vfs = vfs.restart(CrashPolicy::DropUnsynced);
@@ -2510,11 +2799,11 @@ mod quarantine_restart_tests {
                 mono: 1_000.into(),
             };
             let seen = parking_lot::Mutex::new(BTreeMap::new());
-            scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+            scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen, None).unwrap();
             assert!(f.exists());
             clock.wall.store(wall, Ordering::SeqCst);
             clock.mono.store(mono, Ordering::SeqCst);
-            scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen).unwrap();
+            scan_and_prune_quarantine(&io, dir.path(), retention, &clock, &seen, None).unwrap();
             assert!(!f.exists(), "wall={wall} mono={mono}");
         }
     }
@@ -2554,9 +2843,15 @@ mod quarantine_restart_tests {
         let io = crate::io_seam::StoreIo::new(Arc::new(vfs));
         let clock = ManualClock::new(1_000_000_000_000);
         let seen = parking_lot::Mutex::new(BTreeMap::new());
-        let err =
-            scan_and_prune_quarantine(&io, data_dir, std::time::Duration::ZERO, &clock, &seen)
-                .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
+        let err = scan_and_prune_quarantine(
+            &io,
+            data_dir,
+            std::time::Duration::ZERO,
+            &clock,
+            &seen,
+            None,
+        )
+        .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
         assert_quarantine_sync_dir(&err);
     }
 
@@ -2576,9 +2871,13 @@ mod quarantine_restart_tests {
         vfs.fail_sync(&q_dir, 0, ErrKind::Io);
 
         let io = crate::io_seam::StoreIo::new(Arc::new(vfs));
-        let err =
-            discard_quarantine_in_io(&io, data_dir, &parking_lot::Mutex::new(BTreeMap::new()))
-                .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
+        let err = discard_quarantine_in_io(
+            &io,
+            data_dir,
+            &parking_lot::Mutex::new(BTreeMap::new()),
+            None,
+        )
+        .expect_err("sync_dir-Fehler muss fail-closed gemeldet werden");
         assert_quarantine_sync_dir(&err);
     }
 }

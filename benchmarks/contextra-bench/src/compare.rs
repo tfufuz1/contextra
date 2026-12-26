@@ -48,9 +48,22 @@ pub fn compare_metrics(
     let mut info_hints = Vec::new();
     let mut pass_messages = Vec::new();
 
+    // Ohne Vergleichswert gibt es nichts zu bestehen.
+    if baseline.long_mem_eval.is_none() && baseline.locomo.is_none() {
+        has_regression = true;
+        errors.push("Baseline contains no metric sections.".to_string());
+    }
+
     // 1. Compare LongMemEval if baseline contains long_mem_eval
     if let Some(base_lme) = &baseline.long_mem_eval {
         if let Some(curr_lme) = &current.long_mem_eval {
+            check_case_count(
+                "long_mem_eval.total_cases",
+                curr_lme.total_cases,
+                base_lme.total_cases,
+                &mut has_regression,
+                &mut errors,
+            );
             compare_single_metric(
                 "long_mem_eval.overall_accuracy",
                 curr_lme.overall_accuracy,
@@ -71,6 +84,13 @@ pub fn compare_metrics(
     // 2. Compare LoCoMo if baseline contains locomo
     if let Some(base_locomo) = &baseline.locomo {
         if let Some(curr_locomo) = &current.locomo {
+            check_case_count(
+                "locomo.total_eval_cases",
+                curr_locomo.total_eval_cases,
+                base_locomo.total_eval_cases,
+                &mut has_regression,
+                &mut errors,
+            );
             compare_single_metric(
                 "locomo.overall_recall_at_5",
                 curr_locomo.overall_recall_at_5,
@@ -102,6 +122,22 @@ pub fn compare_metrics(
         errors,
         info_hints,
         pass_messages,
+    }
+}
+
+/// Weniger ausgewertete Fälle als in der Baseline sind kein vergleichbarer Lauf.
+fn check_case_count(
+    name: &str,
+    current: usize,
+    baseline: usize,
+    has_regression: &mut bool,
+    errors: &mut Vec<String>,
+) {
+    if current < baseline {
+        *has_regression = true;
+        errors.push(format!(
+            "[REGRESSION] {name}: {current} evaluated, baseline has {baseline}"
+        ));
     }
 }
 
@@ -158,7 +194,7 @@ fn compare_single_metric(
         } else if current_val > baseline_val {
             let relative_gain = (current_val - baseline_val) / baseline_val;
             info_hints.push(format!(
-                "[INFO] {} EXCEEDS baseline! Baseline: {:.4}, Current: {:.4} (+{:.2}%). Consider updating baseline with: cargo run -p contextra-bench -- --update-baseline",
+                "[INFO] {} EXCEEDS baseline! Baseline: {:.4}, Current: {:.4} (+{:.2}%). Baselines change only with a new, documented measurement.",
                 metric_name,
                 baseline_val,
                 current_val,

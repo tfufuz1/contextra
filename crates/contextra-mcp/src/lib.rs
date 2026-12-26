@@ -2,19 +2,8 @@
 #![forbid(unsafe_code)]
 //! Layer-7-Rand-Crate ohne jegliche unsafe-Toleranz — verarbeitet direkt untrusted stdio-Input, siehe ADR-010.
 //!
-//! ## MCP Tool Category Mapping
-//!
-//! | Tool Name | ToolCategory | Description |
-//! |---|---|---|
-//! | `contextra_search` | `DatabaseRead` | Hybrid semantic search over stored documents |
-//! | `contextra_get` | `DatabaseRead` | Retrieve a document by ID |
-//! | `contextra_collections` | `DatabaseRead` | List all collections |
-//! | `contextra_explain` | `DatabaseRead` | Provenance breakdown & retrieval explanation |
-//! | `contextra_insert` | `DatabaseWrite` | Store a document with auto-chunking & auto-embedding |
-//! | `contextra_upsert` | `DatabaseWrite` | Insert/update document idempotently by key |
-//! | `contextra_delete` | `DatabaseWrite` | Delete single document |
-//! | `contextra_create_collection` | `DatabaseWrite` | Create collection |
-//! | `contextra_drop_collection` | `DatabaseWrite` | Delete entire collection |
+//! Das Werkzeuginventar ist abschließend (`SPEC §9.3`) und steht samt Kategorie in
+//! [`sandbox::TOOL_REGISTRY`]; `tools/list` liest genau daraus.
 
 pub mod config;
 pub mod degraded;

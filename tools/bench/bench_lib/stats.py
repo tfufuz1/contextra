@@ -231,6 +231,29 @@ def scale_findings(d: dict, min_recall: float) -> tuple[dict, list[str]]:
         problems.append(f"ABBRUCH bei {d.get('aborted_at_docs')}: {d.get('error')}")
     if not iv:
         problems.append("keine Intervalle")
+    # Gueltigkeitsgruende des Laufs (Rust: gedrosselt, falsches Medium, Positivkontrolle verfehlt): nicht leer = rot.
+    if "invalid_reasons" not in d or not isinstance(d.get("invalid_reasons"), list):
+        problems.append("invalid_reasons fehlt: Gueltigkeit nicht pruefbar")
+    elif d["invalid_reasons"]:
+        problems.append("UNGUELTIG (scale-100k): " + "; ".join(str(x) for x in d["invalid_reasons"]))
+    # Loeschnachweis (Phase erase): Positivkontrolle vor dem Loeschen und 0 Treffer danach sind Pflicht.
+    erase = d.get("erase")
+    if not isinstance(erase, dict):
+        problems.append("Loeschphase fehlt: kein Loeschnachweis")
+    else:
+        felder = ("docs_erased", "found_before", "found_after")
+        fehlend = [k for k in felder if not isinstance(erase.get(k), int) or isinstance(erase.get(k), bool)]
+        if fehlend:
+            problems.append(f"Loeschnachweis unvollstaendig, Felder fehlen: {', '.join(fehlend)}")
+        else:
+            n, fb, fa = erase["docs_erased"], erase["found_before"], erase["found_after"]
+            metrics.update(erase_docs=n, erase_found_before=fb, erase_found_after=fa)
+            if n < 1:
+                problems.append("Loeschphase: 0 Dokumente geloescht")
+            if fb < n:
+                problems.append(f"Positivkontrolle fehlt: Suche fand vor dem Loeschen nur {fb} von {n} Dokumenten")
+            if fa != 0:
+                problems.append(f"Loeschnachweis verletzt: {fa} geloeschte Dokumente noch auffindbar")
     return metrics, problems
 
 

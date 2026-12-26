@@ -1,7 +1,7 @@
 //! Policy enforcement port contracts (`EgressPolicy`).
 
 /// Egress evaluation decision.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum EgressDecision {
     /// Request is permitted to leave without modification.
     Allow,
@@ -9,6 +9,17 @@ pub enum EgressDecision {
     Redact(String),
     /// Request is denied.
     Deny(String),
+}
+
+// `Redact` trägt die ausgehende Nutzlast; sie erscheint nur als Länge (`SPEC §9.2.1`, `B-156`).
+impl std::fmt::Debug for EgressDecision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Allow => f.write_str("Allow"),
+            Self::Redact(payload) => write!(f, "Redact(len={})", payload.len()),
+            Self::Deny(reason) => f.debug_tuple("Deny").field(reason).finish(),
+        }
+    }
 }
 
 /// Dynamic port trait for evaluating data egress policies.

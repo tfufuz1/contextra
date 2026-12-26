@@ -22,8 +22,8 @@
 
 use std::num::NonZeroU32;
 
-use aes_gcm_siv::aead::AeadInPlace;
-use aes_gcm_siv::{Nonce, Tag};
+use aes_gcm_siv::aead::{AeadInPlace, KeyInit};
+use aes_gcm_siv::{Aes256GcmSiv, Nonce, Tag};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::{hkdf_expand, KeyManager};
@@ -127,7 +127,7 @@ fn subkey(
     store_id: &[u8; 16],
     dek_id: NonZeroU32,
     boot_epoch: u64,
-) -> Result<KeyManager> {
+) -> Result<Zeroizing<[u8; 32]>> {
     let mut info = Vec::with_capacity(SUBKEY_INFO.len() + 16 + 4 + 8);
     info.extend_from_slice(SUBKEY_INFO);
     info.extend_from_slice(store_id);
@@ -135,7 +135,7 @@ fn subkey(
     info.extend_from_slice(&boot_epoch.to_le_bytes());
     let mut out = Zeroizing::new([0u8; 32]);
     hkdf_expand(dek, &info, &mut *out)?;
-    KeyManager::from_key(out)
+    Ok(out)
 }
 
 fn commitment(key: &[u8; 32], nonce: &[u8], aad: &[u8], tag: &[u8]) -> blake3::Hash {
@@ -165,7 +165,7 @@ impl RecordCipher {
         let mut copy = Zeroizing::new([0u8; 32]);
         copy.copy_from_slice(dek);
         Ok(Self {
-            sealer: subkey(dek, &store_id, dek_id, boot_epoch)?,
+            sealer: KeyManager::from_key(subkey(dek, &store_id, dek_id, boot_epoch)?)?,
             dek: copy,
             store_id,
             header: RecordHeader {
@@ -222,12 +222,17 @@ impl RecordCipher {
         if header.dek_id != self.header.dek_id || header.key_epoch != self.header.key_epoch {
             return Err(CryptoError::IntegrityViolation);
         }
+        // Für eine frühere Boot-Epoche genügt der Teilschlüssel: Ein `KeyManager` zöge je Lesen
+        // OS-Zufall für eine Nonce-Basis, die nie benutzt wird (`B-318`).
         let older;
-        let key = if header.boot_epoch == self.header.boot_epoch {
-            &self.sealer
+        let older_cipher;
+        let (key, cipher) = if header.boot_epoch == self.header.boot_epoch {
+            (&self.sealer.key, &self.sealer.cipher)
         } else {
             older = subkey(&self.dek, &self.store_id, header.dek_id, header.boot_epoch)?;
-            &older
+            older_cipher = Aes256GcmSiv::new_from_slice(older.as_slice())
+                .map_err(|_| CryptoError::Crypto("Teilschlüssel-Initialisierung".to_string()))?;
+            (&older, &older_cipher)
         };
         let short = || CryptoError::IntegrityViolation;
         let (head, rest) = envelope
@@ -238,11 +243,11 @@ impl RecordCipher {
         let (tag, body) = rest.split_first_chunk::<16>().ok_or_else(short)?;
         let aad = self.aad(head, ctx)?;
         // `blake3::Hash` vergleicht in konstanter Zeit.
-        if commitment(&key.key, nonce, &aad, tag) != blake3::Hash::from_bytes(*commit) {
+        if commitment(key, nonce, &aad, tag) != blake3::Hash::from_bytes(*commit) {
             return Err(CryptoError::IntegrityViolation);
         }
         let mut buf = body.to_vec();
-        key.cipher
+        cipher
             .decrypt_in_place_detached(
                 Nonce::from_slice(nonce),
                 &aad,
@@ -389,7 +394,7 @@ mod tests {
     /// Baut den Umschlag aus den Primitiven nach: hält Byte-Layout und Ableitung fest.
     #[test]
     fn format_entspricht_der_beschreibung() {
-        use aes_gcm_siv::aead::{Aead, KeyInit, Payload};
+        use aes_gcm_siv::aead::{Aead, Payload};
         let c = cipher(&DEK, 9);
         let env = c.seal(&ctx(b"key"), b"klar").unwrap();
 

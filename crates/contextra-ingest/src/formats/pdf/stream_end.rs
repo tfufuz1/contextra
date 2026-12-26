@@ -11,6 +11,10 @@ use weezl::{decode::Decoder, BitOrder, LzwStatus};
 /// `true`, wenn jede Flate- und LZW-Stufe von `stream` vollständig ist. `cap` begrenzt die
 /// Ausgabe der Vorstufen.
 pub(super) fn is_complete(stream: &lopdf::Stream, cap: usize) -> Result<bool, lopdf::Error> {
+    // `filters` meldet auch ein fehlendes `/Filter` als Fehler; dann gibt es nichts zu prüfen.
+    if matches!(stream.dict.get(b"Filter"), Err(_) | Ok(lopdf::Object::Null)) {
+        return Ok(true);
+    }
     let filters = stream.filters()?;
     for (stage, filter) in filters.iter().enumerate() {
         let lzw = match *filter {

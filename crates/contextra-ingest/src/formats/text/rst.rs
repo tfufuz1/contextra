@@ -15,7 +15,7 @@
 // STAND: TS:2026-10-31T00:00:00Z
 
 use crate::format::FormatId;
-use crate::ir::{BlockKind, DocumentIr, Locator, Table};
+use crate::ir::{BlockKind, DocumentIr, ExtractWarning, Locator, Table, WarningCode};
 
 /// Extrahiert reStructuredText (Rst) Dokumente.
 #[allow(clippy::cast_possible_truncation)]
@@ -25,6 +25,9 @@ pub fn parse_rst(text: &str) -> DocumentIr {
     let lines: Vec<&str> = text.lines().collect();
     let mut adornment_levels: Vec<char> = Vec::new();
     let mut idx = 0usize;
+    // Bis hier ist schon nach einer Tabelle ohne Datenzeile gesucht; ohne diese Marke läse
+    // jede weitere Rahmenzeile denselben Block erneut (quadratisch).
+    let mut tableless_until = 0usize;
 
     while idx < lines.len() {
         let line = lines.get(idx).copied().unwrap_or("").trim_end();
@@ -37,49 +40,20 @@ pub fn parse_rst(text: &str) -> DocumentIr {
         let trimmed = line.trim();
 
         // 1. Grid Table (`+---+---+`) or Simple Table (`=== ===`)
-        if trimmed.starts_with("+---") || trimmed.starts_with("===") {
+        if idx >= tableless_until && (trimmed.starts_with("+---") || trimmed.starts_with("===")) {
             let (table_block, next_idx) = parse_rst_table(&lines, idx);
             if let Some(t) = table_block {
                 ir.push(BlockKind::Table(t), Locator::default());
                 idx = next_idx;
                 continue;
             }
+            tableless_until = next_idx;
         }
 
-        // 2. Directives (`.. code-block::`, `.. note::`, `.. warning::`, or ignore others)
-        if trimmed.starts_with(".. ") {
-            if let Some(rest) = trimmed.strip_prefix(".. ") {
-                if rest.starts_with("code-block::") || rest.starts_with("code::") {
-                    let lang = rest
-                        .split("::")
-                        .nth(1)
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string());
-                    let (code_text, next_idx) =
-                        parse_rst_indented_block(&lines, idx.saturating_add(1));
-                    ir.push(
-                        BlockKind::Code {
-                            lang,
-                            text: code_text,
-                        },
-                        Locator::default(),
-                    );
-                    idx = next_idx;
-                    continue;
-                } else if rest.starts_with("note::") || rest.starts_with("warning::") {
-                    let (note_text, next_idx) =
-                        parse_rst_indented_block(&lines, idx.saturating_add(1));
-                    ir.push(BlockKind::Quote { text: note_text }, Locator::default());
-                    idx = next_idx;
-                    continue;
-                } else {
-                    // Andere Direktiven ignorieren
-                    let (_, next_idx) = parse_rst_indented_block(&lines, idx.saturating_add(1));
-                    idx = next_idx;
-                    continue;
-                }
-            }
+        // 2. Direktiven, Fußnoten und Kommentare
+        if let Some(rest) = trimmed.strip_prefix(".. ") {
+            idx = parse_rst_explicit(&mut ir, &lines, idx, rest);
+            continue;
         }
 
         // 3. Underline Adornment Headings
@@ -118,6 +92,15 @@ pub fn parse_rst(text: &str) -> DocumentIr {
 
         // 4. Literal Block marker `::` at end of line
         if trimmed == "::" || trimmed.ends_with(" ::") {
+            let lead = trimmed.trim_end_matches(':').trim_end();
+            if !lead.is_empty() {
+                ir.push(
+                    BlockKind::Paragraph {
+                        text: lead.to_string(),
+                    },
+                    Locator::default(),
+                );
+            }
             let (code_text, next_idx) = parse_rst_indented_block(&lines, idx.saturating_add(1));
             ir.push(
                 BlockKind::Code {
@@ -171,6 +154,78 @@ pub fn parse_rst(text: &str) -> DocumentIr {
     }
 
     ir
+}
+
+/// Direktiven, deren Inhalt kein Dokumenttext ist. Alle anderen behalten ihren Text.
+const TEXTLESS_DIRECTIVES: &[&str] = &[
+    "class",
+    "contents",
+    "default-role",
+    "highlight",
+    "image",
+    "include",
+    "index",
+    "meta",
+    "raw",
+    "role",
+    "sectnum",
+    "tabularcolumns",
+    "title",
+    "toctree",
+];
+
+/// Ein `..`-Block ab Zeile `idx`; `rest` folgt auf die Punkte. Liefert die nächste Zeile.
+fn parse_rst_explicit(ir: &mut DocumentIr, lines: &[&str], idx: usize, rest: &str) -> usize {
+    let first_body = idx.saturating_add(1);
+    // Fußnoten und Quellenangaben sind Text, keine Kommentare.
+    if rest.starts_with('[') {
+        let (body, next_idx) = parse_rst_indented_block(lines, first_body);
+        let text = format!("{rest}\n{body}").trim().to_string();
+        ir.push(BlockKind::Paragraph { text }, Locator::default());
+        return next_idx;
+    }
+    let Some((head, argument)) = rest.split_once("::") else {
+        // Kommentar oder Sprungziel.
+        return parse_rst_indented_block(lines, first_body).1;
+    };
+    let name = head.split_whitespace().last().unwrap_or_default();
+    let argument = argument.trim();
+
+    // Optionen (`:name: wert`) stehen ohne Leerzeile direkt unter der Direktive.
+    let mut body_start = first_body;
+    while lines
+        .get(body_start)
+        .is_some_and(|line| line.starts_with([' ', '\t']) && line.trim_start().starts_with(':'))
+    {
+        body_start = body_start.saturating_add(1);
+    }
+    let (body, next_idx) = parse_rst_indented_block(lines, body_start);
+    let body = body.trim_end();
+
+    if TEXTLESS_DIRECTIVES.contains(&name) {
+        if matches!(name, "include" | "raw") {
+            ir.warnings.push(ExtractWarning {
+                code: WarningCode::FeatureLimited,
+                detail: format!("RST-Direktive {name} nicht übernommen"),
+            });
+        }
+    } else if matches!(name, "code" | "code-block" | "sourcecode") {
+        ir.push(
+            BlockKind::Code {
+                lang: (!argument.is_empty()).then(|| argument.to_string()),
+                text: body.to_string(),
+            },
+            Locator::default(),
+        );
+    } else {
+        // Das Argument von `figure` ist ein Dateipfad, sonst Titel oder erster Satz.
+        let argument = if name == "figure" { "" } else { argument };
+        let text = format!("{argument}\n{body}").trim().to_string();
+        if !text.is_empty() {
+            ir.push(BlockKind::Quote { text }, Locator::default());
+        }
+    }
+    next_idx
 }
 
 fn is_adornment_line(line: &str) -> bool {
@@ -239,7 +294,7 @@ fn parse_rst_table(lines: &[&str], start_idx: usize) -> (Option<Table>, usize) {
         if line.is_empty() {
             break;
         }
-        if line.starts_with('+') || line.starts_with('=') {
+        if line.chars().all(|c| matches!(c, '+' | '-' | '=' | ' ')) {
             curr = curr.saturating_add(1);
             continue;
         }
@@ -262,7 +317,7 @@ fn parse_rst_table(lines: &[&str], start_idx: usize) -> (Option<Table>, usize) {
     }
 
     if rows.is_empty() {
-        (None, start_idx.saturating_add(1))
+        (None, curr)
     } else {
         (
             Some(Table {

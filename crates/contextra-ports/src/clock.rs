@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -116,10 +116,14 @@ impl ManualTimer {
 
     /// Weckt alle wartenden Futures nach dem Vorrücken der Uhr auf.
     pub fn wake(&self) {
-        if let Ok(mut guard) = self.waiters.lock() {
-            for waker in guard.drain(..) {
-                waker.wake();
-            }
+        // Die Liste ist auch nach einer Panik unter der Sperre in sich gültig (`B-160`).
+        // Sperre vor dem Wecken freigeben, damit ein reentranter Waker nicht verklemmt.
+        let wakers = {
+            let mut guard = self.waiters.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::take(&mut *guard)
+        };
+        for waker in wakers {
+            waker.wake();
         }
     }
 }
@@ -137,8 +141,11 @@ impl Future for ManualSleepFuture {
         if self.clock.monotonic_nanos() >= self.deadline_mono_ns {
             return Poll::Ready(());
         }
-        if let Ok(mut guard) = self.waiters.lock() {
-            guard.push(cx.waker().clone());
+        {
+            let mut guard = self.waiters.lock().unwrap_or_else(PoisonError::into_inner);
+            if !guard.iter().any(|w| w.will_wake(cx.waker())) {
+                guard.push(cx.waker().clone());
+            }
         }
         if self.clock.monotonic_nanos() >= self.deadline_mono_ns {
             Poll::Ready(())
@@ -250,6 +257,51 @@ mod tests {
         clock.0.store(250, Ordering::Release);
         timer.wake();
         assert_eq!(fut.as_mut().poll(&mut cx), Poll::Ready(()));
+    }
+
+    #[test]
+    fn manual_timer_haengt_je_waker_nur_einmal_an_und_uebersteht_vergiftete_sperre() {
+        struct Null;
+        impl Clock for Null {
+            fn now_unix_nanos(&self) -> u64 {
+                0
+            }
+            fn monotonic_nanos(&self) -> u64 {
+                0
+            }
+        }
+        struct Zaehler(std::sync::atomic::AtomicUsize);
+        impl std::task::Wake for Zaehler {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+
+        let timer = ManualTimer::new(Arc::new(Null));
+        let waiters = Arc::clone(&timer.waiters);
+        assert!(std::thread::spawn(move || {
+            let _guard = waiters.lock().unwrap();
+            panic!("Sperre vergiften");
+        })
+        .join()
+        .is_err());
+
+        let zaehler = Arc::new(Zaehler(Default::default()));
+        let waker = Waker::from(Arc::clone(&zaehler));
+        let mut cx = Context::from_waker(&waker);
+        let mut fut = timer.sleep_until_mono_ns(1);
+        assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+        assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+        assert_eq!(
+            timer
+                .waiters
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len(),
+            1
+        );
+        timer.wake();
+        assert_eq!(zaehler.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

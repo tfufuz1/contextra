@@ -145,20 +145,35 @@ fn kill_waehrend_des_loeschens_wird_fortgesetzt() {
     assert!(unterbrochen > 0, "kein Lauf wurde abgebrochen");
 }
 
-/// `B-105`, `B-851`: Eine noch nicht umgesetzte Stufe wird abgelehnt, bevor der Store geöffnet
-/// wird; `--stage` akzeptiert sowohl `crypto-erased` (kanonisch) als auch `crypto_erased`.
+/// `B-105`, `B-851`: In einem unverschlüsselten Store wird `--stage crypto-erased` /
+/// `--stage crypto_erased` fail-closed als `CapabilityUnsupported` (Exit `2`) abgelehnt.
 #[test]
 fn erase_stage_crypto_erased_ist_nicht_unterstuetzt() {
     for stage in ["crypto-erased", "crypto_erased"] {
         let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let file = docs.path().join("a.txt");
+        std::fs::write(&file, "klartext-crypto-erased-test").unwrap();
         let dir = data.path().to_str().unwrap();
-        let out = run(&["erase", "a", "--stage", stage, "--data-dir", dir]);
-        assert!(!out.status.success(), "{stage}: {out:?}");
+        let docs_dir = docs.path().to_str().unwrap();
         assert!(
-            String::from_utf8_lossy(&out.stderr).contains("cli.erase_crypto"),
+            run(&["ingest", docs_dir, "--data-dir", dir, "--embedder", "none"])
+                .status
+                .success()
+        );
+        let out = run(&[
+            "erase",
+            file.to_str().unwrap(),
+            "--stage",
+            stage,
+            "--data-dir",
+            dir,
+        ]);
+        assert_eq!(out.status.code(), Some(2), "{stage}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Capability unsupported"),
             "{stage}: {out:?}"
         );
-        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
     }
 }
 
@@ -274,7 +289,9 @@ fn b851_cli_delete_is_logical_retire_not_purge() {
     assert_eq!(scan_json["hits"], 0, "{scan_json}");
 }
 
-/// `B-851`: `--stage crypto-erased` (kanonisch) und `--stage crypto_erased` werden akzeptiert.
+/// `B-851`: `--stage crypto-erased` (kanonisch) und `--stage crypto_erased` werden akzeptiert,
+/// lehnen unverschlüsselte Stores fail-closed (Exit `2`) ab und liefern im verschlüsselten Store
+/// ehrlich `stage = "crypto_erased"` ohne Plattenscan (`disk_check = null`).
 #[test]
 fn b851_erase_stage_crypto_erased_accepts_hyphen_and_underscore() {
     for stage in ["crypto-erased", "crypto_erased"] {
@@ -285,14 +302,61 @@ fn b851_erase_stage_crypto_erased_accepts_hyphen_and_underscore() {
         assert_eq!(
             out.status.code(),
             Some(2),
-            "{stage} muss CapabilityUnsupported (Input -> Exit 2) liefern: {out:?}"
+            "{stage} muss im unverschlüsselten Store CapabilityUnsupported (Input -> Exit 2) liefern: {out:?}"
         );
         assert!(
             !stderr.contains("Nutzung:"),
             "{stage} darf kein Usage-Fehler sein: {stderr}"
         );
-        assert!(stderr.contains("cli.erase_crypto"), "{stage}: {out:?}");
-        assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+        assert!(
+            stderr.contains("Capability unsupported"),
+            "{stage}: {out:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for stage in ["crypto-erased", "crypto_erased"] {
+            let base = tempfile::tempdir().unwrap();
+            let data = base.path().join("data");
+            let key = base.path().join("key");
+            let docs = tempfile::tempdir().unwrap();
+            let file = docs.path().join("geheim.txt");
+            std::fs::write(&file, "Kryptoloeschungstest kanarie-crypto-erased-7711").unwrap();
+            std::fs::write(&key, "crypto-erased-cli-geheimnis-mindestens-32-bytes").unwrap();
+            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let d = data.to_str().unwrap();
+            let k = key.to_str().unwrap();
+            let s = docs.path().to_str().unwrap();
+            let ing = run(&[
+                "ingest",
+                s,
+                "--data-dir",
+                d,
+                "--key-file",
+                k,
+                "--embedder",
+                "none",
+            ]);
+            assert!(ing.status.success(), "{stage}: {ing:?}");
+            let source = std::fs::canonicalize(&file).unwrap();
+            let out = run(&[
+                "erase",
+                source.to_str().unwrap(),
+                "--stage",
+                stage,
+                "--data-dir",
+                d,
+                "--key-file",
+                k,
+                "--json",
+            ]);
+            assert_eq!(out.status.code(), Some(0), "{stage}: {out:?}");
+            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(v["stage"], "crypto_erased", "{stage}: {v}");
+            assert_eq!(v["disk_check"], Value::Null, "{stage}: {v}");
+        }
     }
 }
 

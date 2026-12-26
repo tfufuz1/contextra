@@ -72,9 +72,15 @@ pub enum DiskCheck {
     Residue { occurrences: NonZeroUsize },
 }
 
-/// Optionen für [`Contextra::delete_source`](crate::Contextra::delete_source) und
-/// [`Contextra::erase_batch`](crate::Contextra::erase_batch). `true`/`false` ergibt die
-/// Standardwerte mit `soft`.
+/// Optionen für [`Contextra::delete_source`](crate::Contextra::delete_source),
+/// [`Contextra::erase_batch`](crate::Contextra::erase_batch), [`drop_collection`] und
+/// [`erase_tenant`]. `true`/`false` ergibt die Standardwerte mit `soft`.
+///
+/// # Rechtliche Voraussetzung bei [`DerivedPolicy::Keep`] (`B-765`)
+/// Standardmäßig gilt [`DerivedPolicy::Reject`]. Abgeleitete Dokumente können Personenbezug
+/// der gelöschten Quelle tragen (Art. 17 DSGVO). [`DerivedPolicy::Keep`] ist daher nur
+/// zulässig, wenn die behaltenen Ableitungen anonymisiert sind oder auf einer eigenen
+/// Rechtsgrundlage beruhen, und erfordert zusätzlich `confirm_keep_derived = true`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceEraseOptions {
     /// Nur ausblenden (`Retired`), die Bytes bleiben auf der Platte.
@@ -83,8 +89,12 @@ pub struct SourceEraseOptions {
     pub reason: ErasureReason,
     /// Richtlinie für das Journal.
     pub policy: ErasurePolicy,
-    /// Umgang mit abgeleiteten Dokumenten; Standard: Löschung abweisen.
+    /// Umgang mit abgeleiteten Dokumenten; Standard: [`DerivedPolicy::Reject`].
+    /// Bei [`DerivedPolicy::Keep`] muss [`Self::confirm_keep_derived`] auf `true` stehen
+    /// (behalten nur bei Anonymisierung oder eigener Rechtsgrundlage, Art. 17 DSGVO, `B-765`).
     pub derived: DerivedPolicy,
+    /// Ausdrückliche Bestätigung bei [`DerivedPolicy::Keep`] (Art. 17 DSGVO, `B-765`): behaltene Ableitungen müssen anonymisiert sein oder auf einer eigenen Rechtsgrundlage beruhen.
+    pub confirm_keep_derived: bool,
     /// Stufe, bis zu der ohne `soft` gewartet wird; der Plattenscan läuft nur bei `Purged`.
     pub await_level: AwaitLevel,
 }
@@ -96,6 +106,7 @@ impl Default for SourceEraseOptions {
             reason: ErasureReason::UserRequest,
             policy: ErasurePolicy::default(),
             derived: DerivedPolicy::Reject,
+            confirm_keep_derived: false,
             await_level: AwaitLevel::Purged,
         }
     }
@@ -298,6 +309,110 @@ pub fn verify_deletion_proof(
         .map_err(ContextraError::from)
 }
 
+/// Prüft die ausdrückliche Bestätigung bei [`DerivedPolicy::Keep`] (`B-765`).
+pub(crate) fn check_keep_derived_confirmation(
+    options: &SourceEraseOptions,
+) -> Result<(), ContextraError> {
+    if options.derived == DerivedPolicy::Keep && !options.confirm_keep_derived {
+        return Err(ContextraError::PolicyViolation(
+            "DerivedPolicy::Keep erfordert confirm_keep_derived = true (B-765)".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Überführt das [`EraseOutcome`] einer Collection- oder Mandanten-Löschung ehrlich in einen
+/// [`EraseReport`]. Ohne Einzeltext-Plattenscan wird niemals [`DiskCheck::Clean`] gemeldet.
+fn scope_outcome_to_report(outcome: EraseOutcome, encrypted: bool, data_dir: &Path) -> EraseReport {
+    let disk_check = if encrypted || is_encrypted_dir(data_dir) {
+        Some(DiskCheck::NotPossible(NotCheckable::Encrypted))
+    } else {
+        None
+    };
+    EraseReport {
+        stage: Some(outcome.stage),
+        chunks: outcome.affected_slots,
+        derived_erased: 0,
+        derived_kept: outcome.derived_kept,
+        exceptions: outcome.exceptions,
+        exceptions_unknown: outcome.exceptions_unknown,
+        files_scanned: 0,
+        bytes_scanned: 0,
+        occurrences: 0,
+        shared_marks: 0,
+        disk_check,
+    }
+}
+
+/// Entfernt eine gesamte Collection dauerhaft und physisch aus dem Store (`AP6`, `I-FAS-2`).
+///
+/// Die Standard-Collection `"default"` ist geschützt und kann nur über [`erase_tenant`]
+/// entfernt werden. Bei [`DerivedPolicy::Keep`] muss `confirm_keep_derived = true` gesetzt
+/// sein (`B-765`).
+///
+/// # Fehler
+/// - `PolicyViolation`, wenn `DerivedPolicy::Keep` ohne `confirm_keep_derived = true` gewählt ist.
+/// - `InvalidInput`, wenn `collection` `"default"` ist.
+/// - `NotFound`, wenn die Collection nicht existiert.
+/// - `CapabilityUnsupported`, wenn `AwaitLevel::CryptoErased` auf einem unverschlüsselten Store
+///   angefordert wird.
+/// - `DurabilityOutcomeUnknown` oder andere Store-Fehler bei unvollständigem Abschluss.
+pub async fn drop_collection(
+    db: &crate::Contextra,
+    collection: &CollectionName,
+    options: impl Into<SourceEraseOptions>,
+) -> Result<EraseReport, ContextraError> {
+    let opts = options.into();
+    check_keep_derived_confirmation(&opts)?;
+    if !opts.soft && opts.await_level == AwaitLevel::CryptoErased && !db.encrypted {
+        return Err(ContextraError::capability_unsupported(
+            "erase.crypto_erased",
+            "Kryptolöschung erfordert einen verschlüsselten Store",
+        ));
+    }
+    let engine_opts = EraseOptions {
+        reason: opts.reason,
+        policy: opts.policy,
+        derived: opts.derived,
+    };
+    let outcome = db
+        .engine
+        .drop_collection(db.tenant(), collection, &engine_opts)
+        .await?;
+    Ok(scope_outcome_to_report(outcome, db.encrypted, &db.data_dir))
+}
+
+/// Entfernt den gesamten Mandanten dieser Instanz dauerhaft und physisch einschließlich der
+/// Standard-Collection `"default"` (`AP6`, `I-FAS-2`).
+///
+/// Bei [`DerivedPolicy::Keep`] muss `confirm_keep_derived = true` gesetzt sein (`B-765`).
+///
+/// # Fehler
+/// - `PolicyViolation`, wenn `DerivedPolicy::Keep` ohne `confirm_keep_derived = true` gewählt ist.
+/// - `CapabilityUnsupported`, wenn `AwaitLevel::CryptoErased` auf einem unverschlüsselten Store
+///   angefordert wird.
+/// - `DurabilityOutcomeUnknown` oder andere Store-Fehler bei unvollständigem Abschluss.
+pub async fn erase_tenant(
+    db: &crate::Contextra,
+    options: impl Into<SourceEraseOptions>,
+) -> Result<EraseReport, ContextraError> {
+    let opts = options.into();
+    check_keep_derived_confirmation(&opts)?;
+    if !opts.soft && opts.await_level == AwaitLevel::CryptoErased && !db.encrypted {
+        return Err(ContextraError::capability_unsupported(
+            "erase.crypto_erased",
+            "Kryptolöschung erfordert einen verschlüsselten Store",
+        ));
+    }
+    let engine_opts = EraseOptions {
+        reason: opts.reason,
+        policy: opts.policy,
+        derived: opts.derived,
+    };
+    let outcome = db.engine.erase_tenant(db.tenant(), &engine_opts).await?;
+    Ok(scope_outcome_to_report(outcome, db.encrypted, &db.data_dir))
+}
+
 /// Aktueller Unix-Zeitstempel in Sekunden über den `Clock`-Port.
 pub fn unix_timestamp_s() -> u64 {
     SystemClock::new().now_unix_nanos() / 1_000_000_000
@@ -433,8 +548,8 @@ pub(crate) async fn verify_erased(
     })
 }
 
-/// Vorschau auf das Löschen von Quellen: je verschiedener Quelle, was betroffen wäre. Schreibt
-/// nichts und sperrt nichts.
+/// Vorschau auf das Löschen von Quellen: je betroffenem Dokument ein Eintrag unter der Quelle,
+/// die es zuerst erfasst. Schreibt nichts und sperrt nichts.
 ///
 /// # Fehler
 /// Wie [`CollectionHandle::erase_preview`].
@@ -445,10 +560,12 @@ pub async fn erase_preview(
 ) -> Result<Vec<(String, ErasePreview)>, ContextraError> {
     let mut keys = Vec::with_capacity(sources.len());
     let mut names = BTreeMap::new();
+    let by_uri = keys_by_uri(col)?;
     for source in sources {
-        let key = resolve(col, source).await?;
-        names.entry(key.clone()).or_insert_with(|| source.clone());
-        keys.push(key);
+        for key in resolve(col, &by_uri, source).await? {
+            names.entry(key.clone()).or_insert_with(|| source.clone());
+            keys.push(key);
+        }
     }
     let previews = col.erase_preview(&keys, options).await?;
     Ok(previews
@@ -470,6 +587,7 @@ pub(crate) async fn delete_source(
     source: &str,
     options: SourceEraseOptions,
 ) -> Result<EraseReport, ContextraError> {
+    check_keep_derived_confirmation(&options)?;
     let selection = EraseSelection::Sources(vec![source.to_string()]);
     let mut batch = erase_batch(col, scan, selection, options).await?;
     match batch.sources.pop().map(|s| s.outcome) {
@@ -485,6 +603,17 @@ pub(crate) async fn erase_batch(
     selection: EraseSelection,
     options: SourceEraseOptions,
 ) -> Result<BatchEraseReport, ContextraError> {
+    check_keep_derived_confirmation(&options)?;
+    if !options.soft
+        && options.await_level == AwaitLevel::CryptoErased
+        && !scan.encrypted
+        && !is_encrypted_dir(scan.data_dir)
+    {
+        return Err(ContextraError::capability_unsupported(
+            "erase.crypto_erased",
+            "Kryptolöschung erfordert einen verschlüsselten Store",
+        ));
+    }
     let count = match &selection {
         EraseSelection::Sources(sources) => sources.len(),
         EraseSelection::Documents(keys) => keys.len(),
@@ -496,11 +625,15 @@ pub(crate) async fn erase_batch(
     }
     let (sources, keys) = match selection {
         EraseSelection::Sources(sources) => {
+            let by_uri = keys_by_uri(col)?;
             let mut keys = Vec::with_capacity(sources.len());
-            for source in &sources {
-                keys.push(resolve(col, source).await?);
+            let mut per_source = Vec::with_capacity(sources.len());
+            for source in sources {
+                let found = resolve(col, &by_uri, &source).await?;
+                keys.extend(found.iter().cloned());
+                per_source.push((source, found));
             }
-            (Some(sources), keys)
+            (Some(per_source), keys)
         }
         EraseSelection::Documents(keys) => (None, keys),
     };
@@ -523,7 +656,14 @@ pub(crate) async fn erase_batch(
             let is_derived = !keys.contains(&item.doc_key);
             match &item.outcome {
                 Ok(outcome) => {
-                    stage = Some(stage.map_or(outcome.stage, |s| lower_stage(s, outcome.stage)));
+                    // Bei `AwaitLevel::CryptoErased` kein Plattenscan und niemals fälschlich
+                    // `Purging` oder `Purged` melden (`B-862`).
+                    let reported_stage = if options.await_level == AwaitLevel::CryptoErased {
+                        lower_stage(outcome.stage, EraseStage::CryptoErased)
+                    } else {
+                        outcome.stage
+                    };
+                    stage = Some(stage.map_or(reported_stage, |s| lower_stage(s, reported_stage)));
                     report.derived_kept = report.derived_kept.saturating_add(outcome.derived_kept);
                     if is_derived {
                         report.derived_erased = report.derived_erased.saturating_add(1);
@@ -535,7 +675,9 @@ pub(crate) async fn erase_batch(
                             report.exceptions.push(exception.clone());
                         }
                     }
-                    details.insert(item.doc_key.clone(), outcome.clone());
+                    let mut detail = outcome.clone();
+                    detail.stage = reported_stage;
+                    details.insert(item.doc_key.clone(), detail);
                 }
                 // Eine gescheiterte Ableitung hält Inhalt der Quelle: keine Stufe.
                 Err(_) => all_ok &= !is_derived,
@@ -571,19 +713,33 @@ pub(crate) async fn erase_batch(
     let mut results = Vec::with_capacity(keys.len());
     if let Some(sources) = sources {
         let mut erased = BTreeSet::new();
-        for (source, key) in sources.into_iter().zip(keys) {
-            // Eine mehrfach genannte Quelle meldet beim zweiten Mal `NotFound`; gelöscht ist sie.
-            let outcome = by_key
-                .remove(&key)
-                .unwrap_or_else(|| Err(ContextraError::NotFound(format!("{key:?}").into())));
-            let detail = details.remove(&key);
-            match &outcome {
-                Ok(n) => {
-                    report.chunks = report.chunks.saturating_add(*n);
-                    erased.insert(key);
+        for (source, found) in sources {
+            let (mut chunks, mut hit, mut failed, mut detail) = (0usize, false, None, None);
+            for key in &found {
+                match by_key.remove(key) {
+                    Some(Ok(n)) => {
+                        chunks = chunks.saturating_add(n);
+                        hit = true;
+                        erased.insert(key.clone());
+                        if let Some(outcome) = details.remove(key) {
+                            merge_outcome(&mut detail, outcome);
+                        }
+                    }
+                    Some(Err(e)) => failed = failed.or(Some(e)),
+                    None => {}
                 }
+            }
+            report.chunks = report.chunks.saturating_add(chunks);
+            let outcome = match failed {
+                Some(e) => Err(e),
+                None if hit => Ok(chunks),
+                // Eine mehrfach genannte Quelle meldet beim zweiten Mal `NotFound`.
+                None => Err(ContextraError::NotFound(format!("{found:?}").into())),
+            };
+            if outcome.is_err() {
+                detail = None;
                 // Eine gescheiterte Quelle darf nicht hinter dem Erfolg der übrigen verschwinden.
-                Err(_) => all_ok &= erased.contains(&key),
+                all_ok &= found.iter().all(|key| erased.contains(key));
             }
             results.push(SourceErasure {
                 source,
@@ -617,6 +773,24 @@ pub(crate) async fn erase_batch(
         report,
         sources: results,
     })
+}
+
+/// Fasst die Ergebnisse aller Dokumente einer Quelle zusammen; die niedrigste Stufe gilt.
+fn merge_outcome(into: &mut Option<EraseOutcome>, other: EraseOutcome) {
+    let Some(sum) = into else {
+        *into = Some(other);
+        return;
+    };
+    sum.stage = lower_stage(sum.stage, other.stage);
+    sum.affected_slots = sum.affected_slots.saturating_add(other.affected_slots);
+    for exception in other.exceptions {
+        if !sum.exceptions.contains(&exception) {
+            sum.exceptions.push(exception);
+        }
+    }
+    sum.exceptions_unknown |= other.exceptions_unknown;
+    sum.derived_kept = sum.derived_kept.saturating_add(other.derived_kept);
+    sum.crypto_erased &= other.crypto_erased;
 }
 
 /// Löschauftrag an den Kern; Marken für den Plattenscan gibt es nur bei `Purged`.
@@ -753,7 +927,7 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
             }
         }
     }
-    // `B-764`: Abgelaufene Löschbelege und Löschnachweise im Fristlauf physisch entfernen.
+    // `B-764`: Abgelaufene Löschbelege und Löschnachweise im selben Lauf physisch entfernen.
     for col in &scan.collections {
         col.purge_expired_receipts().await?;
     }
@@ -820,35 +994,51 @@ async fn absolute_path(source: &str) -> Result<String, ContextraError> {
     Ok(path.to_str().unwrap_or(source).to_string())
 }
 
-/// Findet den Dokumentschlüssel zu einer Quelle, auch wenn sie schon weich gelöscht ist.
-async fn resolve(col: &CollectionHandle, source: &str) -> Result<DocKey, ContextraError> {
+/// Lebende Dokumente je Quellen-URI. Einmal je Auftrag gelesen, nicht je Quelle.
+fn keys_by_uri(col: &CollectionHandle) -> Result<BTreeMap<String, Vec<DocKey>>, ContextraError> {
+    let principal = Principal::for_tenant(col.tenant());
+    let mut by_uri: BTreeMap<String, Vec<DocKey>> = BTreeMap::new();
+    for (key, source) in col.sources(&principal)? {
+        by_uri.entry(source.uri).or_default().push(key);
+    }
+    Ok(by_uri)
+}
+
+/// Schlüssel **aller** Dokumente einer Quelle (`B-778`), auch wenn sie schon weich gelöscht
+/// ist. Nie leer: Eine unbekannte Quelle ergibt den abgeleiteten Schlüssel und damit `NotFound`.
+async fn resolve(
+    col: &CollectionHandle,
+    by_uri: &BTreeMap<String, Vec<DocKey>>,
+    source: &str,
+) -> Result<Vec<DocKey>, ContextraError> {
     let path = absolute_path(source).await?;
     let principal = Principal::for_tenant(col.tenant());
     let direct = crate::ingest::doc_key_for(col, &path)?;
+    let mut keys = Vec::new();
     match col
         .get(&direct, &principal, contextra_engine::ScopeOpts::default())
         .await
     {
-        Ok(_) => return Ok(direct),
+        Ok(_) => keys.push(direct.clone()),
         Err(ContextraError::NotFound(_)) => {}
         Err(e) => return Err(e),
     }
-    let known = col.sources(&principal)?;
-    match known
-        .into_iter()
-        .find(|(_, s)| s.uri == source || s.uri == path)
-    {
-        Some((key, _)) => Ok(key),
-        None => {
-            // Ein weich gelöschtes Dokument mit dem Pfad als selbst gewähltem Schlüssel: Ohne
-            // MAC-Ableitung ist das `direct` selbst.
-            let own = crate::ingest::doc_key(&path)?;
-            if own != direct && col.erasure_evidence(&own).await? != ErasureEvidence::Unknown {
-                return Ok(own);
+    for uri in [source, path.as_str()] {
+        for key in by_uri.get(uri).into_iter().flatten() {
+            if !keys.contains(key) {
+                keys.push(key.clone());
             }
-            Ok(direct)
         }
     }
+    if keys.is_empty() {
+        // Ein weich gelöschtes Dokument mit dem Pfad als selbst gewähltem Schlüssel: Ohne
+        // MAC-Ableitung ist das `direct` selbst.
+        let own = crate::ingest::doc_key(&path)?;
+        let known_own =
+            own != direct && col.erasure_evidence(&own).await? != ErasureEvidence::Unknown;
+        keys.push(if known_own { own } else { direct });
+    }
+    Ok(keys)
 }
 
 /// Zweite, unabhängige Prüfung nach dem Purge: Stehen Marken der gelöschten Texte noch auf der

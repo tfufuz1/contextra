@@ -19,11 +19,18 @@ impl contextra_ports::LlmTextGeneratorStreaming for OllamaClient {
         &'a self,
         prompt: &'a str,
     ) -> contextra_ports::BoxStream<'a, contextra_types::Result<String>> {
+        // `tokio::spawn` bricht ohne Laufzeit mit Panik ab (`SPEC §4`).
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            let error = contextra_types::ContextraError::Internal(
+                "generate_stream requires a Tokio runtime".into(),
+            );
+            return Box::pin(futures_util::stream::once(std::future::ready(Err(error))));
+        };
         let (tx, rx) = tokio::sync::mpsc::channel::<contextra_types::Result<String>>(32);
         let client = self.clone();
         let prompt_owned = prompt.to_string();
 
-        tokio::spawn(async move {
+        runtime.spawn(async move {
             let res = client
                 .generate_text_stream(&client.config().model, &prompt_owned, |token| {
                     let tx = tx.clone();

@@ -196,3 +196,64 @@ fn b528_300_zyklen_sektor_umordnung_und_positivkontrolle() {
     }
     assert!(total_acks >= 3_500);
 }
+
+#[test]
+fn faultvfs_sperrt_nach_absturz_auch_open_len_und_link_count() {
+    use contextra_testkit::FaultVfs;
+    let v = FaultVfs::new();
+    let p = Path::new("f");
+    v.write_atomic(p, b"x").unwrap();
+    let f = v.open(p, &rw()).unwrap();
+    v.trigger_crash();
+    assert!(v.open(Path::new("neu"), &rw()).is_err());
+    assert!(f.len().is_err());
+    assert!(v.link_count(p).is_err());
+    assert!(v.set_readonly(p).is_err());
+    v.reset_counters();
+    // Der Absturz darf nichts angelegt haben.
+    assert!(!v.exists(Path::new("neu")).unwrap());
+}
+
+#[test]
+fn faultvfs_begrenzt_dateigroesse_und_meldet_vorgegebene_namenszahl() {
+    use contextra_testkit::FaultVfs;
+    let v = FaultVfs::new();
+    let p = Path::new("f");
+    let f = v.open(p, &rw()).unwrap();
+    for offset in [1 << 40, u64::MAX] {
+        assert_eq!(
+            f.write_at(b"x", offset).unwrap_err().kind(),
+            ErrorKind::InvalidInput
+        );
+    }
+    assert!(f.set_len(1 << 40).is_err());
+    assert_eq!(v.len(p).unwrap(), 0);
+    v.set_link_count(p, Some(2));
+    assert_eq!(v.link_count(p).unwrap(), Some(2));
+    v.set_link_count(p, None);
+    assert_eq!(v.link_count(p).unwrap(), None);
+}
+
+/// Ein erschöpftes Schreiblimit verhindert auch neue Dateien.
+#[test]
+fn faultvfs_erschoepftes_schreiblimit_legt_nichts_an() {
+    use contextra_testkit::{FaultConfig, FaultVfs};
+    let v = FaultVfs::new();
+    v.set_config(FaultConfig {
+        fail_writes_after: Some(0),
+        ..Default::default()
+    });
+    assert!(v.open(Path::new("neu"), &rw()).is_err());
+    assert_eq!(v.write_count(), 0);
+    assert!(!v.exists(Path::new("neu")).unwrap());
+}
+
+#[test]
+fn uhr_saettigt_statt_ueberzulaufen() {
+    let clock = contextra_testkit::ManualClock::new(u64::MAX - 1);
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(clock.now_nanos(), u64::MAX);
+    let sim = SimClock::new(5, 1);
+    sim.jump_back(Duration::from_secs(1));
+    assert_eq!(sim.now_unix_nanos(), 0);
+}

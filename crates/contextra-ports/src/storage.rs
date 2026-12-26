@@ -209,8 +209,12 @@ pub trait StorageEngine: Send + Sync + 'static {
         cursor: Option<&'a [u8]>,
     ) -> BoxFuture<'a, Result<(Vec<KvPair>, Option<Bytes>)>> {
         Box::pin(async move {
-            let all = self.scan_prefix(prefix).await?;
             let mut results = Vec::new();
+            // Ohne diese Abfrage träfe `len() == limit` nie zu und alles käme zurück (`B-158`).
+            if limit == 0 {
+                return Ok((results, None));
+            }
+            let all = self.scan_prefix(prefix).await?;
 
             for (k, v) in all {
                 if let Some(cur_bytes) = cursor {

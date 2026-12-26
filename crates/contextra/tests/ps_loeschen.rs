@@ -375,6 +375,7 @@ async fn abgeleitete_dokumente_verlangen_eine_entscheidung() {
     }
     let mit = |derived| SourceEraseOptions {
         derived,
+        confirm_keep_derived: derived == DerivedPolicy::Keep,
         ..SourceEraseOptions::default()
     };
     let kept = db
@@ -1205,5 +1206,345 @@ async fn b764_purge_entfernt_abgelaufene_belege() {
             .is_none(),
         "Proof muss nach Fristablauf entfernt sein"
     );
+    db.close().await.unwrap();
+}
+
+/// `B-765`: `DerivedPolicy::Keep` ohne `confirm_keep_derived = true` wird überall mit
+/// `PolicyViolation` abgewiesen; mit Bestätigung gelingt das Behalten der Ableitung.
+#[tokio::test]
+async fn b765_keep_derived_ohne_bestaetigung_ist_policy_violation() {
+    use contextra::{ChunkRelations, DerivedPolicy, SourceEraseOptions};
+
+    let data = tempfile::tempdir().unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    let col = db.create_collection(name(), 0, b"").await.unwrap();
+    let key = |s: &str| DocKey::try_new(s.as_bytes().to_vec()).unwrap();
+
+    for (doc, parent) in [("q1", None), ("d1", Some("q1"))] {
+        let relations = ChunkRelations {
+            derived_from: parent.map(key).into_iter().collect(),
+            ..ChunkRelations::default()
+        };
+        let mut chunk = IngestChunk {
+            chunk_index: 0,
+            section_id: "s".to_string(),
+            text: format!("B765 Inhalt von {doc}"),
+            vector: None,
+            metadata: Default::default(),
+            flags: RecordFlags::new(false, 0),
+        };
+        relations.attach(&mut chunk).unwrap();
+        col.upsert(DocumentWrite {
+            collection: name(),
+            doc_key: key(doc),
+            chunks: vec![chunk],
+            source: ManifestSource {
+                uri: format!("mem://{doc}"),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: Default::default(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: Vec::new(),
+            ingested_at_ms: 0,
+        })
+        .await
+        .unwrap();
+    }
+
+    let unconfirmed = SourceEraseOptions {
+        derived: DerivedPolicy::Keep,
+        confirm_keep_derived: false,
+        ..SourceEraseOptions::default()
+    };
+
+    let err_del = db
+        .delete_source(&name(), "mem://q1", unconfirmed.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err_del, ContextraError::PolicyViolation(_)),
+        "delete_source ohne Bestätigung: {err_del:?}"
+    );
+
+    let err_batch = db
+        .erase_batch(&name(), vec!["mem://q1".to_string()], unconfirmed.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err_batch, ContextraError::PolicyViolation(_)),
+        "erase_batch ohne Bestätigung: {err_batch:?}"
+    );
+
+    let err_drop = contextra::drop_collection(&db, &name(), unconfirmed.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err_drop, ContextraError::PolicyViolation(_)),
+        "drop_collection ohne Bestätigung: {err_drop:?}"
+    );
+
+    let err_tenant = contextra::erase_tenant(&db, unconfirmed).await.unwrap_err();
+    assert!(
+        matches!(err_tenant, ContextraError::PolicyViolation(_)),
+        "erase_tenant ohne Bestätigung: {err_tenant:?}"
+    );
+
+    // Mit ausdrücklicher Bestätigung wird die Quelle gelöscht und die Ableitung behalten.
+    let confirmed = SourceEraseOptions {
+        derived: DerivedPolicy::Keep,
+        confirm_keep_derived: true,
+        ..SourceEraseOptions::default()
+    };
+    let report = db
+        .delete_source(&name(), "mem://q1", confirmed)
+        .await
+        .unwrap();
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
+    assert_eq!((report.derived_kept, report.derived_erased), (1, 0));
+    db.close().await.unwrap();
+}
+
+/// `AP6`: Freie Fassadenfunktionen `drop_collection` und `erase_tenant` löschen physisch,
+/// schützen `"default"` bei `drop_collection`, melden niemals fälschlich `DiskCheck::Clean`
+/// und kennzeichnen verschlüsselte Stores ehrlich als `NotCheckable::Encrypted`.
+#[tokio::test]
+async fn ap6_fassade_drop_collection_und_erase_tenant() {
+    use contextra::{ErasureReason, SourceEraseOptions};
+
+    let data = tempfile::tempdir().unwrap();
+    let default_col = CollectionName::try_new("default".to_string()).unwrap();
+    let projekte = CollectionName::try_new("projekte".to_string()).unwrap();
+    let archiv = CollectionName::try_new("archiv".to_string()).unwrap();
+
+    let db = contextra::open(data.path()).await.unwrap();
+    for (col_name, id, canary) in [
+        (&default_col, "def1", "ap6-default-kanarie-1111"),
+        (&projekte, "prj1", "ap6-projekte-kanarie-2222"),
+        (&archiv, "arc1", "ap6-archiv-kanarie-3333"),
+    ] {
+        let col = db
+            .create_collection(col_name.clone(), 0, b"")
+            .await
+            .unwrap();
+        col.upsert(DocumentWrite {
+            collection: col_name.clone(),
+            doc_key: DocKey::try_new(id.as_bytes().to_vec()).unwrap(),
+            chunks: vec![IngestChunk {
+                chunk_index: 0,
+                section_id: "s0".to_string(),
+                text: format!("Vertraulicher Text {canary}"),
+                vector: None,
+                metadata: Default::default(),
+                flags: RecordFlags::new(false, 0),
+            }],
+            source: ManifestSource {
+                uri: format!("mem://{id}"),
+                mime: "text/plain".to_string(),
+                pages: 1,
+            },
+            acl_labels: Default::default(),
+            expected_version: ExpectedVersion::Any,
+            embedding_fingerprint: Vec::new(),
+            ingested_at_ms: 0,
+        })
+        .await
+        .unwrap();
+    }
+
+    // `"default"` darf nicht einzeln gedroppt werden.
+    let err_default = contextra::drop_collection(&db, &default_col, SourceEraseOptions::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err_default, ContextraError::InvalidInput(_)),
+        "{err_default:?}"
+    );
+
+    // Einzelne Collection droppen: physisch entfernt, übrige unberührt, nie `DiskCheck::Clean`.
+    let dropped = contextra::drop_collection(
+        &db,
+        &projekte,
+        SourceEraseOptions {
+            reason: ErasureReason::OperatorAction,
+            ..SourceEraseOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(dropped.stage, Some(EraseStage::Purged), "{dropped:?}");
+    assert!(dropped.chunks >= 1, "{dropped:?}");
+    assert!(
+        !matches!(dropped.disk_check, Some(DiskCheck::Clean { .. })),
+        "{dropped:?}"
+    );
+    let remaining = db.collections().await.unwrap();
+    assert!(!remaining.contains(&projekte), "{remaining:?}");
+    assert!(remaining.contains(&default_col), "{remaining:?}");
+    assert!(remaining.contains(&archiv), "{remaining:?}");
+
+    // Gesamten Mandanten löschen (inkl. `"default"` und `"archiv"`).
+    let tenant_report = contextra::erase_tenant(
+        &db,
+        SourceEraseOptions {
+            reason: ErasureReason::TenantOffboarding,
+            ..SourceEraseOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        tenant_report.stage,
+        Some(EraseStage::Purged),
+        "{tenant_report:?}"
+    );
+    assert!(
+        !matches!(tenant_report.disk_check, Some(DiskCheck::Clean { .. })),
+        "{tenant_report:?}"
+    );
+    assert!(db.collections().await.unwrap().is_empty());
+    db.close().await.unwrap();
+
+    assert_eq!(occurrences(data.path(), "ap6-projekte-kanarie-2222"), 0);
+    assert_eq!(occurrences(data.path(), "ap6-default-kanarie-1111"), 0);
+    assert_eq!(occurrences(data.path(), "ap6-archiv-kanarie-3333"), 0);
+
+    // Verschlüsselter Store meldet ehrlich `NotCheckable::Encrypted`.
+    let enc_dir = tempfile::tempdir().unwrap();
+    let enc_db = contextra::builder(enc_dir.path())
+        .with_encryption_passphrase("ap6-enc-passphrase-mindestens-32-bytes")
+        .build()
+        .await
+        .unwrap();
+    let col = enc_db
+        .create_collection(projekte.clone(), 0, b"")
+        .await
+        .unwrap();
+    col.upsert(DocumentWrite {
+        collection: projekte.clone(),
+        doc_key: DocKey::try_new(b"enc1".to_vec()).unwrap(),
+        chunks: vec![IngestChunk {
+            chunk_index: 0,
+            section_id: "s0".to_string(),
+            text: "Verschluesselter Text".to_string(),
+            vector: None,
+            metadata: Default::default(),
+            flags: RecordFlags::new(false, 0),
+        }],
+        source: ManifestSource {
+            uri: "mem://enc1".to_string(),
+            mime: "text/plain".to_string(),
+            pages: 1,
+        },
+        acl_labels: Default::default(),
+        expected_version: ExpectedVersion::Any,
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+    })
+    .await
+    .unwrap();
+    let enc_drop = contextra::drop_collection(&enc_db, &projekte, SourceEraseOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(enc_drop.stage, Some(EraseStage::Purged), "{enc_drop:?}");
+    assert_eq!(
+        enc_drop.disk_check,
+        Some(DiskCheck::NotPossible(NotCheckable::Encrypted)),
+        "{enc_drop:?}"
+    );
+    enc_db.close().await.unwrap();
+}
+
+/// `B-778`: Eine Quelle kann mehrere Dokumente tragen; Vorschau und Löschen erfassen alle.
+#[tokio::test]
+async fn quelle_mit_mehreren_dokumenten_wird_ganz_geloescht() {
+    for passphrase in [None, Some("b778-passphrase")] {
+        let data = tempfile::tempdir().unwrap();
+        let mut builder = contextra::builder(data.path());
+        if let Some(passphrase) = passphrase {
+            builder = builder.with_encryption_passphrase(passphrase);
+        }
+        let db = builder.build().await.unwrap();
+        let col = db.create_collection(name(), 0, b"").await.unwrap();
+        let quelle = "mem://doppelt";
+        for (key, text) in [("eins", CANARY), ("zwei", ALT)] {
+            col.upsert(DocumentWrite {
+                collection: name(),
+                doc_key: DocKey::try_new(key.as_bytes().to_vec()).unwrap(),
+                chunks: vec![IngestChunk {
+                    chunk_index: 0,
+                    section_id: "s0".to_string(),
+                    text: format!("Akte mit {text} im Text."),
+                    vector: None,
+                    metadata: std::collections::BTreeMap::new(),
+                    flags: RecordFlags::new(false, 0),
+                }],
+                source: ManifestSource {
+                    uri: quelle.to_string(),
+                    mime: "text/plain".to_string(),
+                    pages: 1,
+                },
+                acl_labels: std::collections::BTreeSet::new(),
+                expected_version: ExpectedVersion::Any,
+                embedding_fingerprint: Vec::new(),
+                ingested_at_ms: 0,
+            })
+            .await
+            .unwrap();
+        }
+        let vorschau = contextra::erase_preview(
+            &col,
+            &[quelle.to_string()],
+            &contextra::EraseOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(vorschau.len(), 2, "{vorschau:?}");
+
+        let report = db.delete_source(&name(), quelle, false).await.unwrap();
+        assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
+        assert_eq!(report.chunks, 2, "{report:?}");
+        for text in [CANARY, ALT] {
+            assert!(db
+                .search_text(&name(), text, 5)
+                .await
+                .unwrap()
+                .hits
+                .is_empty());
+            assert_eq!(occurrences(data.path(), text), 0, "{text}");
+        }
+        db.close().await.unwrap();
+    }
+}
+
+/// `B-779`: Der Fristlauf entfernt abgelaufene Belege auch ohne zurückgezogene Daten.
+#[tokio::test]
+async fn fristlauf_entfernt_abgelaufene_belege_ohne_rueckstand() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("ttl.txt");
+    std::fs::write(&datei, format!("Akte {CANARY}")).unwrap();
+    let quelle = datei.to_str().unwrap();
+
+    let uhr = Arc::new(Uhr::default());
+    uhr.stelle(T0, 0);
+    let db = contextra::builder(data.path())
+        .with_clock(uhr.clone())
+        .with_erasure_config(contextra::ErasureConfig {
+            receipt_retention: Some(Duration::from_secs(60)),
+            ..contextra::ErasureConfig::default()
+        })
+        .build()
+        .await
+        .unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    db.delete_source(&name(), quelle, false).await.unwrap();
+    assert_eq!(db.doctor().await.unwrap().retired_records, 0);
+
+    uhr.stelle(T0 + 120, 120);
+    let mut frist = PurgeSchedule::with_clock(PurgeDeadline::Base, uhr.clone());
+    assert!(frist.run_if_due(&db).await.unwrap().is_none());
+    let nach = db.verify_erased(Some(&name()), quelle).await.unwrap();
+    assert_eq!(nach.evidence, ErasureEvidence::Unknown, "{nach:?}");
     db.close().await.unwrap();
 }

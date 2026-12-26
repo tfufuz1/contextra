@@ -17,10 +17,11 @@
 use crate::error::IngestError;
 use crate::extractor::ExtractContext;
 use crate::formats::docx::numbering::NumMap;
+use crate::formats::docx::runs::{Fate, RunFilter};
 use crate::formats::docx::styles::StyleMap;
 use crate::ir::{BlockKind, DocumentIr, Locator, Table};
-use crate::safe::xml::SafeXmlReader;
-use quick_xml::events::Event;
+use crate::safe::xml::{attribute, SafeXmlReader};
+use quick_xml::events::{BytesStart, Event};
 
 /// Resultat des Parsevorgangs von document.xml.
 #[derive(Debug, Clone, Default)]
@@ -49,7 +50,6 @@ struct ParaState {
     outline_lvl: Option<u8>,
     num_id: Option<String>,
     ilvl: Option<u8>,
-    vanish: bool,
     text: String,
 }
 
@@ -70,21 +70,12 @@ pub fn parse_document_xml(
     let mut reader = SafeXmlReader::new(bytes, ctx.limits.max_xml_depth);
     let mut result = DocumentParseResult::default();
 
-    // Stack or state tracking
-    let mut ignore_instr = false;
-    let mut in_del = false;
-    let mut in_alternate_content = false;
-    let mut choice_processed = false;
-    let mut skip_branch = false;
+    let mut runs = RunFilter::default();
 
     // Current paragraph state
     let mut in_p = false;
     let mut para = ParaState::default();
     let mut outer_paras: Vec<ParaState> = Vec::new();
-
-    // Current run state
-    let mut in_r = false;
-    let mut r_vanish = false;
 
     // Current table state (support nesting via stack or simple state)
     let mut table_stack: Vec<Vec<RawRow>> = Vec::new();
@@ -93,23 +84,11 @@ pub fn parse_document_xml(
     loop {
         match reader.next_event(ctx.budget)? {
             Event::Start(ref e) | Event::Empty(ref e) => {
-                let local_name = e.local_name();
-                let name = local_name.as_ref();
-
-                // 1. Alternate Content Handling: choose ONLY Choice, skip Fallback
-                if name == b"AlternateContent" {
-                    in_alternate_content = true;
-                    choice_processed = false;
-                    skip_branch = false;
-                } else if name == b"Choice" && in_alternate_content {
-                    skip_branch = false;
-                } else if name == b"Fallback" && in_alternate_content {
-                    skip_branch = choice_processed;
-                }
-
-                if skip_branch {
+                if !runs.start(e) {
                     continue;
                 }
+                let local_name = e.local_name();
+                let name = local_name.as_ref();
 
                 match name {
                     b"tbl" => {
@@ -135,30 +114,17 @@ pub fn parse_document_xml(
                     }
                     b"gridSpan" => {
                         if let Some(cell) = cell_stack.last_mut() {
-                            for attr in e.attributes().flatten() {
-                                if attr.key.local_name().as_ref() == b"val" {
-                                    if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        if let Ok(span) = v.parse::<usize>() {
-                                            cell.grid_span = span.max(1);
-                                        }
-                                    }
-                                }
+                            if let Some(span) = number::<usize>(e, b"val") {
+                                cell.grid_span = span.max(1);
                             }
                         }
                     }
                     b"vMerge" => {
                         if let Some(cell) = cell_stack.last_mut() {
-                            let mut vm = VMerge::Continue;
-                            for attr in e.attributes().flatten() {
-                                if attr.key.local_name().as_ref() == b"val" {
-                                    if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        if v == "restart" {
-                                            vm = VMerge::Restart;
-                                        }
-                                    }
-                                }
-                            }
-                            cell.v_merge = Some(vm);
+                            cell.v_merge = Some(match attribute(e, b"val").as_deref() {
+                                Some("restart") => VMerge::Restart,
+                                _ => VMerge::Continue,
+                            });
                         }
                     }
                     b"p" => {
@@ -174,86 +140,36 @@ pub fn parse_document_xml(
                     }
                     b"pStyle" => {
                         if in_p {
-                            for attr in e.attributes().flatten() {
-                                if attr.key.local_name().as_ref() == b"val" {
-                                    if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        para.style_id = Some(v);
-                                    }
-                                }
-                            }
+                            para.style_id = attribute(e, b"val").or(para.style_id.take());
                         }
                     }
                     b"outlineLvl" => {
                         if in_p {
-                            for attr in e.attributes().flatten() {
-                                if attr.key.local_name().as_ref() == b"val" {
-                                    if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        if let Ok(lvl) = v.parse::<u8>() {
-                                            para.outline_lvl = Some(lvl);
-                                        }
-                                    }
-                                }
-                            }
+                            para.outline_lvl = number(e, b"val").or(para.outline_lvl);
                         }
                     }
-                    b"numPr" => {}
                     b"numId" => {
                         if in_p {
-                            for attr in e.attributes().flatten() {
-                                if attr.key.local_name().as_ref() == b"val" {
-                                    if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        para.num_id = Some(v);
-                                    }
-                                }
-                            }
+                            para.num_id = attribute(e, b"val").or(para.num_id.take());
                         }
                     }
                     b"ilvl" => {
                         if in_p {
-                            for attr in e.attributes().flatten() {
-                                if attr.key.local_name().as_ref() == b"val" {
-                                    if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                        if let Ok(lvl) = v.parse::<u8>() {
-                                            para.ilvl = Some(lvl);
-                                        }
-                                    }
-                                }
-                            }
+                            para.ilvl = number(e, b"val").or(para.ilvl);
                         }
                     }
-                    b"r" => {
-                        in_r = true;
-                        r_vanish = false;
-                    }
-                    b"vanish" => {
-                        if in_r {
-                            r_vanish = true;
-                        } else if in_p {
-                            para.vanish = true;
-                        }
-                    }
-                    b"instrText" => {
-                        ignore_instr = true;
-                    }
-                    b"del" => {
-                        in_del = true;
-                    }
-                    b"br" => {
-                        let mut is_page = false;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.local_name().as_ref() == b"type" {
-                                if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                    if v == "page" {
-                                        is_page = true;
-                                    }
-                                }
-                            }
-                        }
-                        if !is_page {
+                    // In `pPr/tabs` beschreibt `tab` eine Tabulatorposition, kein Zeichen.
+                    b"br" | b"tab" | b"noBreakHyphen" if runs.in_run() => {
+                        let mark = match name {
+                            b"br" if attribute(e, b"type").as_deref() == Some("page") => None,
+                            b"br" => Some("\n"),
+                            b"tab" => Some("\t"),
+                            _ => Some("-"),
+                        };
+                        if let Some(mark) = mark {
                             append_run_text(
-                                "\n",
-                                in_r && r_vanish || para.vanish,
-                                in_del,
+                                mark,
+                                runs.mark(ctx.policy),
                                 &mut para.text,
                                 &mut cell_stack,
                                 &mut result,
@@ -261,72 +177,31 @@ pub fn parse_document_xml(
                             )?;
                         }
                     }
-                    b"tab" => {
-                        append_run_text(
-                            "\t",
-                            in_r && r_vanish || para.vanish,
-                            in_del,
-                            &mut para.text,
-                            &mut cell_stack,
-                            &mut result,
-                            ctx,
-                        )?;
-                    }
-                    b"noBreakHyphen" => {
-                        append_run_text(
-                            "-",
-                            in_r && r_vanish || para.vanish,
-                            in_del,
-                            &mut para.text,
-                            &mut cell_stack,
-                            &mut result,
-                            ctx,
-                        )?;
-                    }
                     b"drawing" | b"object" => {
                         result.embedded_object_count =
                             result.embedded_object_count.saturating_add(1);
                     }
-                    b"docPr" => {
+                    b"docPr" if runs.mark(ctx.policy) == Fate::Keep => {
                         // Image alt text caption
-                        let mut descr = String::new();
-                        let mut title = String::new();
-                        for attr in e.attributes().flatten() {
-                            let k = attr.key.local_name();
-                            if k.as_ref() == b"descr" {
-                                if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                    descr = v;
-                                }
-                            } else if k.as_ref() == b"title" {
-                                if let Ok(v) = String::from_utf8(attr.value.to_vec()) {
-                                    title = v;
-                                }
-                            }
-                        }
-                        let caption_text = if !descr.trim().is_empty() {
-                            descr.trim().to_string()
-                        } else {
-                            title.trim().to_string()
-                        };
-                        if !caption_text.is_empty() {
-                            ir.push(
-                                BlockKind::Caption { text: caption_text },
-                                Locator::default(),
-                            );
+                        let caption = [b"descr".as_slice(), b"title"]
+                            .into_iter()
+                            .filter_map(|key| attribute(e, key))
+                            .map(|value| value.trim().to_string())
+                            .find(|value| !value.is_empty());
+                        if let Some(text) = caption {
+                            ctx.budget
+                                .charge_text(u64::try_from(text.len()).unwrap_or(u64::MAX))?;
+                            ir.push(BlockKind::Caption { text }, Locator::default());
                         }
                     }
                     _ => {}
                 }
             }
             Event::Text(ref e) => {
-                if skip_branch || ignore_instr {
-                    continue;
-                }
                 if let Ok(txt) = e.decode() {
                     append_run_text(
                         &txt,
-                        in_r && r_vanish || para.vanish,
-                        in_del,
+                        runs.text(ctx.policy),
                         &mut para.text,
                         &mut cell_stack,
                         &mut result,
@@ -337,31 +212,11 @@ pub fn parse_document_xml(
             Event::End(ref e) => {
                 let local_name = e.local_name();
                 let name = local_name.as_ref();
-
-                if name == b"Choice" && in_alternate_content {
-                    choice_processed = true;
-                    skip_branch = true;
-                } else if name == b"AlternateContent" {
-                    in_alternate_content = false;
-                    choice_processed = false;
-                    skip_branch = false;
-                }
-
-                if skip_branch {
+                if !runs.end(name) {
                     continue;
                 }
 
                 match name {
-                    b"r" => {
-                        in_r = false;
-                        r_vanish = false;
-                    }
-                    b"instrText" => {
-                        ignore_instr = false;
-                    }
-                    b"del" => {
-                        in_del = false;
-                    }
                     b"p" => {
                         if table_stack.is_empty() {
                             emit_paragraph(&para, styles, numbering, ir);
@@ -418,22 +273,28 @@ pub fn parse_document_xml(
     Ok(result)
 }
 
+fn number<T: std::str::FromStr>(element: &BytesStart<'_>, name: &[u8]) -> Option<T> {
+    let Ok(value) = attribute(element, name)?.parse() else {
+        return None;
+    };
+    Some(value)
+}
+
 fn append_run_text(
     txt: &str,
-    is_hidden: bool,
-    is_deleted: bool,
+    fate: Fate,
     p_text: &mut String,
     cell_stack: &mut [RawCell],
     result: &mut DocumentParseResult,
     ctx: &ExtractContext<'_>,
 ) -> Result<(), IngestError> {
-    if is_hidden && !ctx.policy.include_hidden {
-        result.hidden_content_skipped = true;
-        return Ok(());
-    }
-
-    if is_deleted && !ctx.policy.include_tracked_deletions {
-        return Ok(());
+    match fate {
+        Fate::Keep => {}
+        Fate::Hidden => {
+            result.hidden_content_skipped = true;
+            return Ok(());
+        }
+        Fate::Drop => return Ok(()),
     }
 
     ctx.budget

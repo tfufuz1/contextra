@@ -279,6 +279,9 @@ pub enum AwaitLevel {
     /// Read-Gate ist aktiv (G1).
     #[default]
     Gated,
+    /// Kryptografische Schlüsselvernichtung abgeschlossen (G2, `AP5`); physische Bereinigung
+    /// läuft noch oder folgt über `resume`/`purge`.
+    CryptoErased,
     /// Physische Bereinigung und Verifikation abgeschlossen (G3).
     Purged,
 }

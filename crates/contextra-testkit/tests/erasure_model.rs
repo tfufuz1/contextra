@@ -567,3 +567,24 @@ fn erase_is_atomic_at_every_crash_point() {
     .unwrap();
     assert!(report.total_ops > setup_ops);
 }
+
+/// Bestand leer, aber der Suchpfad findet das gelöschte Dokument noch: Das muss auffallen.
+#[test]
+fn model_checks_visibility_of_tenants_without_remaining_inventory() {
+    struct StaleSearch;
+    impl SystemUnderTest for StaleSearch {
+        fn inventory(&self) -> Result<Inventory, String> {
+            Ok(Inventory::new())
+        }
+        fn visible(&self, _: TenantId) -> Result<BTreeSet<(String, DocId)>, String> {
+            Ok([("a".to_string(), did(1))].into_iter().collect())
+        }
+    }
+    let (mut model, mut sut) = (ErasureModel::new(), Sut::new());
+    insert(&mut model, &mut sut, 1, 1, b"secret");
+    model.erase(&EraseTarget::Tenant {
+        tenant: TenantId::try_new(1).unwrap(),
+    });
+    let diff = model.assert_matches(&StaleSearch).unwrap_err();
+    assert!(!diff.notes.is_empty(), "{diff}");
+}

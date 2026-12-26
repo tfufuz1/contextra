@@ -142,8 +142,17 @@ pub fn canonical_euclidean_sq_f64(a: &[f32], b: &[f32]) -> f64 {
 }
 
 /// Kanonische, FMA-freie `f64`-Distanz für das Top-`3·k`-Rescoring (bitgleich über alle ISAs).
+///
+/// Bei ungleichen Längen zählt der gemeinsame Anfang; die Dimensionsprüfung liegt beim Aufrufer.
 #[inline]
 pub fn canonical_distance_f64(a: &[f32], b: &[f32], metric: KernelMetric) -> f64 {
+    // Alle Metriken rechnen über denselben gemeinsamen Anfang; sonst gingen bei Cosine die
+    // Normen über andere Elemente als das Skalarprodukt.
+    let len = a.len().min(b.len());
+    let (a, b) = (
+        a.get(..len).unwrap_or_default(),
+        b.get(..len).unwrap_or_default(),
+    );
     match metric {
         KernelMetric::DotProduct => -canonical_dot_f64(a, b),
         KernelMetric::Euclidean => canonical_euclidean_sq_f64(a, b).sqrt(),

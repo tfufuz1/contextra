@@ -712,8 +712,9 @@ impl MockLayer {
         |_| self.error(LayerErrorKind::Retryable, "vfs_io")
     }
 
-    fn present(&self, doc: DocId) -> bool {
-        matches!(self.0.vfs.exists(&file_of(doc)), Ok(true))
+    /// Ein Fehler heißt „unbekannt“, nie „schon gelöscht“.
+    fn present(&self, doc: DocId) -> contextra_types::Result<bool> {
+        self.0.vfs.exists(&file_of(doc))
     }
 
     fn scope_docs(s: &ResolvedScope) -> Vec<DocId> {
@@ -791,7 +792,7 @@ impl MockLayer {
                 .await
                 .map_err(|e| self.error(e.kind(), "budget"))?;
             yield_now().await;
-            if self.present(*doc) {
+            if self.present(*doc).map_err(self.io())? {
                 let size = self.0.vfs.len(&file_of(*doc)).map_err(self.io())?;
                 self.0.vfs.remove_file(&file_of(*doc)).map_err(self.io())?;
                 self.0
@@ -1068,7 +1069,7 @@ impl LayerFixture for MockLayerFixture {
     }
 
     fn is_visible(&self, doc: DocId) -> bool {
-        !self.layer.0.hidden.lock().contains(&doc) && self.layer.present(doc)
+        !self.layer.0.hidden.lock().contains(&doc) && matches!(self.layer.present(doc), Ok(true))
     }
 
     fn direct_blocked_reads(&self) -> u64 {

@@ -78,6 +78,8 @@ impl OllamaEmbedder {
         self.client.config()
     }
 
+    /// Ohne Wirkung: Stapel laufen als ein Aufruf, der Rückfall einzeln nacheinander.
+    /// Bleibt, weil öffentlich.
     pub fn with_concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = concurrency.max(1);
         self

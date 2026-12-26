@@ -240,6 +240,10 @@ fn try_parse_yaml_front_matter<'a>(
     if first.content.trim() != "---" {
         return None;
     }
+    // Ein Dokument darf auch mit einer Trennlinie beginnen; dann ist nichts Metadaten.
+    if !lines.get(1).is_some_and(|line| is_yaml_key(line.content)) {
+        return None;
+    }
 
     let mut i = 1usize;
     while i < lines.len() {
@@ -256,10 +260,27 @@ fn try_parse_yaml_front_matter<'a>(
             };
             return Some((block, i.saturating_add(1)));
         }
+        let yaml = t.is_empty()
+            || line.content.starts_with([' ', '\t', '-', '#'])
+            || is_yaml_key(line.content);
+        if !yaml {
+            return None;
+        }
         i = i.saturating_add(1);
     }
 
     None
+}
+
+/// `schlüssel:` am Zeilenanfang.
+fn is_yaml_key(line: &str) -> bool {
+    line.trim_end().split_once(':').is_some_and(|(key, value)| {
+        !key.is_empty()
+            && key
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '"' | '\''))
+            && (value.is_empty() || value.starts_with(' '))
+    })
 }
 
 fn try_parse_fenced_code<'a>(
@@ -297,7 +318,6 @@ fn try_parse_fenced_code<'a>(
 
     let mut body_lines = Vec::new();
     let mut i = start_idx.saturating_add(1);
-    let mut closed = false;
     let mut end_byte = line.end;
 
     while i < lines.len() {
@@ -314,7 +334,6 @@ fn try_parse_fenced_code<'a>(
                     .trim()
                     .is_empty()
             {
-                closed = true;
                 i = i.saturating_add(1);
                 break;
             }
@@ -324,7 +343,6 @@ fn try_parse_fenced_code<'a>(
         i = i.saturating_add(1);
     }
 
-    let _ = closed;
     let full_span_str = full_text.get(line.start..end_byte).unwrap_or("");
     let body_text = body_lines.join("\n");
 
@@ -365,7 +383,15 @@ fn parse_atx_heading(
         return None;
     }
 
-    let heading_text = rest.trim().trim_end_matches('#').trim().to_string();
+    // Eine schließende `#`-Folge zählt nur nach Leerraum; `C#` behält sein Zeichen.
+    let title = rest.trim();
+    let stripped = title.trim_end_matches('#');
+    let heading_text = if stripped.is_empty() || stripped.ends_with([' ', '\t']) {
+        stripped.trim_end()
+    } else {
+        title
+    }
+    .to_string();
     let slice = full_text.get(line.start..line.end).unwrap_or("");
 
     Some(ParsedMarkdownBlock {

@@ -10,15 +10,15 @@ use storebench::backend::BackendKind;
 use storebench::corpus::{DEFAULT_NUM_CHUNKS, GOLD_SET_SIZE};
 use storebench::measure::{
     bench_tempdir, check_100k_memory_gate, check_db_consistency, count_rust_lines, default_dim,
-    measure_coldstart, measure_crash, measure_erasure, measure_rss_scale, measure_search,
-    measure_search_under_load, measure_write_throughput, preserve_evidence_dir,
+    environment_reasons, measure_coldstart, measure_crash, measure_erasure, measure_rss_scale,
+    measure_search, measure_search_under_load, measure_write_throughput, preserve_evidence_dir,
     read_mem_available_mib, run_prepare_db, run_recall_validation, worker_coldstart,
     worker_consistency_check, worker_crash_writer, worker_erasure, worker_quiesce, worker_rss,
     worker_search, worker_search_under_load, worker_write, BackendResults, HygieneReport,
     HygieneSnapshot, Measured,
 };
 use storebench::report::{
-    evaluate_rule, write_entscheidung_md, EnvironmentInfo, FullReport, StageReport,
+    evaluate_rule, red_findings, write_entscheidung_md, EnvironmentInfo, FullReport, StageReport,
 };
 
 /// 30 s bei 50 Anfragen je Sekunde; p99,9 braucht mehr als 1.000 Werte.
@@ -106,9 +106,13 @@ fn parse_args() -> Result<CliArgs, ContextraError> {
                     .map_err(|_| ContextraError::InvalidInput("ungueltiger --dim".into()))?;
             }
             "--repeats" | "--repeat" => {
-                cfg.repeats = val
+                let n: usize = val
                     .parse()
                     .map_err(|_| ContextraError::InvalidInput("ungueltiger --repeats".into()))?;
+                if n == 0 {
+                    return Err(ContextraError::InvalidInput("ungueltiger --repeats".into()));
+                }
+                cfg.repeats = n;
             }
             "--settle-secs" => {
                 cfg.settle_secs = val.parse().map_err(|_| {
@@ -618,6 +622,14 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
             );
         }
         "all" => {
+            // Sonst gälten nach einem Abbruch die Berichte des Vorlaufs.
+            for stale in [&cfg.out, &cfg.entscheidung] {
+                match std::fs::remove_file(stale) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
             let env = EnvironmentInfo::collect(Path::new("."));
             let hygiene_before = HygieneSnapshot::capture(&env.filesystem);
             let validation = run_recall_validation(cfg.seed)?;
@@ -668,12 +680,26 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 )
             };
             let hygiene_after = HygieneSnapshot::capture(&env.filesystem);
-            let hygiene = HygieneReport::evaluate(&hygiene_before, &hygiene_after);
+            let mut hygiene = HygieneReport::evaluate(&hygiene_before, &hygiene_after);
+            hygiene.reject(environment_reasons());
+            if !cfg.cold_cache {
+                hygiene.reject(["Kaltstart ohne geleerten Seitencache (--warm-cache)".to_string()]);
+            }
+            if env.filesystem == "unbekannt" {
+                hygiene.reject(["Dateisystem unbekannt".to_string()]);
+            }
             let rule_eval = evaluate_rule(&contextra_res, &sqlite_res, cfg.repeats, hygiene.valid);
+            // Mit `--stages` endet der Lauf an der größten Stufe unter `--count`.
+            let corpus_chunks = stages.last().map_or(cfg.count, |s| s.count);
+            let red: Vec<String> = stages
+                .iter()
+                .flat_map(|s| red_findings(&s.contextra))
+                .chain(red_findings(&contextra_res))
+                .collect();
             let report = FullReport {
                 environment: env,
                 seed: cfg.seed,
-                corpus_chunks: cfg.count,
+                corpus_chunks,
                 vector_dim: cfg.dim,
                 gold_set_size: GOLD_SET_SIZE,
                 repeats: cfg.repeats,
@@ -700,6 +726,11 @@ fn run(cfg: CliArgs) -> Result<(), ContextraError> {
                 cfg.out.display(),
                 report.rule_evaluation.recommendation
             );
+            if !red.is_empty() {
+                return Err(ContextraError::Internal(
+                    format!("rote Befunde (Bericht geschrieben): {}", red.join("; ")).into(),
+                ));
+            }
         }
         _ => {
             println!("Verwendung: storebench all --seed 42 --out results.json");

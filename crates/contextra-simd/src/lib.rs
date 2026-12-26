@@ -80,7 +80,7 @@ pub use validate::{validate_and_norm_sq, validate_and_norm_sq_scalar};
 /// 3. Längenabgleich und Ausführung im gewählten Hardware-Pfad.
 ///
 /// # Fehlerfälle:
-/// - Gibt `Err(Error::InvalidInput)` zurück, falls Längen abweichen oder eine nicht unterstützte Metrik gefordert wird.
+/// - [`SimdError::DimensionMismatch`], falls `a` und `b` verschieden lang sind.
 ///
 /// # Nebenwirkungen:
 /// Keine.
@@ -105,9 +105,9 @@ pub fn compute_distance_trusted(a: &[f32], b: &[f32], metric: KernelMetric) -> R
 /// 3. Konvertierung/Reinterpretation der Bytes als `f32` im Ziel-Kernel.
 ///
 /// # Fehlerfälle:
-/// - Gibt `Err(Error::InvalidInput)` zurück, wenn die Byte-Länge kein Vielfaches von 4 (`sizeof(f32)`) ist
-///   oder die Dimensionen nicht übereinstimmen.
-/// - Gibt `Err(Error::InvalidInput)` bei unbekannter Metrik zurück.
+/// - [`SimdError::DimensionMismatch`], falls `b_bytes` kürzer als `4 * a.len()` Bytes ist. Längere
+///   Puffer sind erlaubt, die überzähligen Bytes bleiben ungelesen (kein Fehler, auch wenn die
+///   Länge kein Vielfaches von 4 ist).
 ///
 /// # Nebenwirkungen:
 /// Keine.

@@ -17,6 +17,14 @@
 //! - `fail_syncs_after`: Simuliert fehlschlagende `fsync`-Befehle des Betriebssystems.
 //! - `fail_reads_after`: Simuliert Lesefehler von defekten Blöcken.
 //! - `crashed`: Simuliert einen sofortigen Systemabsturz (Power-Cut).
+//!
+//! ## Treue und Grenzen
+//! - Ein offenes Handle hängt am Inhalt (Inode), nicht am Namen: Nach `remove_file` oder
+//!   `rename` legt ein Schreibvorgang darüber den alten Namen **nicht** wieder an.
+//! - Zugriffsmodi, `append`, `create_new`, Schreibschutz und Fehlerarten folgen dem echten
+//!   Dateisystem.
+//! - **Nicht** modelliert: Dauerhaftigkeit (nichts geht ungesynct verloren; dafür `CrashVfs`)
+//!   und die Pflicht zum Elternverzeichnis (`B-913`).
 
 // FILE-CONTEXT
 // STAND: 2026-09-19T20:12:00Z (SESSION: 01c5be8b)
@@ -25,11 +33,50 @@
 
 use contextra_ports::{VfsFile, VfsOpenOptions};
 use parking_lot::RwLock;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+
+/// Obergrenze der modellierten Dateigröße; ein defekter Offset darf den Testlauf nicht sprengen.
+const MAX_FILE: u64 = 1 << 30;
+
+/// Inhalt einer Datei, unabhängig von ihren Namen.
+#[derive(Debug, Default)]
+struct Node {
+    data: Vec<u8>,
+    readonly: bool,
+}
+
+type NodeRef = Arc<RwLock<Node>>;
+
+fn new_node(data: Vec<u8>) -> NodeRef {
+    Arc::new(RwLock::new(Node {
+        data,
+        readonly: false,
+    }))
+}
+
+fn io_err(kind: ErrorKind, msg: &'static str) -> io::Error {
+    io::Error::new(kind, msg)
+}
+
+fn lift(e: io::Error) -> contextra_types::ContextraError {
+    contextra_types::ContextraError::Io(e)
+}
+
+fn not_found(path: &Path) -> contextra_types::ContextraError {
+    contextra_types::ContextraError::NotFound(path.display().to_string().into())
+}
+
+fn checked_end(offset: u64, len: usize) -> io::Result<usize> {
+    offset
+        .checked_add(len as u64)
+        .filter(|end| *end <= MAX_FILE)
+        .and_then(contextra_types::try_narrow::<u64, usize>)
+        .ok_or_else(|| io_err(ErrorKind::InvalidInput, "file size exceeds FaultVfs limit"))
+}
 
 // ANCHOR[contextra-testkit:FAULT-CONFIG-STRUCT-001]
 /// Konfiguration für deterministische Fehlerinjektion in [`FaultVfs`].
@@ -55,13 +102,17 @@ pub struct FaultConfig {
 /// um Fehlertoleranz und Absturzsicherheit ohne reale Festplattenfehler zu testen.
 ///
 /// **Nebenläufigkeit:**
-/// - Dateiinhalte liegen geschützt in einem [`RwLock<BTreeMap<PathBuf, Vec<u8>>>`].
+/// - Namen liegen geschützt in einer `BTreeMap`; jeder Inhalt hat eine eigene Sperre.
 /// - Die Operationszähler (`read_count`, `write_count`, `sync_count`) sind atomare [`AtomicUsize`],
 ///   sodass auch nebenläufige Schreibversuche präzise gezählt werden.
 #[derive(Debug, Clone, Default)]
 pub struct FaultVfs {
-    /// In-Memory Dateispeicher: Pfad -> Dateibytes.
-    files: Arc<RwLock<BTreeMap<PathBuf, Vec<u8>>>>,
+    /// In-Memory Dateispeicher: Pfad -> Inhalt.
+    files: Arc<RwLock<BTreeMap<PathBuf, NodeRef>>>,
+    /// Ausdrücklich angelegte Verzeichnisse.
+    dirs: Arc<RwLock<BTreeSet<PathBuf>>>,
+    /// Vorgetäuschte Namenszahlen für [`contextra_ports::Vfs::link_count`].
+    link_counts: Arc<RwLock<BTreeMap<PathBuf, Option<u64>>>>,
     /// Anzahl der versuchten Leseoperationen.
     read_count: Arc<AtomicUsize>,
     /// Anzahl der versuchten Schreiboperationen.
@@ -108,6 +159,47 @@ impl FaultVfs {
         self.write_count.store(0, Ordering::SeqCst);
         self.sync_count.store(0, Ordering::SeqCst);
         self.crashed.store(false, Ordering::SeqCst);
+    }
+
+    /// Legt fest, was `link_count(path)` meldet (`None` = nicht feststellbar, `D-222` Nr. 6).
+    pub fn set_link_count(&self, path: &Path, count: Option<u64>) {
+        self.link_counts.write().insert(path.to_path_buf(), count);
+    }
+
+    /// Absturz und `fail_all` ohne Zählung: für Aufrufe, die kein eigenes Fehlerlimit haben.
+    fn check_alive(&self) -> io::Result<()> {
+        if self.crashed.load(Ordering::SeqCst) {
+            return Err(io_err(ErrorKind::BrokenPipe, "VFS simulated crash"));
+        }
+        if self.config.read().fail_all {
+            return Err(io::Error::other("Simulated injected failure (fail_all)"));
+        }
+        Ok(())
+    }
+
+    /// Ein erschöpftes Schreiblimit verhindert auch das Anlegen, ohne selbst mitzuzählen.
+    fn check_creatable(&self) -> io::Result<()> {
+        let limit = self.config.read().fail_writes_after;
+        if limit.is_some_and(|limit| self.write_count.load(Ordering::SeqCst) >= limit) {
+            return Err(io_err(ErrorKind::WriteZero, "Simulated disk write failure"));
+        }
+        Ok(())
+    }
+
+    /// `true` für angelegte Verzeichnisse und für solche, unter denen Dateien liegen.
+    fn is_dir(&self, path: &Path) -> bool {
+        // Nie beide Sperren zugleich: wartende Schreiber könnten sonst verklemmen.
+        let listed = self.dirs.read().contains(path);
+        listed
+            || self
+                .files
+                .read()
+                .keys()
+                .any(|k| k != path && k.starts_with(path))
+    }
+
+    fn node(&self, path: &Path) -> Option<NodeRef> {
+        self.files.read().get(path).cloned()
     }
 
     // ANCHOR[contextra-testkit:FAULT-VFS-CHECK-WRITE-001]
@@ -176,7 +268,15 @@ impl FaultVfs {
     /// Im Fehlerfall werden keine Daten im In-Memory-Speicher abgelegt.
     pub fn write_file(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.check_write_fault()?;
-        self.files.write().insert(path.to_path_buf(), data.to_vec());
+        // Wie Überschreiben an Ort und Stelle: offene Handles sehen den neuen Inhalt.
+        match self.node(path) {
+            Some(node) => node.write().data = data.to_vec(),
+            None => {
+                self.files
+                    .write()
+                    .insert(path.to_path_buf(), new_node(data.to_vec()));
+            }
+        }
         Ok(())
     }
 
@@ -188,11 +288,9 @@ impl FaultVfs {
     /// falls die Datei nicht existiert.
     pub fn read_file(&self, path: &Path) -> io::Result<Vec<u8>> {
         self.check_read_fault()?;
-        self.files
-            .read()
-            .get(path)
-            .cloned()
-            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "File not found in FaultVfs"))
+        self.node(path)
+            .map(|node| node.read().data.clone())
+            .ok_or_else(|| io_err(ErrorKind::NotFound, "File not found in FaultVfs"))
     }
 
     // ANCHOR[contextra-testkit:FAULT-VFS-SYNC-001]
@@ -243,43 +341,84 @@ impl contextra_ports::Vfs for FaultVfs {
         path: &Path,
         options: &VfsOpenOptions,
     ) -> contextra_types::Result<Box<dyn VfsFile>> {
-        let exists = self.files.read().contains_key(path);
-        if options.create_new && exists {
-            return Err(contextra_types::ContextraError::Io(io::Error::new(
-                ErrorKind::AlreadyExists,
-                "File already exists in FaultVfs",
+        self.check_alive().map_err(lift)?;
+        let writable = options.write || options.append;
+        let creates = options.create || options.create_new;
+        if (options.truncate || creates) && !writable {
+            return Err(lift(io_err(
+                ErrorKind::InvalidInput,
+                "create/truncate require write access",
             )));
         }
-        if !(exists || options.create || options.create_new) {
-            return Err(contextra_types::ContextraError::Io(io::Error::new(
-                ErrorKind::NotFound,
-                "File not found in FaultVfs",
-            )));
+        if !options.read && !writable {
+            return Err(lift(io_err(ErrorKind::InvalidInput, "no access mode")));
         }
-        if options.create || options.create_new {
-            self.files.write().entry(path.to_path_buf()).or_default();
-        }
+        let node = match self.node(path) {
+            Some(_) if options.create_new => {
+                return Err(lift(io_err(
+                    ErrorKind::AlreadyExists,
+                    "File already exists in FaultVfs",
+                )));
+            }
+            Some(node) => {
+                if writable && node.read().readonly {
+                    return Err(lift(io_err(
+                        ErrorKind::PermissionDenied,
+                        "file is read-only",
+                    )));
+                }
+                node
+            }
+            None if creates => {
+                if self.dirs.read().contains(path) {
+                    return Err(lift(io_err(ErrorKind::IsADirectory, "path is a directory")));
+                }
+                self.check_creatable().map_err(lift)?;
+                Arc::clone(
+                    self.files
+                        .write()
+                        .entry(path.to_path_buf())
+                        .or_insert_with(|| new_node(Vec::new())),
+                )
+            }
+            None => {
+                return Err(lift(io_err(
+                    ErrorKind::NotFound,
+                    "File not found in FaultVfs",
+                )));
+            }
+        };
         if options.truncate {
-            self.check_write_fault()
-                .map_err(contextra_types::ContextraError::Io)?;
-            self.files.write().insert(path.to_path_buf(), Vec::new());
+            self.check_write_fault().map_err(lift)?;
+            node.write().data.clear();
         }
         Ok(Box::new(FaultVfsFile {
             vfs: self.clone(),
-            path: path.to_path_buf(),
+            node,
+            options: options.clone(),
         }))
     }
 
     fn read(&self, path: &Path) -> contextra_types::Result<Vec<u8>> {
-        self.read_file(path)
-            .map_err(contextra_types::ContextraError::Io)
+        self.read_file(path).map_err(|e| {
+            if e.kind() == ErrorKind::NotFound {
+                not_found(path)
+            } else {
+                lift(e)
+            }
+        })
     }
 
     fn write_atomic(&self, path: &Path, data: &[u8]) -> contextra_types::Result<()> {
-        self.check_write_fault()
-            .map_err(contextra_types::ContextraError::Io)?;
-        self.sync().map_err(contextra_types::ContextraError::Io)?;
-        self.files.write().insert(path.to_path_buf(), data.to_vec());
+        self.check_write_fault().map_err(lift)?;
+        self.sync().map_err(lift)?;
+        if self.dirs.read().contains(path) {
+            return Err(lift(io_err(ErrorKind::IsADirectory, "path is a directory")));
+        }
+        // Neuer Inode wie beim Umbenennen der Temp-Datei: alte Handles behalten den alten Stand.
+        self.files
+            .write()
+            .insert(path.to_path_buf(), new_node(data.to_vec()));
         Ok(())
     }
 
@@ -289,139 +428,190 @@ impl contextra_ports::Vfs for FaultVfs {
     }
 
     fn create_dir_all(&self, path: &Path) -> contextra_types::Result<()> {
-        self.check_write_fault()
-            .map_err(contextra_types::ContextraError::Io)?;
-        let _ = path;
+        self.check_write_fault().map_err(lift)?;
+        let wanted: Vec<&Path> = path
+            .ancestors()
+            .filter(|a| !a.as_os_str().is_empty())
+            .collect();
+        {
+            let files = self.files.read();
+            if wanted.iter().any(|a| files.contains_key(*a)) {
+                return Err(lift(io_err(ErrorKind::AlreadyExists, "file in the way")));
+            }
+        }
+        self.dirs
+            .write()
+            .extend(wanted.into_iter().map(Path::to_path_buf));
         Ok(())
     }
 
     fn remove_file(&self, path: &Path) -> contextra_types::Result<()> {
-        self.check_write_fault()
-            .map_err(contextra_types::ContextraError::Io)?;
-        let removed = self.files.write().remove(path);
-        if removed.is_some() {
+        self.check_write_fault().map_err(lift)?;
+        if self.files.write().remove(path).is_some() {
             Ok(())
+        } else if self.is_dir(path) {
+            Err(lift(io_err(ErrorKind::IsADirectory, "path is a directory")))
         } else {
-            Err(contextra_types::ContextraError::NotFound(
-                path.display().to_string().into(),
-            ))
+            Err(not_found(path))
         }
     }
 
     fn rename(&self, from: &Path, to: &Path) -> contextra_types::Result<()> {
-        self.check_write_fault()
-            .map_err(contextra_types::ContextraError::Io)?;
+        self.check_write_fault().map_err(lift)?;
+        if self.node(from).is_none() && self.is_dir(from) {
+            return Err(lift(io_err(
+                ErrorKind::Unsupported,
+                "FaultVfs does not rename directories",
+            )));
+        }
+        if self.dirs.read().contains(to) {
+            return Err(lift(io_err(ErrorKind::IsADirectory, "path is a directory")));
+        }
         let mut files = self.files.write();
-        let contents = files.remove(from).ok_or_else(|| {
-            contextra_types::ContextraError::NotFound(from.display().to_string().into())
-        })?;
-        files.insert(to.to_path_buf(), contents);
+        let node = files
+            .remove(from)
+            .ok_or_else(|| lift(io_err(ErrorKind::NotFound, "rename source missing")))?;
+        files.insert(to.to_path_buf(), node);
         Ok(())
     }
 
     fn exists(&self, path: &Path) -> contextra_types::Result<bool> {
-        self.check_read_fault()
-            .map_err(contextra_types::ContextraError::Io)?;
-        Ok(self.files.read().contains_key(path))
+        self.check_read_fault().map_err(lift)?;
+        Ok(self.node(path).is_some() || self.is_dir(path))
     }
 
     fn len(&self, path: &Path) -> contextra_types::Result<u64> {
-        self.check_read_fault()
-            .map_err(contextra_types::ContextraError::Io)?;
-        self.files
-            .read()
-            .get(path)
-            .map(|data| data.len() as u64)
-            .ok_or_else(|| {
-                contextra_types::ContextraError::NotFound(path.display().to_string().into())
-            })
+        self.check_read_fault().map_err(lift)?;
+        self.node(path)
+            .map(|node| node.read().data.len() as u64)
+            .ok_or_else(|| not_found(path))
+    }
+
+    fn link_count(&self, path: &Path) -> contextra_types::Result<Option<u64>> {
+        self.check_alive().map_err(lift)?;
+        if let Some(count) = self.link_counts.read().get(path) {
+            return Ok(*count);
+        }
+        match self.node(path) {
+            Some(_) => Ok(Some(1)),
+            None => Err(lift(io_err(ErrorKind::NotFound, "File not found"))),
+        }
+    }
+
+    fn set_readonly(&self, path: &Path) -> contextra_types::Result<()> {
+        self.check_alive().map_err(lift)?;
+        match self.node(path) {
+            Some(node) => {
+                node.write().readonly = true;
+                Ok(())
+            }
+            None if self.is_dir(path) => Ok(()),
+            None => Err(not_found(path)),
+        }
     }
 
     fn list_dir(&self, path: &Path) -> contextra_types::Result<Vec<String>> {
-        self.check_read_fault()
-            .map_err(contextra_types::ContextraError::Io)?;
-        let files = self.files.read();
-        let mut entries = Vec::new();
-        for key in files.keys() {
-            if let Ok(rel) = key.strip_prefix(path) {
-                if let Some(first_comp) = rel.components().next() {
-                    let name = first_comp.as_os_str().to_string_lossy().to_string();
-                    if !entries.contains(&name) {
-                        entries.push(name);
-                    }
-                }
-            }
-        }
-        Ok(entries)
+        self.check_read_fault().map_err(lift)?;
+        let dir = if path == Path::new(".") {
+            Path::new("")
+        } else {
+            path
+        };
+        // Nacheinander sperren, nie beide zugleich.
+        let mut paths: Vec<PathBuf> = self.files.read().keys().cloned().collect();
+        paths.extend(self.dirs.read().iter().cloned());
+        let entries: BTreeSet<String> = paths
+            .iter()
+            .filter_map(|key| match key.strip_prefix(dir) {
+                Ok(rel) => rel
+                    .components()
+                    .next()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+                Err(_) => None,
+            })
+            .collect();
+        Ok(entries.into_iter().collect())
     }
 
     fn sync_dir(&self, _path: &Path) -> contextra_types::Result<()> {
-        self.sync().map_err(contextra_types::ContextraError::Io)
+        self.sync().map_err(lift)
     }
 }
 
 struct FaultVfsFile {
     vfs: FaultVfs,
-    path: PathBuf,
+    node: NodeRef,
+    options: VfsOpenOptions,
+}
+
+impl FaultVfsFile {
+    fn require_write(&self) -> io::Result<()> {
+        if self.options.write || self.options.append {
+            Ok(())
+        } else {
+            Err(io_err(
+                ErrorKind::PermissionDenied,
+                "file not opened for writing",
+            ))
+        }
+    }
 }
 
 impl VfsFile for FaultVfsFile {
     fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
-        self.vfs.check_read_fault()?;
-        let offset = usize::try_from(offset)
-            .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "offset overflow"))?;
-        let files = self.vfs.files.read();
-        let data = files
-            .get(&self.path)
-            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "File not found"))?;
-        if offset >= data.len() {
-            return Ok(0);
+        if !self.options.read {
+            return Err(io_err(
+                ErrorKind::PermissionDenied,
+                "file not opened for reading",
+            ));
         }
-        let count = buf.len().min(data.len() - offset);
-        buf.get_mut(..count)
-            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "read range invalid"))?
-            .copy_from_slice(
-                data.get(offset..offset + count)
-                    .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "file range invalid"))?,
-            );
+        self.vfs.check_read_fault()?;
+        let node = self.node.read();
+        let tail = contextra_types::try_narrow::<_, usize>(offset)
+            .and_then(|o| node.data.get(o..))
+            .unwrap_or(&[]);
+        let count = tail.len().min(buf.len());
+        if let (Some(dst), Some(src)) = (buf.get_mut(..count), tail.get(..count)) {
+            dst.copy_from_slice(src);
+        }
         Ok(count)
     }
 
     fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
+        self.require_write()?;
         self.vfs.check_write_fault()?;
-        let offset = usize::try_from(offset)
-            .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "offset overflow"))?;
-        let end = offset
-            .checked_add(buf.len())
-            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "write range overflow"))?;
-        let mut files = self.vfs.files.write();
-        let data = files.entry(self.path.clone()).or_default();
-        if data.len() < end {
-            data.resize(end, 0);
+        // POSIX: ein Schreibvorgang der Länge 0 verlängert die Datei nicht.
+        if buf.is_empty() {
+            return Ok(0);
         }
-        data.get_mut(offset..end)
-            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "write range invalid"))?
+        let mut node = self.node.write();
+        let offset = if self.options.append {
+            node.data.len() as u64
+        } else {
+            offset
+        };
+        let end = checked_end(offset, buf.len())?;
+        if node.data.len() < end {
+            node.data.resize(end, 0);
+        }
+        node.data
+            .get_mut(end - buf.len()..end)
+            .ok_or_else(|| io_err(ErrorKind::InvalidInput, "write range invalid"))?
             .copy_from_slice(buf);
         Ok(buf.len())
     }
 
     fn set_len(&self, len: u64) -> io::Result<()> {
+        self.require_write()?;
         self.vfs.check_write_fault()?;
-        let len = usize::try_from(len)
-            .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "length overflow"))?;
-        let mut files = self.vfs.files.write();
-        let data = files.entry(self.path.clone()).or_default();
-        data.resize(len, 0);
+        let len = checked_end(len, 0)?;
+        self.node.write().data.resize(len, 0);
         Ok(())
     }
 
     fn len(&self) -> io::Result<u64> {
-        let files = self.vfs.files.read();
-        let len = files
-            .get(&self.path)
-            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "File not found"))?
-            .len();
-        u64::try_from(len).map_err(|_| io::Error::new(ErrorKind::InvalidData, "length overflow"))
+        self.vfs.check_alive()?;
+        Ok(self.node.read().data.len() as u64)
     }
 
     fn sync_data(&self) -> io::Result<()> {

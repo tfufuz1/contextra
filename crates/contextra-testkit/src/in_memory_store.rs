@@ -13,6 +13,12 @@
 //!   zeitschnittbasierte Leseoperationen ([`contextra_ports::StorageEngine::get_at_seq`],
 //!   [`contextra_ports::StorageEngine::scan_prefix_at`]) zu bedienen.
 //!
+//! ## Treue zum echten Store
+//! - Jede Version bleibt erhalten: Snapshots sehen den Stand ihrer Sequenznummer.
+//! - Leere Schlüssel werden abgewiesen.
+//! - `put_if_absent` achtet auf vorgemerkte Einträge aller Transaktionen.
+//! - `rollback_to_tx` kann Bestätigtes nicht zurücknehmen und sagt das als Fehler.
+//!
 //! ## Nebenläufigkeit & Thread-Sicherheit
 //! - Hauptdaten (`data`) und Staging-Bereich (`staged`) sind jeweils in [`parking_lot::RwLock`] gekapselt.
 //! - Die Sequenznummer (`seq`) wird über ein [`std::sync::atomic::AtomicU64`] mit `SeqCst`-Ordnung verwaltet.
@@ -31,7 +37,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use contextra_ports::{BoxFuture, StorageEngine, StorageStats};
-use contextra_types::{Result, TxId};
+use contextra_types::{ContextraError, Result, TxId};
+use std::ops::Bound;
 
 // ANCHOR[contextra-testkit:STAGED-OP-ENUM-001]
 /// Repräsentiert eine unbestätigte Operation innerhalb einer Transaktion.
@@ -43,8 +50,10 @@ enum StagedOp {
     Delete,
 }
 
-/// Typalias für den bestätigten Datenbestand: Schlüssel -> (Wert, Sequenznummer).
-type StoreDataMap = BTreeMap<Vec<u8>, (Vec<u8>, u64)>;
+/// Versionen eines Schlüssels, aufsteigend nach Sequenznummer; `None` = gelöscht.
+type History = Vec<(u64, Option<Vec<u8>>)>;
+/// Typalias für den bestätigten Datenbestand: Schlüssel -> Versionen.
+type StoreDataMap = BTreeMap<Vec<u8>, History>;
 /// Typalias für unbestätigte Transaktionen: Transaktions-ID -> (Schlüssel -> Operation).
 type StagedTxMap = BTreeMap<TxId, BTreeMap<Vec<u8>, StagedOp>>;
 
@@ -91,46 +100,94 @@ impl InMemoryStorageEngine {
     }
 }
 
+/// Jüngste Version mit Sequenz `<= seq`, sofern sie kein Löschmarker ist.
+fn visible(history: &[(u64, Option<Vec<u8>>)], seq: u64) -> Option<&[u8]> {
+    history
+        .iter()
+        .rev()
+        .find(|(version, _)| *version <= seq)
+        .and_then(|(_, value)| value.as_deref())
+}
+
+fn check_key(key: &[u8]) -> Result<()> {
+    if key.is_empty() {
+        return Err(ContextraError::invalid_input("Key cannot be empty"));
+    }
+    Ok(())
+}
+
+fn owned(bound: Bound<&[u8]>) -> Bound<Vec<u8>> {
+    match bound {
+        Bound::Included(b) => Bound::Included(b.to_vec()),
+        Bound::Excluded(b) => Bound::Excluded(b.to_vec()),
+        Bound::Unbounded => Bound::Unbounded,
+    }
+}
+
+/// Grenzen, bei denen `BTreeMap::range` abbräche oder nichts liefern kann.
+fn is_empty_range(start: Bound<&[u8]>, end: Bound<&[u8]>) -> bool {
+    match (start, end) {
+        (Bound::Included(s), Bound::Included(e)) => s > e,
+        (Bound::Included(s) | Bound::Excluded(s), Bound::Included(e) | Bound::Excluded(e)) => {
+            s >= e
+        }
+        _ => false,
+    }
+}
+
+impl InMemoryStorageEngine {
+    fn read_at_seq(&self, key: &[u8], seq: u64) -> Option<Bytes> {
+        self.data
+            .read()
+            .get(key)
+            .and_then(|h| visible(h, seq))
+            .map(Bytes::copy_from_slice)
+    }
+
+    fn prefix_at_seq(&self, prefix: &[u8], seq: u64) -> Vec<(Bytes, Bytes)> {
+        self.data
+            .read()
+            .range(prefix.to_vec()..)
+            .take_while(|(key, _)| key.starts_with(prefix))
+            .filter_map(|(key, h)| {
+                visible(h, seq)
+                    .map(|value| (Bytes::copy_from_slice(key), Bytes::copy_from_slice(value)))
+            })
+            .collect()
+    }
+
+    fn stage(&self, tx_id: TxId, key: &[u8], op: StagedOp) -> Result<()> {
+        check_key(key)?;
+        self.staged
+            .write()
+            .entry(tx_id)
+            .or_default()
+            .insert(key.to_vec(), op);
+        Ok(())
+    }
+}
+
 // ANCHOR[contextra-testkit:IN-MEM-STORE-TRAIT-IMPL-001]
 impl StorageEngine for InMemoryStorageEngine {
     /// Liest den aktuellsten bestätigten Wert eines Schlüssels aus.
     fn get<'a>(&'a self, key: &'a [u8]) -> BoxFuture<'a, Result<Option<Bytes>>> {
-        Box::pin(async move {
-            let guard = self.data.read();
-            Ok(guard.get(key).map(|(val, _)| Bytes::copy_from_slice(val)))
-        })
+        Box::pin(async move { Ok(self.read_at_seq(key, u64::MAX)) })
     }
 
-    /// Liest den Wert eines Schlüssels zum Stand einer bestimmten Sequenznummer `seq` aus.
-    ///
-    /// Liefert nur dann einen Wert zurück, wenn die Eintragssequenznummer `<= seq` ist.
+    /// Liest den Wert, der zum Stand `seq` sichtbar war.
     fn get_at_seq<'a>(&'a self, key: &'a [u8], seq: u64) -> BoxFuture<'a, Result<Option<Bytes>>> {
-        Box::pin(async move {
-            let guard = self.data.read();
-            if let Some((val, val_seq)) = guard.get(key) {
-                if *val_seq <= seq {
-                    return Ok(Some(Bytes::copy_from_slice(val)));
-                }
-            }
-            Ok(None)
-        })
+        Box::pin(async move { Ok(self.read_at_seq(key, seq)) })
     }
 
     /// Trägt eine `Put`-Operation in den Staging-Puffer der Transaktion `tx_id` ein.
     fn put<'a>(&'a self, tx_id: TxId, key: &'a [u8], value: &'a [u8]) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let mut staged = self.staged.write();
-            staged
-                .entry(tx_id)
-                .or_default()
-                .insert(key.to_vec(), StagedOp::Put(value.to_vec()));
-            Ok(())
-        })
+        Box::pin(async move { self.stage(tx_id, key, StagedOp::Put(value.to_vec())) })
     }
 
-    /// Fügt einen Schlüssel nur dann ein, wenn er weder bestätigt noch im Staging vorhanden ist.
+    /// Fügt nur ein, wenn kein bestätigter Wert existiert und der jüngste vorgemerkte Zugriff
+    /// (höchste `TxId`) kein Einfügen ist.
     ///
-    /// Gibt `true` zurück, wenn der Eintrag erfolgreich gestaged wurde, `false` falls bereits vorhanden.
+    /// Gibt `true` zurück, wenn der Eintrag vorgemerkt wurde.
     fn put_if_absent<'a>(
         &'a self,
         tx_id: TxId,
@@ -138,15 +195,16 @@ impl StorageEngine for InMemoryStorageEngine {
         value: &'a [u8],
     ) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async move {
+            check_key(key)?;
+            // Sperrreihenfolge wie in `commit`: erst `staged`, dann `data`.
             let mut staged = self.staged.write();
-            let data = self.data.read();
-            if data.contains_key(key) {
+            let claimed = staged
+                .values()
+                .rev()
+                .find_map(|ops| ops.get(key))
+                .is_some_and(|op| matches!(op, StagedOp::Put(_)));
+            if claimed || self.read_at_seq(key, u64::MAX).is_some() {
                 return Ok(false);
-            }
-            if let Some(ops) = staged.get(&tx_id) {
-                if ops.contains_key(key) {
-                    return Ok(false);
-                }
             }
             staged
                 .entry(tx_id)
@@ -158,45 +216,33 @@ impl StorageEngine for InMemoryStorageEngine {
 
     /// Trägt eine `Delete`-Operation (Löschmarker) in den Staging-Puffer der Transaktion ein.
     fn delete<'a>(&'a self, tx_id: TxId, key: &'a [u8]) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            let mut staged = self.staged.write();
-            staged
-                .entry(tx_id)
-                .or_default()
-                .insert(key.to_vec(), StagedOp::Delete);
-            Ok(())
-        })
+        Box::pin(async move { self.stage(tx_id, key, StagedOp::Delete) })
     }
 
     /// Bestätigt alle Änderungen einer Transaktion und macht sie global sichtbar.
     ///
-    /// **Ablauf:**
-    /// 1. Entnimmt alle Operationen der `tx_id` aus `staged`.
-    /// 2. Inkrementiert atomar die Sequenznummer `seq`.
-    /// 3. Aktualisiert die `data`-Map (`Put` fügt ein, `Delete` entfernt).
-    /// 4. Aktualisiert `last_tx`.
+    /// Sequenznummer und Daten ändern sich unter derselben Sperre, damit kein Leser eine
+    /// Sequenz sieht, deren Daten noch fehlen.
     fn commit<'a>(&'a self, tx_id: TxId) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let ops = {
-                let mut staged = self.staged.write();
-                staged.remove(&tx_id)
+            let mut staged = self.staged.write();
+            let Some(ops) = staged.remove(&tx_id) else {
+                return Ok(());
             };
-
-            if let Some(ops) = ops {
-                let new_seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-                let mut data = self.data.write();
-                for (key, op) in ops {
-                    match op {
-                        StagedOp::Put(val) => {
-                            data.insert(key, (val, new_seq));
-                        }
-                        StagedOp::Delete => {
-                            data.remove(&key);
+            let mut data = self.data.write();
+            let new_seq = self.seq.load(Ordering::SeqCst) + 1;
+            for (key, op) in ops {
+                match op {
+                    StagedOp::Put(val) => data.entry(key).or_default().push((new_seq, Some(val))),
+                    StagedOp::Delete => {
+                        if let Some(history) = data.get_mut(&key) {
+                            history.push((new_seq, None));
                         }
                     }
                 }
-                *self.last_tx.write() = tx_id;
             }
+            self.seq.store(new_seq, Ordering::SeqCst);
+            *self.last_tx.write() = tx_id;
             Ok(())
         })
     }
@@ -210,12 +256,19 @@ impl StorageEngine for InMemoryStorageEngine {
         })
     }
 
-    /// Vereinfachtes Rollback aller Staging-Puffer bis zu einer bestimmten Transaktion.
-    fn rollback_to_tx<'a>(&'a self, _tx_id: TxId) -> BoxFuture<'a, Result<()>> {
+    /// Wie der Store (Append-only-WAL): Erfolg nur, wenn nichts zurückzunehmen ist.
+    fn rollback_to_tx<'a>(&'a self, tx_id: TxId) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            // Simplified in-memory rollback: reset staging
-            self.staged.write().clear();
-            Ok(())
+            let current = self.seq.load(Ordering::SeqCst);
+            if tx_id.inner() >= current {
+                return Ok(());
+            }
+            Err(ContextraError::Transaction(
+                format!(
+                    "rollback_to_tx({tx_id}) below current CommitSeq({current}) is unsupported"
+                )
+                .into(),
+            ))
         })
     }
 
@@ -228,7 +281,10 @@ impl StorageEngine for InMemoryStorageEngine {
     fn stats<'a>(&'a self) -> BoxFuture<'a, Result<StorageStats>> {
         Box::pin(async move {
             let data = self.data.read();
-            let total_size: usize = data.iter().map(|(k, (v, _))| k.len() + v.len()).sum();
+            let total_size: usize = data
+                .iter()
+                .filter_map(|(k, h)| visible(h, u64::MAX).map(|v| k.len() + v.len()))
+                .sum();
             Ok(StorageStats {
                 num_segments: 1,
                 total_size_bytes: total_size as u64,
@@ -259,76 +315,39 @@ impl StorageEngine for InMemoryStorageEngine {
 
     /// Führt einen Präfix-Scan über die aktuellsten Daten durch.
     fn scan_prefix<'a>(&'a self, prefix: &'a [u8]) -> BoxFuture<'a, Result<Vec<(Bytes, Bytes)>>> {
-        Box::pin(async move {
-            let data = self.data.read();
-            let mut results = Vec::new();
-            for (key, (val, _)) in data.range(prefix.to_vec()..) {
-                if key.starts_with(prefix) {
-                    results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
-                } else {
-                    break;
-                }
-            }
-            Ok(results)
-        })
+        Box::pin(async move { Ok(self.prefix_at_seq(prefix, u64::MAX)) })
     }
 
-    /// Führt einen Präfix-Scan mit Zeiteinschränkung `seq_no` durch.
+    /// Führt einen Präfix-Scan zum Stand `seq_no` durch.
     fn scan_prefix_at<'a>(
         &'a self,
         prefix: &'a [u8],
         seq_no: u64,
     ) -> BoxFuture<'a, Result<Vec<(Bytes, Bytes)>>> {
-        Box::pin(async move {
-            let data = self.data.read();
-            let mut results = Vec::new();
-            for (key, (val, item_seq)) in data.range(prefix.to_vec()..) {
-                if key.starts_with(prefix) {
-                    if *item_seq <= seq_no {
-                        results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
-                    }
-                } else {
-                    break;
-                }
-            }
-            Ok(results)
-        })
+        Box::pin(async move { Ok(self.prefix_at_seq(prefix, seq_no)) })
     }
 
-    /// Scannt einen zusammenhängenden Schlüsselbereich `[start, end]` mit optionalem Limit.
+    /// Scannt einen Schlüsselbereich mit optionalem Limit; verdrehte Grenzen liefern nichts.
     fn scan<'a>(
         &'a self,
-        start: std::ops::Bound<&'a [u8]>,
-        end: std::ops::Bound<&'a [u8]>,
+        start: Bound<&'a [u8]>,
+        end: Bound<&'a [u8]>,
         limit: Option<usize>,
     ) -> BoxFuture<'a, Result<Vec<(Bytes, Bytes)>>> {
         Box::pin(async move {
-            let data = self.data.read();
-            let start_bound = match start {
-                std::ops::Bound::Included(b) => std::ops::Bound::Included(b.to_vec()),
-                std::ops::Bound::Excluded(b) => std::ops::Bound::Excluded(b.to_vec()),
-                std::ops::Bound::Unbounded => std::ops::Bound::Unbounded,
-            };
-            let end_bound = match end {
-                std::ops::Bound::Included(b) => std::ops::Bound::Included(b.to_vec()),
-                std::ops::Bound::Excluded(b) => std::ops::Bound::Excluded(b.to_vec()),
-                std::ops::Bound::Unbounded => std::ops::Bound::Unbounded,
-            };
-
-            if limit == Some(0) {
+            if is_empty_range(start, end) {
                 return Ok(Vec::new());
             }
-
-            let mut results = Vec::new();
-            for (key, (val, _)) in data.range((start_bound, end_bound)) {
-                results.push((Bytes::copy_from_slice(key), Bytes::copy_from_slice(val)));
-                if let Some(lim) = limit {
-                    if results.len() >= lim {
-                        break;
-                    }
-                }
-            }
-            Ok(results)
+            Ok(self
+                .data
+                .read()
+                .range((owned(start), owned(end)))
+                .filter_map(|(key, h)| {
+                    visible(h, u64::MAX)
+                        .map(|v| (Bytes::copy_from_slice(key), Bytes::copy_from_slice(v)))
+                })
+                .take(limit.unwrap_or(usize::MAX))
+                .collect())
         })
     }
 }
@@ -400,6 +419,39 @@ mod tests {
             )
             .await?;
         assert!(!range_scan.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn claims_keys_and_rollback_match_the_store() -> Result<()> {
+        let store = InMemoryStorageEngine::new();
+        let (first, second) = (TxId::new(1), TxId::new(2));
+        assert!(store.put(first, b"", b"v").await.is_err());
+        assert!(store.delete(first, b"").await.is_err());
+        assert!(store.put_if_absent(first, b"", b"v").await.is_err());
+
+        // Der Anspruch einer offenen Transaktion sperrt andere; ihr Rollback gibt ihn frei.
+        assert!(store.put_if_absent(first, b"k", b"v").await?);
+        assert!(!store.put_if_absent(second, b"k", b"w").await?);
+        store.rollback(first).await?;
+        assert!(store.put_if_absent(second, b"k", b"w").await?);
+        store.commit(second).await?;
+
+        store.rollback_to_tx(second).await?;
+        assert!(matches!(
+            store.rollback_to_tx(TxId::new(0)).await,
+            Err(ContextraError::Transaction(_))
+        ));
+        assert_eq!(store.get(b"k").await?, Some(Bytes::from_static(b"w")));
+
+        // Gelöschtes zählt nicht mehr zur Größe und fällt aus Scans.
+        let third = TxId::new(3);
+        store.delete(third, b"k").await?;
+        store.commit(third).await?;
+        assert_eq!(store.stats().await?.total_size_bytes, 0);
+        assert!(store.scan_prefix(b"k").await?.is_empty());
+        let same = Bound::Excluded(b"k".as_slice());
+        assert!(store.scan(same, same, None).await?.is_empty());
         Ok(())
     }
 }

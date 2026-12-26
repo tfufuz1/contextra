@@ -229,6 +229,323 @@ impl LsmStorage {
         Arc::clone(&self.erasure) as Arc<dyn contextra_ports::ErasureKernel>
     }
 
+    /// Setzt einen persistenten Legal Hold für ein Dokument (`AP4`, `D-222` Nr. 12, `L-8`).
+    ///
+    /// Persistiert ausschließlich PII-freie Hashes in `erasure/holds.bin` (im verschlüsselten
+    /// Store authentifiziert verschlüsselt) und legt bei `supports_crypto_erased()` einen
+    /// `KeyKind::Hold`-DEK in `keys/subjects.kdb` an.
+    ///
+    /// # Errors
+    /// `InvalidInput` bei leerem `doc_key`/`hold_id` oder Feldüberlauf; `Conflict`, wenn das
+    /// Dokument sich bereits in Löschung oder im laufenden `HoldRekeying` befindet;
+    /// `Storage`/`Crypto` bei Persistenz- oder Schlüsselfehlern (mit sauberem `abort_hold`).
+    pub async fn set_legal_hold(
+        &self,
+        tenant: u32,
+        col: u32,
+        doc_key: &str,
+        hold_id: &str,
+        reason: &str,
+    ) -> Result<crate::erasure::LegalHoldRecord> {
+        use crate::erasure::hold_coord::HoldCoordError;
+
+        self.ensure_open()?;
+        if doc_key.is_empty() {
+            return Err(ContextraError::invalid_input(
+                "doc_key darf nicht leer sein",
+            ));
+        }
+        if hold_id.is_empty() {
+            return Err(ContextraError::invalid_input(
+                "hold_id darf nicht leer sein",
+            ));
+        }
+        if hold_id.len() > usize::from(u16::MAX) {
+            return Err(ContextraError::invalid_input(
+                "hold_id überschreitet 65535 Bytes",
+            ));
+        }
+        if reason.len() > usize::from(u16::MAX) {
+            return Err(ContextraError::invalid_input(
+                "reason überschreitet 65535 Bytes",
+            ));
+        }
+
+        let store_id = self.store_id();
+        let doc_key_hash = crate::erasure::holds::document_id_32(
+            &store_id,
+            u64::from(tenant),
+            col,
+            doc_key.as_bytes(),
+        );
+        if self
+            .erasure
+            .has_active_erasure_for_doc(tenant, col, doc_key)
+        {
+            return Err(ContextraError::Conflict(
+                "Dokument befindet sich bereits in Löschung".into(),
+            ));
+        }
+
+        let token = self
+            .erasure
+            .hold_coord()
+            .begin_hold(doc_key_hash.to_vec(), hold_id)
+            .map_err(|e| match e {
+                HoldCoordError::InvalidHoldId => ContextraError::invalid_input(e.to_string()),
+                HoldCoordError::AlreadyErasing | HoldCoordError::RekeyInProgress => {
+                    ContextraError::Conflict(e.to_string().into())
+                }
+                other => ContextraError::Internal(other.to_string().into()),
+            })?;
+
+        let result: Result<crate::erasure::LegalHoldRecord> = async {
+            let hold_key_id = if self.supports_crypto_erased() {
+                if let Some(registry) = &self.key_registry {
+                    let hid =
+                        crate::erasure::holds::hold_dek_id(&store_id, tenant, col, &doc_key_hash);
+                    Some(super::keys::ensure_hold_key(registry, &self.manifest, hid).await?)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let created_at_ms = self.clock.read().now_unix_nanos() / 1_000_000;
+            let entry = crate::erasure::holds::HoldEntry {
+                hold_id: hold_id.to_string(),
+                reason: reason.to_string(),
+                created_at_ms,
+                hold_key_id,
+            };
+            let mut holds = self.erasure.holds_store().lock().await;
+            holds
+                .upsert_hold_and_persist(tenant, col, doc_key_hash, entry)
+                .await
+                .map_err(ContextraError::from)
+        }
+        .await;
+
+        match result {
+            Ok(record) => {
+                self.erasure
+                    .hold_coord()
+                    .commit_hold(&doc_key_hash, token)
+                    .map_err(|e| ContextraError::Internal(e.to_string().into()))?;
+                Ok(record)
+            }
+            Err(err) => {
+                if let Err(abort_err) = self.erasure.hold_coord().abort_hold(&doc_key_hash, token) {
+                    tracing::error!(
+                        error = %abort_err,
+                        "abort_hold nach fehlgeschlagenem set_legal_hold gescheitert"
+                    );
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Gibt eine aktive Legal-Hold-Kennung für ein Dokument frei (`AP4`).
+    ///
+    /// Fällt der letzte Hold auf dem Dokument, wird ein zugeordneter `Hold-DEK` sauber
+    /// widerrufen; war das Dokument bereits `Restricted`, bleibt es im `StoreGate` für reguläre
+    /// Leser gesperrt und liefert [`crate::erasure::LegalHoldReleaseOutcome::ReadyToPurge`].
+    ///
+    /// # Errors
+    /// `NotFound`, wenn der Hold für das Dokument nicht existiert; `Conflict` während laufendem
+    /// `HoldRekeying`; `Storage`/`Crypto` bei Persistenz- oder Schlüsselfehlern.
+    pub async fn release_legal_hold(
+        &self,
+        tenant: u32,
+        col: u32,
+        doc_key: &str,
+        hold_id: &str,
+    ) -> Result<crate::erasure::LegalHoldReleaseOutcome> {
+        use crate::erasure::hold_coord::{HoldCoordError, ReleaseOutcome};
+        use crate::erasure::LegalHoldReleaseOutcome;
+
+        self.ensure_open()?;
+        if hold_id.is_empty() {
+            return Err(ContextraError::invalid_input(
+                "hold_id darf nicht leer sein",
+            ));
+        }
+
+        let store_id = self.store_id();
+        let doc_key_hash = crate::erasure::holds::document_id_32(
+            &store_id,
+            u64::from(tenant),
+            col,
+            doc_key.as_bytes(),
+        );
+
+        let mut holds = self.erasure.holds_store().lock().await;
+        let backup = holds.get_doc(&doc_key_hash).cloned();
+        let coord_outcome = self
+            .erasure
+            .hold_coord()
+            .release_hold(&doc_key_hash, hold_id)
+            .map_err(|e| match e {
+                HoldCoordError::HoldNotFound => ContextraError::NotFound(
+                    format!("Legal Hold '{hold_id}' nicht gefunden").into(),
+                ),
+                HoldCoordError::RekeyInProgress => ContextraError::Conflict(e.to_string().into()),
+                other => ContextraError::Internal(other.to_string().into()),
+            })?;
+
+        let removed = match holds.remove_hold_and_persist(&doc_key_hash, hold_id).await {
+            Ok(res) => res,
+            Err(err) => {
+                if let Some(prev) = backup {
+                    let ids: std::collections::BTreeSet<String> =
+                        prev.holds.keys().cloned().collect();
+                    self.erasure.hold_coord().restore_held_with_erasure(
+                        doc_key_hash.to_vec(),
+                        ids,
+                        prev.restricted,
+                        prev.erasure_id,
+                    );
+                }
+                return Err(ContextraError::from(err));
+            }
+        };
+        drop(holds);
+
+        let outcome = match coord_outcome {
+            ReleaseOutcome::StillHeld {
+                remaining_holds,
+                restricted,
+            } => LegalHoldReleaseOutcome::StillHeld {
+                remaining_holds: remaining_holds.len(),
+                restricted,
+            },
+            ReleaseOutcome::Live => LegalHoldReleaseOutcome::ReleasedLive,
+            ReleaseOutcome::ProceedToPurge { erasure_id } => {
+                LegalHoldReleaseOutcome::ReadyToPurge { erasure_id }
+            }
+        };
+
+        if matches!(
+            outcome,
+            LegalHoldReleaseOutcome::ReleasedLive | LegalHoldReleaseOutcome::ReadyToPurge { .. }
+        ) && removed.and_then(|r| r.released_last_hold_key_id).is_some()
+        {
+            if let Some(registry) = &self.key_registry {
+                let hid = crate::erasure::holds::hold_dek_id(&store_id, tenant, col, &doc_key_hash);
+                super::keys::revoke_hold_key_if_present(registry, &self.manifest, hid).await?;
+            }
+        }
+
+        Ok(outcome)
+    }
+
+    /// Listet alle aktiven Legal Holds eines Mandanten (optional gefiltert nach Collection).
+    pub async fn list_legal_holds(
+        &self,
+        tenant: u32,
+        col: Option<u32>,
+    ) -> Result<Vec<crate::erasure::LegalHoldRecord>> {
+        self.ensure_open()?;
+        let holds = self.erasure.holds_store().lock().await;
+        Ok(holds.list(tenant, col))
+    }
+
+    /// Liefert alle aktiven Legal Holds für ein einzelnes Dokument.
+    pub async fn active_holds_for_doc(
+        &self,
+        tenant: u32,
+        col: u32,
+        doc_key: &str,
+    ) -> Result<Vec<crate::erasure::LegalHoldRecord>> {
+        self.ensure_open()?;
+        let doc_key_hash = crate::erasure::holds::document_id_32(
+            &self.store_id(),
+            u64::from(tenant),
+            col,
+            doc_key.as_bytes(),
+        );
+        let holds = self.erasure.holds_store().lock().await;
+        Ok(holds.active_for_doc(&doc_key_hash))
+    }
+
+    /// Liefert alle aktiven Legal Holds einer Collection.
+    pub async fn active_holds_in_collection(
+        &self,
+        tenant: u32,
+        col: u32,
+    ) -> Result<Vec<crate::erasure::LegalHoldRecord>> {
+        self.list_legal_holds(tenant, Some(col)).await
+    }
+
+    /// Markiert ein unter Legal Hold stehendes Dokument bei eintreffendem Löschauftrag atomar
+    /// als `Restricted` (`GatePhase::Restricted`, `DiscardRule::Keep`), persistiert dies in
+    /// `erasure/holds.bin` und liefert die blockierenden `hold_id`s zurück (`AP4`).
+    ///
+    /// Wartet über den Blocking-Pool auf ein ggf. laufendes `HoldRekeying`, damit kein TOCTOU
+    /// zwischen `set_legal_hold` und `erase` entsteht. Ohne aktiven Hold liefert die Methode
+    /// eine leere Liste und verändert das Gate nicht.
+    pub async fn mark_held_doc_restricted(
+        &self,
+        tenant: u32,
+        col: u32,
+        doc_key: &str,
+        scope: contextra_ports::erasure::KeyScope,
+        erasure_id: Option<contextra_types::ErasureId>,
+    ) -> Result<Vec<String>> {
+        use crate::erasure::hold_coord::{DocHoldState, EraseHoldDecision};
+
+        self.ensure_open()?;
+        let doc_key_hash = crate::erasure::holds::document_id_32(
+            &self.store_id(),
+            u64::from(tenant),
+            col,
+            doc_key.as_bytes(),
+        );
+        let gate_id = erasure_id
+            .unwrap_or_else(|| crate::erasure::holds::synthetic_hold_gate_id(&doc_key_hash));
+
+        let active_hold_ids = loop {
+            if matches!(
+                self.erasure.hold_coord().state(&doc_key_hash),
+                DocHoldState::HoldRekeying { .. }
+            ) {
+                let coord = Arc::clone(self.erasure.hold_coord());
+                let key_owned = doc_key_hash.to_vec();
+                tokio::task::spawn_blocking(move || coord.wait_while_rekeying(&key_owned))
+                    .await
+                    .map_err(|e| ContextraError::Internal(format!("hold wait task: {e}").into()))?;
+            }
+            match self.erasure.hold_coord().mark_restricted_if_held(
+                doc_key_hash.to_vec(),
+                gate_id,
+                erasure_id,
+                self.erasure.gate_ref(),
+                scope.clone(),
+            ) {
+                EraseHoldDecision::RetryAfterHold => continue,
+                EraseHoldDecision::Restricted { hold_ids } => {
+                    break hold_ids.into_iter().collect::<Vec<String>>();
+                }
+                EraseHoldDecision::ProceedToPurge | EraseHoldDecision::AlreadyPurged => {
+                    return Ok(Vec::new());
+                }
+            }
+        };
+
+        self.erasure
+            .gate_ref()
+            .install_snapshot(|s, ep| s.with_restricted_doc_hash(ep, doc_key_hash));
+        {
+            let mut holds = self.erasure.holds_store().lock().await;
+            holds
+                .mark_restricted_and_persist(&doc_key_hash, erasure_id)
+                .await
+                .map_err(ContextraError::from)?;
+        }
+        Ok(active_hold_ids)
+    }
+
     /// Registriert Version-Collapse-Einträge im Erasure-Kernel.
     pub async fn register_erasure_collapse(
         &self,

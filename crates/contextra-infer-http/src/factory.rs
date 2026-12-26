@@ -77,7 +77,7 @@ impl std::fmt::Debug for ProviderConfig {
 }
 
 impl ProviderConfig {
-    /// Standardwerte nach `D-48`: 10 s je Anfrage, zwei Wiederholungen.
+    /// Standardwerte nach `D-48`: 10 s je Anfrage, zwei Versuche.
     #[must_use]
     pub fn new(kind: ProviderKind) -> Self {
         Self {

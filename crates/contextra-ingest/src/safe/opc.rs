@@ -17,7 +17,7 @@
 use crate::error::IngestError;
 use crate::extractor::ResourceBudget;
 use crate::safe::archive::SafeArchive;
-use crate::safe::xml::SafeXmlReader;
+use crate::safe::xml::{attribute, SafeXmlReader};
 use quick_xml::events::Event;
 
 /// Eine einzelne OPC-Beziehung (<Relationship Id="..." Type="..." Target="..." />).
@@ -75,24 +75,10 @@ impl<'a> OpcPackage<'a> {
             match reader.next_event(budget)? {
                 Event::Start(ref e) | Event::Empty(ref e) => {
                     if e.local_name().as_ref() == b"Relationship" {
-                        let mut id = String::new();
-                        let mut rel_type = String::new();
-                        let mut target = String::new();
-                        let mut target_mode = None;
-
-                        for attr in e.attributes().flatten() {
-                            let val = match String::from_utf8(attr.value.to_vec()) {
-                                Ok(v) => v,
-                                Err(_) => continue,
-                            };
-                            match attr.key.local_name().as_ref() {
-                                b"Id" => id = val,
-                                b"Type" => rel_type = val,
-                                b"Target" => target = val,
-                                b"TargetMode" => target_mode = Some(val),
-                                _ => {}
-                            }
-                        }
+                        let id = attribute(e, b"Id").unwrap_or_default();
+                        let rel_type = attribute(e, b"Type").unwrap_or_default();
+                        let target = attribute(e, b"Target").unwrap_or_default();
+                        let target_mode = attribute(e, b"TargetMode");
 
                         if !rel_type.is_empty() && !target.is_empty() {
                             rels.push(OpcRelationship {

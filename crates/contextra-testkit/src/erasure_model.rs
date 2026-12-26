@@ -196,6 +196,8 @@ pub struct ErasureModel {
     checkpoints: BTreeMap<String, (u64, BTreeSet<(TenantId, String)>)>,
     /// Alle Schlüssel, die je zu einem KV-Eintrag gehörten (für `erase` nach `delete`).
     history_keys: BTreeMap<Vec<u8>, (DocKey, BTreeSet<String>)>,
+    /// Alle je beschriebenen Mandanten. Auch nach dem Löschen wird ihre Sichtbarkeit geprüft.
+    tenants: BTreeSet<TenantId>,
 }
 
 impl ErasureModel {
@@ -222,6 +224,7 @@ impl ErasureModel {
 
     fn write(&mut self, id: DocKey, record: DocRecord) {
         self.unindex(&id);
+        self.tenants.insert(id.0);
         let key = kv_key(id.0, &id.1, id.2);
         self.history_keys
             .entry(key.clone())
@@ -405,7 +408,8 @@ impl ErasureModel {
         out
     }
 
-    /// Vergleicht Bestand und Sichtbarkeit aller bekannten und der angegebenen Mandanten.
+    /// Vergleicht Bestand und Sichtbarkeit aller je beschriebenen und aller im System
+    /// gefundenen Mandanten.
     pub fn assert_matches<S: SystemUnderTest>(&self, sut: &S) -> Result<(), ModelDiff> {
         let mut diff = ModelDiff::default();
         let actual = match sut.inventory() {
@@ -418,15 +422,14 @@ impl ErasureModel {
         let expected = self.inventory();
         diff.missing = expected.difference(&actual).cloned().collect();
         diff.unexpected = actual.difference(&expected).cloned().collect();
-        let tenants: BTreeSet<TenantId> = expected
-            .iter()
-            .chain(&actual)
-            .filter_map(|e| match e {
-                Entry::Doc { tenant, .. } | Entry::Posting { tenant, .. } => Some(*tenant),
-                Entry::Edge { obj, .. } => Some(obj.tenant),
-                _ => None,
-            })
-            .collect();
+        // Bekannte Mandanten auch ohne Restbestand: Ein leerer Bestand beweist nicht, dass der
+        // Suchpfad nichts mehr findet.
+        let mut tenants = self.tenants.clone();
+        tenants.extend(actual.iter().filter_map(|e| match e {
+            Entry::Doc { tenant, .. } | Entry::Posting { tenant, .. } => Some(*tenant),
+            Entry::Edge { obj, .. } => Some(obj.tenant),
+            _ => None,
+        }));
         for tenant in tenants {
             match sut.visible(tenant) {
                 Ok(v) if v == self.expected_visible(tenant) => {}

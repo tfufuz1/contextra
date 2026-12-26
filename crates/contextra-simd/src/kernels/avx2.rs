@@ -11,7 +11,8 @@
 //! und FMA (Fused Multiply-Add).
 //! AVX2 operiert auf 256-Bit YMM-Vektorregistern:
 //! - Verarbeitet 8 x `f32` (8 x 32-Bit = 256 Bit) parallel pro Taktzyklus (`_mm256_loadu_ps`, `_mm256_fmadd_ps`).
-//! - Verarbeitet bis zu 32 x `u8` parallel mit vorzeichenloser Multiplikation und Akkumulation (`_mm256_maddubs_epi16`).
+//! - Verarbeitet bis zu 32 x `u8` parallel: auf `i16` erweitert und mit `_mm256_madd_epi16` summiert
+//!   (nicht `_mm256_maddubs_epi16`, das bei `255 · 255` sättigt).
 //!
 //! **Sicherheitsgarantien (Safety-Invariante):**
 //! Alle Funktionen in diesem Modul sind als `pub(crate) unsichere Funktionen` deklariert und mit
@@ -28,14 +29,13 @@ use crate::kernels::scalar::{CosineSimilarityPartsF32U8, CosineSimilarityPartsU8
 /// Calculates cosine distance between two float vectors using AVX2 and FMA instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx2` and `fma` instruction set extensions.
-/// 2. `a` and `b` have equal lengths (`a.len() == b.len()`).
+/// Caller must ensure that the target CPU supports `avx2` and `fma` instruction set extensions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     // 2-fach entrollte Akkumulatoren (6 unabhängige __m256-Register, 16 f32/Iteration)
@@ -48,7 +48,7 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut norm_b_v1 = _mm256_setzero_ps();
 
     while i + 16 <= len {
-        // SAFETY: `i + 16 <= len` and `len == a.len() == b.len()` guarantee 16 readable `f32`s from `i`.
+        // SAFETY: `i + 16 <= len` where `len = min(a.len(), b.len())`, guarantees 16 readable `f32`s from `i`.
         let (va0, vb0, va1, vb1) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -73,7 +73,7 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut norm_b_v = _mm256_add_ps(norm_b_v0, norm_b_v1);
 
     while i + 8 <= len {
-        // SAFETY: `i + 8 <= len` where `len == a.len() == b.len()` guarantees 8 readable `f32`s from `i`.
+        // SAFETY: `i + 8 <= len` where `len = min(a.len(), b.len())` guarantees 8 readable `f32`s from `i`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -98,7 +98,7 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     };
 
     while i < len {
-        // SAFETY: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of slices `a` and `b`.
+        // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds of slices `a` and `b`.
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         dot += x * y;
         norm_a += x * x;
@@ -119,14 +119,13 @@ pub(crate) unsafe fn cosine_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
 /// Calculates Euclidean distance between two float vectors using AVX2 and FMA instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx2` and `fma` instruction set extensions.
-/// 2. `a` and `b` have equal lengths (`a.len() == b.len()`).
+/// Caller must ensure that the target CPU supports `avx2` and `fma` instruction set extensions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration) zur Sättigung beider FMA-Ports.
@@ -136,7 +135,7 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
-        // SAFETY: `i + 32 <= len` where `len == a.len() == b.len()` guarantees 32 readable `f32`s from `i`.
+        // SAFETY: `i + 32 <= len` where `len = min(a.len(), b.len())` guarantees 32 readable `f32`s from `i`.
         unsafe {
             let d0 = _mm256_sub_ps(
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -169,7 +168,7 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     };
 
     while i + 8 <= len {
-        // SAFETY: `i + 8 <= len` where `len == a.len() == b.len()` guarantees 8 readable `f32`s from `i`.
+        // SAFETY: `i + 8 <= len` where `len = min(a.len(), b.len())` guarantees 8 readable `f32`s from `i`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -186,7 +185,7 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut sum = unsafe { hsum256_ps_avx(sum_v) };
 
     while i < len {
-        // SAFETY: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of slices `a` and `b`.
+        // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds of slices `a` and `b`.
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         let diff = x - y;
         sum += diff * diff;
@@ -200,14 +199,13 @@ pub(crate) unsafe fn euclidean_distance_avx2(a: &[f32], b: &[f32]) -> f32 {
 /// Calculates dot product between two float vectors using AVX2 and FMA instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx2` and `fma` instruction set extensions.
-/// 2. `a` and `b` have equal lengths (`a.len() == b.len()`).
+/// Caller must ensure that the target CPU supports `avx2` and `fma` instruction set extensions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration) zur Sättigung beider FMA-Ports.
@@ -217,7 +215,7 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
-        // SAFETY: `i + 32 <= len` where `len == a.len() == b.len()` guarantees 32 readable `f32`s from `i`.
+        // SAFETY: `i + 32 <= len` where `len = min(a.len(), b.len())` guarantees 32 readable `f32`s from `i`.
         unsafe {
             sum0 = _mm256_fmadd_ps(
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -250,7 +248,7 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
     };
 
     while i + 8 <= len {
-        // SAFETY: `i + 8 <= len` where `len == a.len() == b.len()` guarantees 8 readable `f32`s from `i`.
+        // SAFETY: `i + 8 <= len` where `len = min(a.len(), b.len())` guarantees 8 readable `f32`s from `i`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -266,7 +264,7 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
     let mut dot = unsafe { hsum256_ps_avx(dot_v) };
 
     while i < len {
-        // SAFETY: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of slices `a` and `b`.
+        // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds of slices `a` and `b`.
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         dot += x * y;
         i += 1;
@@ -279,14 +277,13 @@ pub(crate) unsafe fn dot_product_avx2(a: &[f32], b: &[f32]) -> f32 {
 /// Calculates cosine distance between an f32 vector and raw LE f32 bytes using AVX2 and FMA instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx2` and `fma` instruction set extensions.
-/// 2. `b_bytes` contains at least `a.len() * 4` readable bytes.
+/// Caller must ensure that the target CPU supports `avx2` and `fma` instruction set extensions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b_bytes.len() / 4);
     let mut i = 0;
 
     // 2-fach entrollte Akkumulatoren (6 unabhängige __m256-Register, 16 f32/Iteration).
@@ -298,7 +295,7 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
     let mut norm_b_v1 = _mm256_setzero_ps();
 
     while i + 16 <= len {
-        // SAFETY: `i + 16 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 64 readable bytes in `b_bytes` from `i * 4`.
+        // SAFETY: `i + 16 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 64 readable bytes in `b_bytes` from `i * 4`.
         let (va0, vb0, va1, vb1) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -323,7 +320,7 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
     let mut norm_b_v = _mm256_add_ps(norm_b_v0, norm_b_v1);
 
     while i + 8 <= len {
-        // SAFETY: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 32 readable bytes from `i * 4`.
+        // SAFETY: `i + 8 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 32 readable bytes from `i * 4`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -348,7 +345,7 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
     };
 
     while i < len {
-        // SAFETY: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds of `a` and `b_bytes`.
+        // SAFETY: `i < len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees indices are within bounds of `a` and `b_bytes`.
         let (x, b_val) = unsafe {
             (
                 *a.get_unchecked(i),
@@ -379,14 +376,13 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -
 /// Calculates Euclidean distance between an f32 vector and raw LE f32 bytes using AVX2 and FMA instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx2` and `fma` instruction set extensions.
-/// 2. `b_bytes` contains at least `a.len() * 4` readable bytes.
+/// Caller must ensure that the target CPU supports `avx2` and `fma` instruction set extensions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b_bytes.len() / 4);
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration), identische Schleifenstruktur wie euclidean_distance_avx2.
@@ -396,7 +392,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
     let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
-        // SAFETY: `i + 32 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 128 readable bytes in `b_bytes` from `i * 4`.
+        // SAFETY: `i + 32 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 128 readable bytes in `b_bytes` from `i * 4`.
         unsafe {
             let bp = b_bytes.as_ptr().add(i * 4);
             let d0 = _mm256_sub_ps(
@@ -430,7 +426,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
     };
 
     while i + 8 <= len {
-        // SAFETY: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 32 readable bytes from `i * 4`.
+        // SAFETY: `i + 8 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 32 readable bytes from `i * 4`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -447,7 +443,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
     let mut sum = unsafe { hsum256_ps_avx(sum_v) };
 
     while i < len {
-        // SAFETY: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
+        // SAFETY: `i < len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees indices are within bounds.
         let (x, b_val) = unsafe {
             (
                 *a.get_unchecked(i),
@@ -471,14 +467,13 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]
 /// Calculates dot product between an f32 vector and raw LE f32 bytes using AVX2 and FMA instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx2` and `fma` instruction set extensions.
-/// 2. `b_bytes` contains at least `a.len() * 4` readable bytes.
+/// Caller must ensure that the target CPU supports `avx2` and `fma` instruction set extensions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b_bytes.len() / 4);
     let mut i = 0;
 
     // 4-fach entrollte Akkumulatoren (32 f32/Iteration).
@@ -488,7 +483,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
     let mut sum3 = _mm256_setzero_ps();
 
     while i + 32 <= len {
-        // SAFETY: `i + 32 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 128 readable bytes from `i * 4`.
+        // SAFETY: `i + 32 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 128 readable bytes from `i * 4`.
         unsafe {
             let bp = b_bytes.as_ptr().add(i * 4);
             sum0 = _mm256_fmadd_ps(
@@ -522,7 +517,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
     };
 
     while i + 8 <= len {
-        // SAFETY: `i + 8 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 32 readable bytes from `i * 4`.
+        // SAFETY: `i + 8 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 32 readable bytes from `i * 4`.
         let (va, vb) = unsafe {
             (
                 _mm256_loadu_ps(a.as_ptr().add(i)),
@@ -538,7 +533,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
     let mut dot = unsafe { hsum256_ps_avx(dot_v) };
 
     while i < len {
-        // SAFETY: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
+        // SAFETY: `i < len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees indices are within bounds.
         let (x, b_val) = unsafe {
             (
                 *a.get_unchecked(i),
@@ -564,7 +559,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx2(a: &[f32], b_bytes: &[u8]) -> f3
 /// Caller must ensure that target CPU supports `avx2` instruction set extension.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn hsum256_ps_avx(v: __m256) -> f32 {
     let vlow = _mm256_castps256_ps128(v);
     let vhigh = _mm256_extractf128_ps(v, 1);
@@ -581,7 +576,7 @@ pub(crate) unsafe fn hsum256_ps_avx(v: __m256) -> f32 {
 /// Caller must ensure that target CPU supports `avx2` instruction set extension.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
@@ -621,7 +616,7 @@ pub(crate) unsafe fn dot_product_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
     while i < len {
         // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds.
         let (x, y) = unsafe { (*a.get_unchecked(i) as u32, *b.get_unchecked(i) as u32) };
-        sum += x * y;
+        sum = sum.wrapping_add(x * y);
         i += 1;
     }
 
@@ -635,7 +630,7 @@ pub(crate) unsafe fn dot_product_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
 /// Caller must ensure that target CPU supports `avx2` instruction set extension.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_sq_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
@@ -678,7 +673,7 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
         // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds.
         let diff = unsafe { (*a.get_unchecked(i) as i32) - (*b.get_unchecked(i) as i32) };
         let abs_diff = diff.unsigned_abs();
-        sum += abs_diff * abs_diff;
+        sum = sum.wrapping_add(abs_diff * abs_diff);
         i += 1;
     }
 
@@ -692,7 +687,7 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_avx2(a: &[u8], b: &[u8]) -> u32 {
 /// Caller must ensure that target CPU supports `avx2` instruction set extension.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_similarity_parts_u8_avx2(
     a: &[u8],
     b: &[u8],
@@ -744,9 +739,9 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx2(
     while i < len {
         // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds.
         let (x, y) = unsafe { (*a.get_unchecked(i) as u32, *b.get_unchecked(i) as u32) };
-        dot += x * y;
-        norm_a_sq += x * x;
-        norm_b_sq += y * y;
+        dot = dot.wrapping_add(x * y);
+        norm_a_sq = norm_a_sq.wrapping_add(x * x);
+        norm_b_sq = norm_b_sq.wrapping_add(y * y);
         i += 1;
     }
 
@@ -764,7 +759,7 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx2(
 /// Caller must ensure that target CPU supports `avx2` instruction set extension.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn hsum256_epi32_avx2(v: __m256i) -> i32 {
     let vlow = _mm256_castsi256_si128(v);
     let vhigh = _mm256_extracti128_si256(v, 1);
@@ -786,7 +781,7 @@ pub(crate) unsafe fn hsum256_epi32_avx2(v: __m256i) -> i32 {
 /// Caller must ensure that target CPU supports `avx2`.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn batch_dot_u8_i8_x4_avx2(
     query_i8: &[i8],
     vecs_u8: [&[u8]; 4],
@@ -863,7 +858,7 @@ pub(crate) unsafe fn batch_dot_u8_i8_x4_avx2(
 /// Caller must ensure that target CPU supports `avx2` and `fma`.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_sq_f32_u8_avx2(
     a: &[f32],
     b: &[u8],
@@ -927,7 +922,7 @@ pub(crate) unsafe fn euclidean_distance_sq_f32_u8_avx2(
 /// Caller must ensure that target CPU supports `avx2`.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn batch_dot_u8_u8_x4_avx2(
     query_u8: &[u8],
     vecs_u8: [&[u8]; 4],
@@ -1056,7 +1051,7 @@ pub(crate) unsafe fn batch_dot_u8_u8_x4_avx2(
 /// Caller must ensure that target CPU supports `avx2` and `fma`.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_parts_f32_u8_scaled_avx2(
     query: &[f32],
     code: &[u8],
@@ -1132,7 +1127,7 @@ pub(crate) unsafe fn cosine_parts_f32_u8_scaled_avx2(
 /// Caller must ensure that target CPU supports `avx2` and `fma`.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2", enable = "fma")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_parts_u8_u8_scaled_avx2(
     a: &[u8],
     b: &[u8],

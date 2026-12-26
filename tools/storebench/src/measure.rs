@@ -96,7 +96,75 @@ pub struct HygieneReport {
 
 const MAX_THERMAL_MILLIC: i64 = 85_000;
 
+/// `true`, wenn `cpu.max` (cgroup v2) eine Quote setzt.
+fn cpu_max_limited(cpu_max: &str) -> bool {
+    cpu_max
+        .split_whitespace()
+        .next()
+        .is_some_and(|q| q != "max")
+}
+
+/// Nice-Wert aus `/proc/<pid>/stat`: 19. Feld, gezählt ab dem Ende des Prozessnamens.
+fn parse_nice(stat: &str) -> Option<i64> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    let Ok(nice) = rest.split_whitespace().nth(16)?.parse() else {
+        return None;
+    };
+    Some(nice)
+}
+
+/// Umstände, unter denen Zeit- und Speicherwerte nicht belastbar sind: CPU-Quote auf einer
+/// cgroup bis zur Wurzel, `nice` > 0 (beides setzt `tools/cc/iso.sh`) oder unlesbare
+/// Swap-Zähler. Was nicht prüfbar ist, gilt als Grund, nicht als Entwarnung.
+pub fn environment_reasons() -> Vec<String> {
+    let mut reasons = Vec::new();
+    match std::fs::read_to_string("/proc/vmstat") {
+        Ok(v) if v.contains("pswpin ") && v.contains("pswpout ") => {}
+        Ok(_) => reasons.push("/proc/vmstat ohne pswpin/pswpout".to_string()),
+        Err(e) => reasons.push(format!("/proc/vmstat: {e}")),
+    }
+    match std::fs::read_to_string("/proc/self/stat").map(|s| parse_nice(&s)) {
+        Ok(Some(n)) if n <= 0 => {}
+        Ok(Some(n)) => reasons.push(format!("gedrosselt: nice={n}")),
+        Ok(None) => reasons.push("/proc/self/stat ohne Nice-Wert".to_string()),
+        Err(e) => reasons.push(format!("/proc/self/stat: {e}")),
+    }
+    let cgroup = match std::fs::read_to_string("/proc/self/cgroup") {
+        Ok(c) => c,
+        Err(e) => {
+            reasons.push(format!("/proc/self/cgroup: {e}"));
+            return reasons;
+        }
+    };
+    let root = Path::new("/sys/fs/cgroup");
+    let Some(rel) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) else {
+        reasons.push("cgroup v2 fehlt: CPU-Quote nicht pruefbar".to_string());
+        return reasons;
+    };
+    let own = root.join(rel.trim_start_matches('/'));
+    for dir in own.ancestors().take_while(|d| d.starts_with(root)) {
+        match std::fs::read_to_string(dir.join("cpu.max")) {
+            Ok(v) if cpu_max_limited(&v) => reasons.push(format!(
+                "gedrosselt: cpu.max `{}` in {}",
+                v.trim(),
+                dir.display()
+            )),
+            Ok(_) => {}
+            // Ohne CPU-Controller gibt es die Datei nicht, dann auch keine Quote.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => reasons.push(format!("{}/cpu.max: {e}", dir.display())),
+        }
+    }
+    reasons
+}
+
 impl HygieneReport {
+    /// Fügt weitere Ungültigkeitsgründe hinzu.
+    pub fn reject(&mut self, reasons: impl IntoIterator<Item = String>) {
+        self.invalid_reasons.extend(reasons);
+        self.valid = self.invalid_reasons.is_empty();
+    }
+
     pub fn evaluate(before: &HygieneSnapshot, after: &HygieneSnapshot) -> Self {
         let swap_in_delta = after.pswpin.saturating_sub(before.pswpin);
         let swap_out_delta = after.pswpout.saturating_sub(before.pswpout);
@@ -544,7 +612,11 @@ pub fn check_100k_memory_gate(
 
 /// Liest `VmRSS` und `VmHWM` aus `/proc/self/status` in Bytes.
 pub fn read_proc_self_memory() -> Result<RssSample, ContextraError> {
-    let content = std::fs::read_to_string("/proc/self/status")?;
+    parse_proc_status(&std::fs::read_to_string("/proc/self/status")?)
+}
+
+/// Fehlt `VmRSS` oder `VmHWM`, ist das ein Fehler: 0 MiB gewänne jedes Speicherkriterium.
+fn parse_proc_status(content: &str) -> Result<RssSample, ContextraError> {
     let mut vm_rss_kib = None;
     let mut vm_hwm_kib = None;
     for line in content.lines() {
@@ -554,9 +626,14 @@ pub fn read_proc_self_memory() -> Result<RssSample, ContextraError> {
             vm_hwm_kib = parse_kib(rest);
         }
     }
+    let (Some(rss), Some(hwm)) = (vm_rss_kib, vm_hwm_kib) else {
+        return Err(ContextraError::Internal(
+            "/proc/self/status ohne VmRSS/VmHWM".into(),
+        ));
+    };
     Ok(RssSample {
-        vm_rss_bytes: vm_rss_kib.unwrap_or(0).saturating_mul(1024),
-        vm_hwm_bytes: vm_hwm_kib.unwrap_or(0).saturating_mul(1024),
+        vm_rss_bytes: rss.saturating_mul(1024),
+        vm_hwm_bytes: hwm.saturating_mul(1024),
         build_secs: 0.0,
         commits: 0,
         commits_per_sec: 0.0,
@@ -703,6 +780,12 @@ pub fn worker_coldstart(
     let first_search_ms = t1.elapsed().as_secs_f64() * 1000.0;
     let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
     be.close_dyn()?;
+    // Eine leere oder kaputte Datenbank öffnet besonders schnell.
+    if hits.is_empty() {
+        return Err(ContextraError::Internal(
+            "Kaltstart: erste Suche ohne Treffer".into(),
+        ));
+    }
     Ok(ColdStartSample {
         open_ms,
         first_search_ms,
@@ -2122,6 +2205,32 @@ mod coverage_tests {
         assert!(err.starts_with("INVALID"), "{err}");
         assert!(check_crash_coverage(&[5, 7], 3, 5).is_err(), "Zyklus fehlt");
         assert_eq!(check_crash_coverage(&[5, 7], 2, 5), Ok(5));
+    }
+
+    #[test]
+    fn drosselung_wird_erkannt() {
+        assert!(cpu_max_limited("200000 100000\n"));
+        assert!(!cpu_max_limited("max 100000\n"));
+        // Prozessname mit Klammer und Leerzeichen.
+        let stat = "7 (a) b) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 20 10 1 0";
+        assert_eq!(parse_nice(stat), Some(10));
+        assert_eq!(parse_nice("kaputt"), None);
+    }
+
+    #[test]
+    fn fehlendes_rss_ist_ein_fehler() {
+        assert!(parse_proc_status("VmHWM:\t10 kB\n").is_err());
+        let s = parse_proc_status("VmRSS:\t2 kB\nVmHWM:\t10 kB\n").unwrap();
+        assert_eq!((s.vm_rss_bytes, s.vm_hwm_bytes), (2048, 10240));
+    }
+
+    #[test]
+    fn zusatzgruende_machen_den_bericht_ungueltig() {
+        let mut report = HygieneReport::evaluate(&Default::default(), &Default::default());
+        report.reject(Vec::new());
+        assert!(report.valid);
+        report.reject(["gedrosselt".to_string()]);
+        assert!(!report.valid);
     }
 
     #[test]

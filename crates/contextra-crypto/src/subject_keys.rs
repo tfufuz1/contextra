@@ -19,6 +19,9 @@
 //! höchstens um eins vorauseilen. Scheitert ein Schreibschritt, ist der Zustand auf dem Medium
 //! unbekannt; die Instanz nimmt dann keine Änderung mehr an, erst erneutes Öffnen klärt ihn.
 //!
+//! Während einer Vernichtung liegt neben `keys.hdr` die Sperrdatei `keys.wipe`
+//! ([`SubjectKeyStore::wipe_medium`]).
+//!
 //! **Grenze:** Überschreiben und Entfernen vernichten auf SSD, CoW- und Journal-Dateisystemen
 //! nichts garantiert (`SPEC §9.2`).
 
@@ -37,7 +40,7 @@ use crate::crypto::{derive_argon2id_key, KdfParams, KeyManager, SecretString};
 use crate::deletion_proof::{self, DeletionProofInput, DeletionProofV4};
 use crate::error::{CryptoError, Result};
 use crate::kdb::{self, Entry, KeyTable, Role, SlotHead};
-use crate::keys_file::{read_bounded, KEYS_FILE};
+use crate::keys_file::{ensure_not_wiping, read_bounded, KEYS_FILE, WIPE_MARKER};
 use crate::keys_v2::{self, HeaderV2, ParsedV2, RecoverySecret};
 use crate::leaves::{self, Directory, LeafState, Location, Place};
 use crate::record_crypto::RecordCipher;
@@ -321,26 +324,31 @@ fn write_in_place(vfs: &dyn Vfs, path: &Path, offset: usize, data: &[u8]) -> Res
     file.sync_data().map_err(io_error)
 }
 
-/// Überschreibt eine Schlüsseldatei mit Nullen und entfernt sie; fehlt sie, ist nichts zu tun.
+/// Überschreibt eine Schlüsseldatei mit Nullen und entfernt sie. Scheitert das Überschreiben,
+/// bleibt sie liegen: Entfernt ließe sie sich nie mehr überschreiben, und die Wiederholung meldete
+/// Erfolg (`B-320`). Fehlt sie, wird trotzdem das Verzeichnis synchronisiert: Ein früherer Lauf
+/// kann den Eintrag entfernt haben, ohne dass das dauerhaft ist, und `Ok` sagte dann mehr, als das
+/// Medium hält (`B-315`).
 fn wipe_file(vfs: &dyn Vfs, path: &Path, parent: &Path) -> Result<()> {
     if !vfs.exists(path)? {
+        if vfs.exists(parent)? {
+            vfs.sync_dir(parent)?;
+        }
         return Ok(());
     }
     let len = usize::try_from(vfs.len(path)?)
         .map_err(|_| CryptoError::InvalidLength("Schlüsseldatei".to_string()))?;
     // Stückweise: Die Länge stammt aus dem Verzeichnis und darf den Speicher nicht bestimmen.
     let zeros = vec![0u8; len.min(kdb::SLOT_LEN)];
-    let overwritten = (0..len).step_by(kdb::SLOT_LEN).try_for_each(|offset| {
+    (0..len).step_by(kdb::SLOT_LEN).try_for_each(|offset| {
         let chunk = zeros
             .get(..kdb::SLOT_LEN.min(len - offset))
             .ok_or(CryptoError::IntegrityViolation)?;
         write_in_place(vfs, path, offset, chunk)
-    });
-    let removed = vfs
-        .remove_file(path)
-        .and_then(|()| vfs.sync_dir(parent))
-        .map_err(CryptoError::from);
-    overwritten.and(removed)
+    })?;
+    vfs.remove_file(path)?;
+    vfs.sync_dir(parent)?;
+    Ok(())
 }
 
 /// Wie [`wipe_file`] für alle Dateien in `parent`, deren Name (auch als Temp-Datei `.{name}…`) mit
@@ -367,6 +375,7 @@ fn read_kdb(vfs: &dyn Vfs, path: &Path) -> Result<Vec<u8>> {
 }
 
 fn read_header(vfs: &dyn Vfs, dir: &Path) -> Result<ParsedV2> {
+    ensure_not_wiping(vfs, dir)?;
     let path = keys_path(dir);
     let missing = |found: &str| {
         CryptoError::Storage(ContextraError::UnsupportedStoreVersion {
@@ -403,9 +412,10 @@ pub enum KeysHeaderKind {
 /// Liest `keys.hdr` in `dir`; `None`, wenn es fehlt.
 ///
 /// # Errors
-/// `Crypto` bei beschädigter Datei, `UnsupportedStoreVersion` bei unbekannten Flags, `Storage`
-/// bei Lesefehlern.
+/// `Crypto` bei beschädigter Datei oder unvollständiger Vernichtung, `UnsupportedStoreVersion`
+/// bei unbekannten Flags, `Storage` bei Lesefehlern.
 pub fn inspect_keys_header(vfs: &dyn Vfs, dir: &Path) -> Result<Option<KeysHeaderKind>> {
+    ensure_not_wiping(vfs, dir)?;
     let path = keys_path(dir);
     if !vfs.exists(&path)? {
         return Ok(None);
@@ -451,6 +461,7 @@ impl SubjectKeyStore {
         unanchored: Option<NoAnchoredEpoch>,
     ) -> Result<Self> {
         params.validate_new_store()?;
+        ensure_not_wiping(&*vfs, dir)?;
         if vfs.exists(&keys_path(dir))? {
             return Err(CryptoError::InvalidInput(
                 "keys.hdr existiert bereits".to_string(),
@@ -480,7 +491,7 @@ impl SubjectKeyStore {
         if manifest_epoch != 0 {
             return Err(CryptoError::IntegrityViolation);
         }
-        let (bytes, parsed) = crate::keys_file::read_parsed(&*vfs, &keys_path(dir))?;
+        let (bytes, parsed) = crate::keys_file::read_parsed(&*vfs, dir)?;
         let store_dek = crate::keys_file::unwrap_with_passphrase(&bytes, &parsed, passphrase)?;
         Self::initialize(vfs, dir, ctx, passphrase, &parsed.params, &store_dek)
     }
@@ -1361,9 +1372,19 @@ impl SubjectKeyStore {
 
     /// Unterschreibt einen Löschnachweis dieses Stores.
     ///
+    /// Nach einem gescheiterten Schreibschritt wird nichts mehr unterschrieben: Welcher
+    /// Schlüsselstand auf dem Medium liegt, klärt erst erneutes Öffnen (`B-316`).
+    ///
     /// # Errors
-    /// `InvalidInput` bei fremder `store_id` oder unzulässigem Inhalt.
+    /// `InvalidInput` bei fremder `store_id`, einer noch nicht erreichten `key_epoch` oder
+    /// unzulässigem Inhalt; `Crypto`, wenn die Registratur gesperrt ist.
     pub fn sign_deletion_proof(&self, input: DeletionProofInput) -> Result<DeletionProofV4> {
+        self.ensure_writable()?;
+        if input.key_epoch > self.header.epoch_kek_id {
+            return Err(CryptoError::InvalidInput(
+                "Löschnachweis für eine noch nicht erreichte Schlüssel-Epoche".to_string(),
+            ));
+        }
         if input.store_id != self.ctx.store_id {
             return Err(CryptoError::InvalidInput(
                 "Löschnachweis für einen fremden Store".to_string(),
@@ -1384,18 +1405,31 @@ impl SubjectKeyStore {
     /// Überschreibt `keys.hdr` (alle Slots), die Wurzel und danach alle Blätter und Temp-Dateien
     /// mit Nullen und entfernt sie. Braucht keine Schlüssel und ist wiederholbar, setzt also auch
     /// eine unterbrochene Vernichtung fort. Auf SSD, CoW- und Journal-Dateisystemen können ältere
-    /// Kopien erhalten bleiben (`SPEC §9.2`).
+    /// Kopien erhalten bleiben (`SPEC §9.2`). Eine noch offene Registratur ist vorher zu schließen
+    /// ([`Self::emergency_wipe`]).
+    ///
+    /// Vor dem ersten Schritt entsteht die Sperrdatei `keys.wipe`; erst nach vollständigem Erfolg
+    /// verschwindet sie. Solange sie liegt, lehnt jedes Öffnen und Anlegen ab (`B-320`).
     ///
     /// # Errors
-    /// Der erste I/O-Fehler; die übrigen Schritte werden trotzdem ausgeführt.
+    /// `WipeIncomplete` mit dem ersten Fehler; die übrigen Schritte werden trotzdem ausgeführt.
+    /// Was sich nicht überschreiben ließ, bleibt für den nächsten Aufruf liegen.
     pub fn wipe_medium(vfs: &dyn Vfs, dir: &Path) -> Result<()> {
         let keys_dir = dir.join(KEYS_DIR);
+        let marker = dir.join(WIPE_MARKER);
+        // Scheitert die Sperre, wird trotzdem vernichtet; gelingt alles, fehlt sie nicht.
+        let marked = vfs.write_atomic_private(&marker, &[]);
         // Diese beiden zuerst: Ohne Epoch-KEK ist die Wurzel, ohne Wurzel jedes Blatt unlesbar.
         let header = wipe_file(vfs, &keys_path(dir), dir);
         let root = wipe_file(vfs, &kdb_path(dir), &keys_dir);
         let header_rest = wipe_matching(vfs, dir, KEYS_FILE);
         let leaves = wipe_matching(vfs, &keys_dir, SUBJECTS_STEM);
-        header.and(root).and(header_rest).and(leaves)
+        let wiped = header.and(root).and(header_rest).and(leaves);
+        let finished = wiped.and_then(|()| wipe_file(vfs, &marker, dir));
+        finished.map_err(|cause| CryptoError::WipeIncomplete {
+            locked: marked.is_ok(),
+            cause: Box::new(cause),
+        })
     }
 }
 

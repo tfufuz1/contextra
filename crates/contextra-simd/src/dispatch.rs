@@ -92,10 +92,10 @@ pub(crate) struct KernelSelection {
     pub u8_cos_backend: &'static str,
 }
 
-// SAFETY (alle Funktionszeigertypen): `unsafe`, weil der Kernel ein CPU-Feature voraussetzt.
-// `KernelTable` wird nur nach Laufzeit-Erkennung dieses Features befüllt.
+// SAFETY (alle Funktionszeigertypen): `unsafe` allein, weil der Kernel ein CPU-Feature
+// voraussetzt. `KernelTable` wird nur nach Laufzeit-Erkennung dieses Features befüllt.
 
-// SAFETY: siehe oben; der Kernel liest höchstens `min`-Länge aller vier Slices.
+// SAFETY: siehe oben; der Kernel liest höchstens die kürzeste Länge aller vier Slices.
 type EuclideanSqF32U8Fn = unsafe fn(&[f32], &[u8], &[f32], &[f32]) -> f32;
 // SAFETY: wie `EuclideanSqF32U8Fn`.
 type CosinePartsF32U8ScaledFn =
@@ -108,27 +108,27 @@ type CosinePartsU8U8ScaledFn =
 #[derive(Clone, Copy)]
 pub struct KernelTable {
     pub(crate) selection: KernelSelection,
-    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang (vom Aufrufer geprüft).
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub cosine_f32: unsafe fn(&[f32], &[f32]) -> f32,
-    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub euclidean_f32: unsafe fn(&[f32], &[f32]) -> f32,
-    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub dot_f32: unsafe fn(&[f32], &[f32]) -> f32,
-    // SAFETY: CPU-Feature erkannt; `b_bytes` hat mindestens `4 * a.len()` Bytes.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub cosine_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
-    // SAFETY: CPU-Feature erkannt; `b_bytes` hat mindestens `4 * a.len()` Bytes.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub euclidean_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
-    // SAFETY: CPU-Feature erkannt; `b_bytes` hat mindestens `4 * a.len()` Bytes.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub dot_f32_bytes: unsafe fn(&[f32], &[u8]) -> f32,
-    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub dot_u8: unsafe fn(&[u8], &[u8]) -> u32,
-    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub euclidean_sq_u8: unsafe fn(&[u8], &[u8]) -> u32,
-    // SAFETY: CPU-Feature erkannt; beide Slices gleich lang.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub cosine_parts_u8: unsafe fn(&[u8], &[u8]) -> CosineSimilarityPartsU8,
-    // SAFETY: CPU-Feature erkannt; alle fünf Slices gleich lang.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub batch_dot_u8_i8_x4: unsafe fn(&[i8], [&[u8]; 4], &mut [i32; 4]),
-    // SAFETY: CPU-Feature erkannt; alle fünf Slices gleich lang.
+    // SAFETY: CPU-Feature erkannt; liest nur den gemeinsamen Anfang.
     pub batch_dot_u8_u8_x4: unsafe fn(&[u8], [&[u8]; 4], &mut [u32; 4]),
     pub euclidean_sq_f32_u8: EuclideanSqF32U8Fn,
     pub cosine_parts_f32_u8_scaled: CosinePartsF32U8ScaledFn,
@@ -300,6 +300,167 @@ impl KernelTable {
     }
 }
 
+/// Längen zweier Eingaben, die gleich lang sein müssen.
+#[inline]
+fn same_len(left: usize, right: usize) -> Result<()> {
+    if left == right {
+        Ok(())
+    } else {
+        Err(SimdError::DimensionMismatch { left, right })
+    }
+}
+
+/// Ein Byte-Puffer muss mindestens `floats` Werte zu je vier Bytes enthalten; Überzähliges
+/// bleibt ungelesen.
+#[inline]
+fn enough_bytes(floats: usize, bytes: usize) -> Result<()> {
+    if bytes / 4 >= floats {
+        Ok(())
+    } else {
+        Err(SimdError::DimensionMismatch {
+            left: floats,
+            right: bytes / 4,
+        })
+    }
+}
+
+/// Sichere Aufrufe der Kerne: Die Längenprüfung und der `unsafe`-Aufruf stehen hier je einmal.
+///
+/// SAFETY-Invariante aller Methoden: Außerhalb der Tests entsteht eine `KernelTable` nur in
+/// `for_target` nach Erkennung der CPU-Merkmale ihrer Kerne. Die CPU-Merkmale sind die einzige
+/// Vorbedingung der Kerne; jeder begrenzt seine Zugriffe selbst auf den gemeinsamen Anfang
+/// seiner Eingaben. Die Längenprüfungen hier sind Fehlermeldung, keine Speichersicherheit.
+impl KernelTable {
+    #[inline]
+    fn cosine_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
+        same_len(a.len(), b.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.cosine_f32)(a, b) })
+    }
+
+    #[inline]
+    fn euclidean_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
+        same_len(a.len(), b.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.euclidean_f32)(a, b) })
+    }
+
+    #[inline]
+    fn dot_product_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
+        same_len(a.len(), b.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.dot_f32)(a, b) })
+    }
+
+    #[inline]
+    fn cosine_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
+        enough_bytes(a.len(), b_bytes.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.cosine_f32_bytes)(a, b_bytes) })
+    }
+
+    #[inline]
+    fn euclidean_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
+        enough_bytes(a.len(), b_bytes.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.euclidean_f32_bytes)(a, b_bytes) })
+    }
+
+    #[inline]
+    fn dot_product_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
+        enough_bytes(a.len(), b_bytes.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.dot_f32_bytes)(a, b_bytes) })
+    }
+
+    #[inline]
+    fn dot_product_u8(&self, a: &[u8], b: &[u8]) -> Result<u32> {
+        same_len(a.len(), b.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.dot_u8)(a, b) })
+    }
+
+    #[inline]
+    fn euclidean_distance_sq_u8(&self, a: &[u8], b: &[u8]) -> Result<u32> {
+        same_len(a.len(), b.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.euclidean_sq_u8)(a, b) })
+    }
+
+    #[inline]
+    fn cosine_similarity_parts_u8(&self, a: &[u8], b: &[u8]) -> Result<CosineSimilarityPartsU8> {
+        same_len(a.len(), b.len())?;
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        Ok(unsafe { (self.cosine_parts_u8)(a, b) })
+    }
+
+    #[inline]
+    fn batch_dot_u8_i8_x4(
+        &self,
+        query_i8: &[i8],
+        vecs_u8: [&[u8]; 4],
+        out_i32: &mut [i32; 4],
+    ) -> Result<()> {
+        for v in vecs_u8 {
+            same_len(query_i8.len(), v.len())?;
+        }
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        unsafe { (self.batch_dot_u8_i8_x4)(query_i8, vecs_u8, out_i32) };
+        Ok(())
+    }
+
+    #[inline]
+    fn batch_dot_u8_u8_x4(
+        &self,
+        query_u8: &[u8],
+        vecs_u8: [&[u8]; 4],
+        out_u32: &mut [u32; 4],
+    ) -> Result<()> {
+        for v in vecs_u8 {
+            same_len(query_u8.len(), v.len())?;
+        }
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        unsafe { (self.batch_dot_u8_u8_x4)(query_u8, vecs_u8, out_u32) };
+        Ok(())
+    }
+
+    #[inline]
+    fn cosine_parts_f32_u8_scaled(
+        &self,
+        query: &[f32],
+        code: &[u8],
+        inv_scales: &[f32],
+        mins: &[f32],
+    ) -> CosineSimilarityPartsF32U8 {
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        unsafe { (self.cosine_parts_f32_u8_scaled)(query, code, inv_scales, mins) }
+    }
+
+    #[inline]
+    fn cosine_parts_u8_u8_scaled(
+        &self,
+        a: &[u8],
+        b: &[u8],
+        inv_scales: &[f32],
+        mins: &[f32],
+    ) -> CosineSimilarityPartsF32U8 {
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        unsafe { (self.cosine_parts_u8_u8_scaled)(a, b, inv_scales, mins) }
+    }
+
+    #[inline]
+    fn euclidean_distance_sq_f32_u8(
+        &self,
+        a: &[f32],
+        b: &[u8],
+        alphas: &[f32],
+        mins: &[f32],
+    ) -> f32 {
+        // SAFETY: CPU-Merkmale laut Invariante des `impl`-Blocks.
+        unsafe { (self.euclidean_sq_f32_u8)(a, b, alphas, mins) }
+    }
+}
+
 #[cfg(feature = "std")]
 static KERNELS: std::sync::OnceLock<KernelTable> = std::sync::OnceLock::new();
 
@@ -309,6 +470,27 @@ fn kernel_table() -> &'static KernelTable {
     KERNELS.get_or_init(|| {
         KernelTable::for_target(detect_best_target()).unwrap_or_else(|_| KernelTable::scalar())
     })
+}
+
+/// Beste Befehlssatzstufe, die diese CPU meldet.
+fn detect_hardware() -> SimdTarget {
+    #[cfg(target_arch = "x86_64")]
+    {
+        #[cfg(feature = "simd-avx512")]
+        if is_x86_feature_detected!("avx512f") {
+            return SimdTarget::Avx512;
+        }
+        if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+            return SimdTarget::Avx2;
+        }
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return SimdTarget::Neon;
+    }
+
+    SimdTarget::Scalar
 }
 
 /// Detects the best supported SIMD target on the host CPU, with support for caching and env override.
@@ -323,51 +505,28 @@ pub fn detect_best_target() -> SimdTarget {
             {
                 return SimdTarget::Scalar;
             }
-
-            #[cfg(target_arch = "x86_64")]
-            {
-                #[cfg(feature = "simd-avx512")]
-                if is_x86_feature_detected!("avx512f") {
-                    return SimdTarget::Avx512;
-                }
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                    return SimdTarget::Avx2;
-                }
-            }
-
-            #[cfg(target_arch = "aarch64")]
-            {
-                if std::arch::is_aarch64_feature_detected!("neon") {
-                    return SimdTarget::Neon;
-                }
-            }
-
-            SimdTarget::Scalar
+            detect_hardware()
         })
     }
 
     #[cfg(not(feature = "std"))]
-    {
-        #[cfg(target_arch = "x86_64")]
-        {
-            #[cfg(feature = "simd-avx512")]
-            if is_x86_feature_detected!("avx512f") {
-                return SimdTarget::Avx512;
-            }
-            if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                return SimdTarget::Avx2;
-            }
-        }
+    detect_hardware()
+}
 
-        #[cfg(target_arch = "aarch64")]
-        {
-            if std::arch::is_aarch64_feature_detected!("neon") {
-                return SimdTarget::Neon;
-            }
-        }
-
-        SimdTarget::Scalar
+/// Führt `f` auf der Tabelle der freien Funktionen aus. `Err` gibt es nur, wenn ein Test ein
+/// Ziel erzwingt, das diese CPU nicht hat.
+#[inline]
+fn with_active<T>(f: impl FnOnce(&KernelTable) -> T) -> Result<T> {
+    #[cfg(test)]
+    if let Some(forced) = get_dispatch_override() {
+        return KernelTable::for_target(forced).map(|t| f(&t));
     }
+    #[cfg(feature = "std")]
+    {
+        Ok(f(kernel_table()))
+    }
+    #[cfg(not(feature = "std"))]
+    KernelTable::for_target(detect_best_target()).map(|t| f(&t))
 }
 
 impl Dispatcher {
@@ -411,111 +570,45 @@ impl Dispatcher {
     /// Computes cosine distance ($1.0 - \text{cosine\_similarity}$) between two `f32` vectors.
     #[inline]
     pub fn cosine_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.cosine_f32)(a, b) })
+        self.resolve_table()?.cosine_distance(a, b)
     }
 
     /// Computes Euclidean distance ($\|a - b\|_2$) between two `f32` vectors.
     #[inline]
     pub fn euclidean_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.euclidean_f32)(a, b) })
+        self.resolve_table()?.euclidean_distance(a, b)
     }
 
     /// Computes dot product distance (negated dot product $-a \cdot b$) between two `f32` vectors.
     #[inline]
     pub fn dot_product_distance(&self, a: &[f32], b: &[f32]) -> Result<f32> {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.dot_f32)(a, b) })
+        self.resolve_table()?.dot_product_distance(a, b)
     }
 
     /// Computes cosine distance between an `f32` slice and raw little-endian `f32` byte slice.
     #[inline]
     pub fn cosine_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
-            left: a.len(),
-            right: b_bytes.len() / 4,
-        })?;
-        if b_bytes.len() < required_bytes {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b_bytes.len() / 4,
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.cosine_f32_bytes)(a, b_bytes) })
+        self.resolve_table()?.cosine_distance_f32_bytes(a, b_bytes)
     }
 
     /// Computes Euclidean distance between an `f32` slice and raw little-endian `f32` byte slice.
     #[inline]
     pub fn euclidean_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
-            left: a.len(),
-            right: b_bytes.len() / 4,
-        })?;
-        if b_bytes.len() < required_bytes {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b_bytes.len() / 4,
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.euclidean_f32_bytes)(a, b_bytes) })
+        self.resolve_table()?
+            .euclidean_distance_f32_bytes(a, b_bytes)
     }
 
     /// Computes dot product distance between an `f32` slice and raw little-endian `f32` byte slice.
     #[inline]
     pub fn dot_product_distance_f32_bytes(&self, a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
-            left: a.len(),
-            right: b_bytes.len() / 4,
-        })?;
-        if b_bytes.len() < required_bytes {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b_bytes.len() / 4,
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.dot_f32_bytes)(a, b_bytes) })
+        self.resolve_table()?
+            .dot_product_distance_f32_bytes(a, b_bytes)
     }
 
     /// Computes integer dot product between two `u8` byte slices.
     #[inline]
     pub fn dot_product_u8(&self, a: &[u8], b: &[u8]) -> Result<u32> {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.dot_u8)(a, b) })
+        self.resolve_table()?.dot_product_u8(a, b)
     }
 
     /// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × i8 -> i32` (B-252).
@@ -526,19 +619,8 @@ impl Dispatcher {
         vecs_u8: [&[u8]; 4],
         out_i32: &mut [i32; 4],
     ) -> Result<()> {
-        let qlen = query_i8.len();
-        for v in vecs_u8 {
-            if v.len() != qlen {
-                return Err(SimdError::DimensionMismatch {
-                    left: qlen,
-                    right: v.len(),
-                });
-            }
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Alle fünf Slices haben identische Länge; `KernelTable` hält nur geprüfte Kernel.
-        unsafe { (table.batch_dot_u8_i8_x4)(query_i8, vecs_u8, out_i32) };
-        Ok(())
+        self.resolve_table()?
+            .batch_dot_u8_i8_x4(query_i8, vecs_u8, out_i32)
     }
 
     /// Exaktes 4-Vektor-Batch-Skalarprodukt `u8 × u8 -> u32` (V-04).
@@ -549,19 +631,8 @@ impl Dispatcher {
         vecs_u8: [&[u8]; 4],
         out_u32: &mut [u32; 4],
     ) -> Result<()> {
-        let qlen = query_u8.len();
-        for v in vecs_u8 {
-            if v.len() != qlen {
-                return Err(SimdError::DimensionMismatch {
-                    left: qlen,
-                    right: v.len(),
-                });
-            }
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Alle fünf Slices haben identische Länge; `KernelTable` hält nur geprüfte Kernel.
-        unsafe { (table.batch_dot_u8_u8_x4)(query_u8, vecs_u8, out_u32) };
-        Ok(())
+        self.resolve_table()?
+            .batch_dot_u8_u8_x4(query_u8, vecs_u8, out_u32)
     }
 
     /// Vektorisierte Kosinus-Komponenten (`f32` vs. pro-Dimension dequantisierte `u8`, V-04).
@@ -573,9 +644,9 @@ impl Dispatcher {
         inv_scales: &[f32],
         mins: &[f32],
     ) -> Result<CosineSimilarityPartsF32U8> {
-        let table = self.resolve_table()?;
-        // SAFETY: `KernelTable` hält nur geprüfte Kernel; Kernel beschränken sich auf `min`-Länge.
-        Ok(unsafe { (table.cosine_parts_f32_u8_scaled)(query, code, inv_scales, mins) })
+        Ok(self
+            .resolve_table()?
+            .cosine_parts_f32_u8_scaled(query, code, inv_scales, mins))
     }
 
     /// Vektorisierte Kosinus-Komponenten zwischen zwei pro-Dimension dequantisierten `u8`-Codes (V-04).
@@ -587,9 +658,9 @@ impl Dispatcher {
         inv_scales: &[f32],
         mins: &[f32],
     ) -> Result<CosineSimilarityPartsF32U8> {
-        let table = self.resolve_table()?;
-        // SAFETY: `KernelTable` hält nur geprüfte Kernel; Kernel beschränken sich auf `min`-Länge.
-        Ok(unsafe { (table.cosine_parts_u8_u8_scaled)(a, b, inv_scales, mins) })
+        Ok(self
+            .resolve_table()?
+            .cosine_parts_u8_u8_scaled(a, b, inv_scales, mins))
     }
 
     /// Vektorisierte quadrierte euklidische Distanz `f32` vs. SQ8-dequantisierte `u8` (B-252).
@@ -601,23 +672,15 @@ impl Dispatcher {
         alphas: &[f32],
         mins: &[f32],
     ) -> Result<f32> {
-        let table = self.resolve_table()?;
-        // SAFETY: `KernelTable` hält nur geprüfte Kernel; Kernel beschränken sich auf `min`-Länge.
-        Ok(unsafe { (table.euclidean_sq_f32_u8)(a, b, alphas, mins) })
+        Ok(self
+            .resolve_table()?
+            .euclidean_distance_sq_f32_u8(a, b, alphas, mins))
     }
 
     /// Computes squared Euclidean distance ($\|a - b\|_2^2$) between two `u8` byte slices.
     #[inline]
     pub fn euclidean_distance_sq_u8(&self, a: &[u8], b: &[u8]) -> Result<u32> {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.euclidean_sq_u8)(a, b) })
+        self.resolve_table()?.euclidean_distance_sq_u8(a, b)
     }
 
     /// Computes cosine similarity component parts (dot product, norm_a_sq, norm_b_sq) for two `u8` byte slices.
@@ -627,15 +690,7 @@ impl Dispatcher {
         a: &[u8],
         b: &[u8],
     ) -> Result<CosineSimilarityPartsU8> {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        let table = self.resolve_table()?;
-        // SAFETY: Slice lengths `a` and `b` are validated equal above, and `KernelTable` only holds CPU-verified kernels.
-        Ok(unsafe { (table.cosine_parts_u8)(a, b) })
+        self.resolve_table()?.cosine_similarity_parts_u8(a, b)
     }
 }
 
@@ -649,49 +704,17 @@ pub fn batch_dot_u8_i8_x4(
     vecs_u8: [&[u8]; 4],
     out_i32: &mut [i32; 4],
 ) -> Result<()> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).batch_dot_u8_i8_x4(query_i8, vecs_u8, out_i32);
-    }
-    #[cfg(feature = "std")]
-    {
-        let qlen = query_i8.len();
-        for v in vecs_u8 {
-            if v.len() != qlen {
-                return Err(SimdError::DimensionMismatch {
-                    left: qlen,
-                    right: v.len(),
-                });
-            }
-        }
-        // SAFETY: Alle fünf Slices haben gleiche Länge; `kernel_table()` prüft CPU-Features bei Init.
-        unsafe { (kernel_table().batch_dot_u8_i8_x4)(query_i8, vecs_u8, out_i32) };
-        Ok(())
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().batch_dot_u8_i8_x4(query_i8, vecs_u8, out_i32)
+    with_active(|t| t.batch_dot_u8_i8_x4(query_i8, vecs_u8, out_i32))?
 }
 
 /// Vektorisierte quadrierte euklidische Distanz `f32` vs. SQ8-dequantisierte `u8` (B-252).
 ///
-/// Nutzt per Laufzeit-Dispatch AVX2+FMA, NEON oder die skalare Referenz (`zip`-Semantik
+/// Nutzt per Laufzeit-Dispatch AVX-512, AVX2+FMA, NEON oder die skalare Referenz (`zip`-Semantik
 /// auf der kürzesten Slice-Länge).
 #[inline]
 pub fn euclidean_distance_sq_f32_u8(a: &[f32], b: &[u8], alphas: &[f32], mins: &[f32]) -> f32 {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced)
-            .euclidean_distance_sq_f32_u8(a, b, alphas, mins)
-            .unwrap_or_else(|_| scalar::euclidean_distance_sq_f32_u8(a, b, alphas, mins));
-    }
-    #[cfg(feature = "std")]
-    {
-        // SAFETY: `kernel_table()` prüft CPU-Features bei Init; Kernel beschränken sich auf `min`-Länge.
-        unsafe { (kernel_table().euclidean_sq_f32_u8)(a, b, alphas, mins) }
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto()
-        .euclidean_distance_sq_f32_u8(a, b, alphas, mins)
+    // Fehlschlagen kann nur ein in Tests erzwungenes Ziel, das diese CPU nicht hat.
+    with_active(|t| t.euclidean_distance_sq_f32_u8(a, b, alphas, mins))
         .unwrap_or_else(|_| scalar::euclidean_distance_sq_f32_u8(a, b, alphas, mins))
 }
 
@@ -704,27 +727,7 @@ pub fn batch_dot_u8_u8_x4(
     vecs_u8: [&[u8]; 4],
     out_u32: &mut [u32; 4],
 ) -> Result<()> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).batch_dot_u8_u8_x4(query_u8, vecs_u8, out_u32);
-    }
-    #[cfg(feature = "std")]
-    {
-        let qlen = query_u8.len();
-        for v in vecs_u8 {
-            if v.len() != qlen {
-                return Err(SimdError::DimensionMismatch {
-                    left: qlen,
-                    right: v.len(),
-                });
-            }
-        }
-        // SAFETY: Alle fünf Slices haben gleiche Länge; `kernel_table()` prüft CPU-Features bei Init.
-        unsafe { (kernel_table().batch_dot_u8_u8_x4)(query_u8, vecs_u8, out_u32) };
-        Ok(())
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().batch_dot_u8_u8_x4(query_u8, vecs_u8, out_u32)
+    with_active(|t| t.batch_dot_u8_u8_x4(query_u8, vecs_u8, out_u32))?
 }
 
 /// Vektorisierte Kosinus-Komponenten (`f32` vs. pro-Dimension dequantisierte `u8`, V-04).
@@ -735,25 +738,10 @@ pub fn cosine_parts_f32_u8_scaled(
     inv_scales: &[f32],
     mins: &[f32],
 ) -> CosineSimilarityPartsF32U8 {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced)
-            .cosine_parts_f32_u8_scaled(query, code, inv_scales, mins)
-            .unwrap_or_else(|_| {
-                scalar::cosine_parts_f32_u8_scaled_scalar(query, code, inv_scales, mins)
-            });
-    }
-    #[cfg(feature = "std")]
-    {
-        // SAFETY: `kernel_table()` prüft CPU-Features bei Init; Kernel beschränken sich auf `min`-Länge.
-        unsafe { (kernel_table().cosine_parts_f32_u8_scaled)(query, code, inv_scales, mins) }
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto()
-        .cosine_parts_f32_u8_scaled(query, code, inv_scales, mins)
-        .unwrap_or_else(|_| {
-            scalar::cosine_parts_f32_u8_scaled_scalar(query, code, inv_scales, mins)
-        })
+    // Fehlschlagen kann nur ein in Tests erzwungenes Ziel, das diese CPU nicht hat.
+    with_active(|t| t.cosine_parts_f32_u8_scaled(query, code, inv_scales, mins)).unwrap_or_else(
+        |_| scalar::cosine_parts_f32_u8_scaled_scalar(query, code, inv_scales, mins),
+    )
 }
 
 /// Vektorisierte Kosinus-Komponenten zwischen zwei pro-Dimension dequantisierten `u8`-Codes (V-04).
@@ -764,20 +752,8 @@ pub fn cosine_parts_u8_u8_scaled(
     inv_scales: &[f32],
     mins: &[f32],
 ) -> CosineSimilarityPartsF32U8 {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced)
-            .cosine_parts_u8_u8_scaled(a, b, inv_scales, mins)
-            .unwrap_or_else(|_| scalar::cosine_parts_u8_u8_scaled_scalar(a, b, inv_scales, mins));
-    }
-    #[cfg(feature = "std")]
-    {
-        // SAFETY: `kernel_table()` prüft CPU-Features bei Init; Kernel beschränken sich auf `min`-Länge.
-        unsafe { (kernel_table().cosine_parts_u8_u8_scaled)(a, b, inv_scales, mins) }
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto()
-        .cosine_parts_u8_u8_scaled(a, b, inv_scales, mins)
+    // Fehlschlagen kann nur ein in Tests erzwungenes Ziel, das diese CPU nicht hat.
+    with_active(|t| t.cosine_parts_u8_u8_scaled(a, b, inv_scales, mins))
         .unwrap_or_else(|_| scalar::cosine_parts_u8_u8_scaled_scalar(a, b, inv_scales, mins))
 }
 
@@ -806,23 +782,7 @@ pub fn cosine_parts_u8_u8_scaled(
 /// Requires runtime detection of `avx512f` or `avx2`+`fma` on `x86_64`, or `neon` on `aarch64`.
 #[inline]
 pub fn cosine_distance(a: &[f32], b: &[f32]) -> Result<f32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).cosine_distance(a, b);
-    }
-    #[cfg(feature = "std")]
-    {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
-        Ok(unsafe { (kernel_table().cosine_f32)(a, b) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().cosine_distance(a, b)
+    with_active(|t| t.cosine_distance(a, b))?
 }
 
 // ANCHOR[contextra-simd:DISP-EUCLIDEAN-F32]
@@ -849,23 +809,7 @@ pub fn cosine_distance(a: &[f32], b: &[f32]) -> Result<f32> {
 /// Requires runtime detection of `avx512f` or `avx2`+`fma` on `x86_64`, or `neon` on `aarch64`.
 #[inline]
 pub fn euclidean_distance(a: &[f32], b: &[f32]) -> Result<f32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).euclidean_distance(a, b);
-    }
-    #[cfg(feature = "std")]
-    {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
-        Ok(unsafe { (kernel_table().euclidean_f32)(a, b) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().euclidean_distance(a, b)
+    with_active(|t| t.euclidean_distance(a, b))?
 }
 
 // ANCHOR[contextra-simd:DISP-DOT-F32]
@@ -892,23 +836,7 @@ pub fn euclidean_distance(a: &[f32], b: &[f32]) -> Result<f32> {
 /// Requires runtime detection of `avx512f` or `avx2`+`fma` on `x86_64`, or `neon` on `aarch64`.
 #[inline]
 pub fn dot_product_distance(a: &[f32], b: &[f32]) -> Result<f32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).dot_product_distance(a, b);
-    }
-    #[cfg(feature = "std")]
-    {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
-        Ok(unsafe { (kernel_table().dot_f32)(a, b) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().dot_product_distance(a, b)
+    with_active(|t| t.dot_product_distance(a, b))?
 }
 
 // ANCHOR[contextra-simd:DISP-COSINE-F32-BYTES]
@@ -935,27 +863,7 @@ pub fn dot_product_distance(a: &[f32], b: &[f32]) -> Result<f32> {
 /// Requires runtime detection of `avx512f` or `avx2`+`fma` on `x86_64`.
 #[inline]
 pub fn cosine_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).cosine_distance_f32_bytes(a, b_bytes);
-    }
-    #[cfg(feature = "std")]
-    {
-        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
-            left: a.len(),
-            right: b_bytes.len() / 4,
-        })?;
-        if b_bytes.len() < required_bytes {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b_bytes.len() / 4,
-            });
-        }
-        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes and `kernel_table()` verified CPU features.
-        Ok(unsafe { (kernel_table().cosine_f32_bytes)(a, b_bytes) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().cosine_distance_f32_bytes(a, b_bytes)
+    with_active(|t| t.cosine_distance_f32_bytes(a, b_bytes))?
 }
 
 // ANCHOR[contextra-simd:DISP-EUCLIDEAN-F32-BYTES]
@@ -982,27 +890,7 @@ pub fn cosine_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
 /// Requires runtime detection of `avx512f` or `avx2`+`fma` on `x86_64`.
 #[inline]
 pub fn euclidean_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).euclidean_distance_f32_bytes(a, b_bytes);
-    }
-    #[cfg(feature = "std")]
-    {
-        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
-            left: a.len(),
-            right: b_bytes.len() / 4,
-        })?;
-        if b_bytes.len() < required_bytes {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b_bytes.len() / 4,
-            });
-        }
-        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes and `kernel_table()` verified CPU features.
-        Ok(unsafe { (kernel_table().euclidean_f32_bytes)(a, b_bytes) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().euclidean_distance_f32_bytes(a, b_bytes)
+    with_active(|t| t.euclidean_distance_f32_bytes(a, b_bytes))?
 }
 
 // ANCHOR[contextra-simd:DISP-DOT-F32-BYTES]
@@ -1029,27 +917,7 @@ pub fn euclidean_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
 /// Requires runtime detection of `avx512f` or `avx2`+`fma` on `x86_64`.
 #[inline]
 pub fn dot_product_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).dot_product_distance_f32_bytes(a, b_bytes);
-    }
-    #[cfg(feature = "std")]
-    {
-        let required_bytes = a.len().checked_mul(4).ok_or(SimdError::DimensionMismatch {
-            left: a.len(),
-            right: b_bytes.len() / 4,
-        })?;
-        if b_bytes.len() < required_bytes {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b_bytes.len() / 4,
-            });
-        }
-        // SAFETY: `b_bytes` has at least `a.len() * 4` bytes and `kernel_table()` verified CPU features.
-        Ok(unsafe { (kernel_table().dot_f32_bytes)(a, b_bytes) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().dot_product_distance_f32_bytes(a, b_bytes)
+    with_active(|t| t.dot_product_distance_f32_bytes(a, b_bytes))?
 }
 
 // ANCHOR[contextra-simd:DISP-DOT-U8]
@@ -1061,7 +929,7 @@ pub fn dot_product_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> 
 ///
 /// # Semantics
 ///
-/// Calculates $\sum_{i=0}^{N-1} a_i b_i$ using 32-bit unsigned accumulation to prevent integer overflow.
+/// Calculates $\sum_{i=0}^{N-1} a_i b_i$ modulo $2^{32}$; exact for up to 66 051 elements.
 ///
 /// # Errors
 ///
@@ -1077,23 +945,7 @@ pub fn dot_product_distance_f32_bytes(a: &[f32], b_bytes: &[u8]) -> Result<f32> 
 /// Requires runtime detection of `avx512f`+`avx512bw`+`avx512vnni` or `avx2` on `x86_64`.
 #[inline]
 pub fn dot_product_u8(a: &[u8], b: &[u8]) -> Result<u32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).dot_product_u8(a, b);
-    }
-    #[cfg(feature = "std")]
-    {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
-        Ok(unsafe { (kernel_table().dot_u8)(a, b) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().dot_product_u8(a, b)
+    with_active(|t| t.dot_product_u8(a, b))?
 }
 
 // ANCHOR[contextra-simd:DISP-EUCLIDEAN-SQ-U8]
@@ -1120,23 +972,7 @@ pub fn dot_product_u8(a: &[u8], b: &[u8]) -> Result<u32> {
 /// Requires runtime detection of `avx512f`+`avx512bw` or `avx2` on `x86_64`.
 #[inline]
 pub fn euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> Result<u32> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).euclidean_distance_sq_u8(a, b);
-    }
-    #[cfg(feature = "std")]
-    {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
-        Ok(unsafe { (kernel_table().euclidean_sq_u8)(a, b) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().euclidean_distance_sq_u8(a, b)
+    with_active(|t| t.euclidean_distance_sq_u8(a, b))?
 }
 
 // ANCHOR[contextra-simd:DISP-COSINE-PARTS-U8]
@@ -1164,23 +1000,7 @@ pub fn euclidean_distance_sq_u8(a: &[u8], b: &[u8]) -> Result<u32> {
 /// Requires runtime detection of `avx512f`+`avx512bw`+`avx512vnni` or `avx2` on `x86_64`.
 #[inline]
 pub fn cosine_similarity_parts_u8(a: &[u8], b: &[u8]) -> Result<CosineSimilarityPartsU8> {
-    #[cfg(test)]
-    if let Some(forced) = get_dispatch_override() {
-        return Dispatcher::new(forced).cosine_similarity_parts_u8(a, b);
-    }
-    #[cfg(feature = "std")]
-    {
-        if a.len() != b.len() {
-            return Err(SimdError::DimensionMismatch {
-                left: a.len(),
-                right: b.len(),
-            });
-        }
-        // SAFETY: Slice lengths match and `kernel_table()` verified CPU features at init.
-        Ok(unsafe { (kernel_table().cosine_parts_u8)(a, b) })
-    }
-    #[cfg(not(feature = "std"))]
-    Dispatcher::auto().cosine_similarity_parts_u8(a, b)
+    with_active(|t| t.cosine_similarity_parts_u8(a, b))?
 }
 
 #[cfg(test)]
@@ -1886,6 +1706,164 @@ mod tests {
                     parts_near(&x.0, &y.0) && parts_near(&x.1, &y.1) && near(x.2, y.2),
                     "{name} len={len}: {x:?} {y:?}"
                 );
+            }
+        }
+    }
+
+    /// Ausführbare Tabellen samt Skalarreferenz, für Verträge, die auch für diese gelten.
+    fn tables_with_scalar(test: &str) -> Vec<(&'static str, KernelTable)> {
+        let mut tables = vec![("scalar", KernelTable::scalar())];
+        tables.extend(
+            executable_tables(test)
+                .into_iter()
+                .map(|(name, _, table)| (name, table)),
+        );
+        tables
+    }
+
+    /// B-259: Die einzige Vorbedingung eines Kerns ist das CPU-Merkmal. Bei ungleichen Längen
+    /// liest er nur den gemeinsamen Anfang. Die kurze Seite liegt jeweils in einem größeren
+    /// Puffer mit auffälligen Werten, damit ein Zugriff darüber hinaus das Ergebnis verfälscht.
+    #[test]
+    #[allow(clippy::cast_precision_loss, clippy::indexing_slicing)]
+    fn every_kernel_reads_only_the_common_prefix() {
+        let near = |x: f32, y: f32| (x - y).abs() <= 1e-4 * x.abs().max(1.0);
+        let long: Vec<f32> = (0..96).map(|i| (i as f32 * 0.31).sin()).collect();
+        let other: Vec<f32> = (0..96).map(|i| (i as f32 * 0.17).cos()).collect();
+        let reference = KernelTable::scalar();
+        for (name, table) in tables_with_scalar("every_kernel_reads_only_the_common_prefix") {
+            for short in [0usize, 1, 3, 7, 8, 15, 16, 31, 33, 64] {
+                let mut padded = other.clone();
+                padded[short..].fill(1000.0);
+                let bytes: Vec<u8> = padded.iter().flat_map(|x| x.to_le_bytes()).collect();
+                let (b, a) = (&padded[..short], &long[..]);
+                // Ein angebrochenes Wort (`+ 3`) zählt nicht.
+                let b_bytes = &bytes[..short * 4 + 3];
+
+                for (kernel, x, y) in [
+                    ("cos", a, b),
+                    ("cos'", b, a),
+                    ("euc", a, b),
+                    ("euc'", b, a),
+                    ("dot", a, b),
+                    ("dot'", b, a),
+                ] {
+                    let pick = |t: &KernelTable| match kernel.trim_end_matches('\'') {
+                        "cos" => t.cosine_f32,
+                        "euc" => t.euclidean_f32,
+                        _ => t.dot_f32,
+                    };
+                    // SAFETY: Die Tabelle ist hier ausführbar.
+                    let got = unsafe { pick(&table)(x, y) };
+                    // SAFETY: Skalar, ohne Vorbedingung.
+                    let want = unsafe { pick(&reference)(&x[..short], &y[..short]) };
+                    assert!(
+                        near(got, want),
+                        "{name} {kernel} {short}: {got} statt {want}"
+                    );
+                }
+
+                for (kernel, pick) in [
+                    (
+                        "cos_bytes",
+                        (|t| t.cosine_f32_bytes) as fn(&KernelTable) -> _,
+                    ),
+                    ("euc_bytes", |t| t.euclidean_f32_bytes),
+                    ("dot_bytes", |t| t.dot_f32_bytes),
+                ] {
+                    // SAFETY: Die Tabelle ist hier ausführbar.
+                    let got: f32 = unsafe { pick(&table)(a, b_bytes) };
+                    // SAFETY: Skalar, ohne Vorbedingung.
+                    let want: f32 = unsafe { pick(&reference)(&a[..short], b_bytes) };
+                    assert!(
+                        near(got, want),
+                        "{name} {kernel} {short}: {got} statt {want}"
+                    );
+                }
+
+                let u: Vec<u8> = (0..=255).cycle().take(96).collect();
+                let mut v: Vec<u8> = u.iter().map(|x| x.wrapping_mul(7)).collect();
+                v[short..].fill(255);
+                let (cut_u, cut_v) = (&u[..short], &v[..short]);
+                // SAFETY: Die Tabelle ist hier ausführbar.
+                unsafe {
+                    assert_eq!((table.dot_u8)(&u, cut_v), (reference.dot_u8)(cut_u, cut_v));
+                    assert_eq!(
+                        (table.euclidean_sq_u8)(cut_v, &u),
+                        (reference.euclidean_sq_u8)(cut_v, cut_u)
+                    );
+                    assert_eq!(
+                        (table.cosine_parts_u8)(&u, cut_v),
+                        (reference.cosine_parts_u8)(cut_u, cut_v)
+                    );
+                    let (mut got, mut want) = ([1u32; 4], [2u32; 4]);
+                    (table.batch_dot_u8_u8_x4)(&u, [cut_v, &v, &v, &v], &mut got);
+                    (reference.batch_dot_u8_u8_x4)(cut_u, [cut_v; 4], &mut want);
+                    assert_eq!(got, want, "{name} u8x4 {short}");
+                    let q: Vec<i8> = u.iter().map(|x| x.cast_signed()).collect();
+                    let (mut got, mut want) = ([1i32; 4], [2i32; 4]);
+                    (table.batch_dot_u8_i8_x4)(&q, [&v, &v, cut_v, &v], &mut got);
+                    (reference.batch_dot_u8_i8_x4)(&q[..short], [cut_v; 4], &mut want);
+                    assert_eq!(got, want, "{name} i8x4 {short}");
+
+                    let got = (table.euclidean_sq_f32_u8)(a, cut_u, &long, &other);
+                    let want = (reference.euclidean_sq_f32_u8)(
+                        &a[..short],
+                        cut_u,
+                        &long[..short],
+                        &other[..short],
+                    );
+                    assert!(near(got, want), "{name} sq_f32_u8 {short}");
+                    let got = (table.cosine_parts_f32_u8_scaled)(a, cut_u, &long, &other);
+                    let want = (reference.cosine_parts_f32_u8_scaled)(
+                        &a[..short],
+                        cut_u,
+                        &long[..short],
+                        &other[..short],
+                    );
+                    assert!(near(got.dot, want.dot) && near(got.norm_b_sq, want.norm_b_sq));
+                    let got = (table.cosine_parts_u8_u8_scaled)(&u, cut_v, &long, &other);
+                    let want = (reference.cosine_parts_u8_u8_scaled)(
+                        cut_u,
+                        cut_v,
+                        &long[..short],
+                        &other[..short],
+                    );
+                    assert!(near(got.dot, want.dot) && near(got.norm_a_sq, want.norm_a_sq));
+                }
+            }
+        }
+    }
+
+    /// B-255: Jenseits von 66 051 Elementen läuft die Summe auf jedem Befehlssatz gleich um,
+    /// ohne Panik (Release prüft Überläufe).
+    #[test]
+    #[cfg_attr(miri, ignore = "zu langsam")]
+    #[allow(clippy::cast_possible_truncation)]
+    fn integer_kernels_wrap_identically_beyond_u32() {
+        const LEN: usize = 70_001;
+        let max = vec![255u8; LEN];
+        let zero = vec![0u8; LEN];
+        let want = (255u64 * 255 * LEN as u64) as u32;
+        let query = vec![127i8; LEN];
+        let want_i8 = ((255u64 * 127 * LEN as u64) as u32).cast_signed();
+        for (name, table) in tables_with_scalar("integer_kernels_wrap_identically_beyond_u32") {
+            // SAFETY: Die Tabelle ist hier ausführbar.
+            unsafe {
+                assert_eq!((table.dot_u8)(&max, &max), want, "{name} dot");
+                assert_eq!((table.euclidean_sq_u8)(&max, &zero), want, "{name} euc");
+                let parts = (table.cosine_parts_u8)(&max, &max);
+                assert_eq!(
+                    (parts.dot, parts.norm_a_sq, parts.norm_b_sq),
+                    (want, want, want),
+                    "{name} parts"
+                );
+                let mut out = [0u32; 4];
+                (table.batch_dot_u8_u8_x4)(&max, [&max; 4], &mut out);
+                assert_eq!(out, [want; 4], "{name} u8x4");
+                let mut out = [0i32; 4];
+                (table.batch_dot_u8_i8_x4)(&query, [&max; 4], &mut out);
+                assert_eq!(out, [want_i8; 4], "{name} i8x4");
             }
         }
     }

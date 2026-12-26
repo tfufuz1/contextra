@@ -274,7 +274,7 @@ pub(crate) async fn drive_job(
 }
 
 /// Treibt einen angenommenen Auftrag bis `Gated` und anschließend über `destroy_keys` bis
-/// `KeysDestroyed` und stoppt dort (`L-7`).
+/// `KeysDestroyed` und stoppt dort (`L-7`, `AP5`).
 ///
 /// Ruft weder `purge_and_seal` noch `complete` auf: Es entsteht weder `Purged` noch ein
 /// [`contextra_crypto::DeletionProofV4`]. Der Auftrag bleibt im Journal offen, bis ein
@@ -283,7 +283,6 @@ pub(crate) async fn drive_job(
 /// # Fehler
 /// `DurabilityOutcomeUnknown`, solange ein vorübergehender Fehler oder Abbruch den Fortschritt
 /// aufhält, sonst Journal-, I/O- und Zustandsfehler.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn drive_job_until_crypto_erased(
     storage: &LsmStorage,
     id: ErasureId,
@@ -301,6 +300,15 @@ pub(crate) async fn drive_job_until_crypto_erased(
             }
             ErasureState::Gated | ErasureState::KeysDestroying => {
                 return kernel.destroy_keys(id).await.map_err(open_job_error);
+            }
+            ErasureState::Purging
+            | ErasureState::Verifying
+            | ErasureState::Sealed
+            | ErasureState::Completed
+            | ErasureState::Failed { gated: true, .. }
+            | ErasureState::Quarantined { .. } => {
+                // `destroy_keys` wurde bereits vor dem Eintritt in die Bereinigung abgeschlossen.
+                return Ok(0);
             }
             _ => return Err(ErasureError::InvalidTransition.into()),
         }

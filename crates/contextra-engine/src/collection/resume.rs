@@ -717,6 +717,20 @@ impl CollectionHandle {
         Ok(intents)
     }
 
+    /// Manifestschlüssel aller offenen Journal-Aufträge dieser Collection.
+    pub(super) fn open_job_manifest_keys(&self) -> BTreeSet<Bytes> {
+        self.storage
+            .erasure_kernel()
+            .open_jobs()
+            .iter()
+            .flat_map(manifest_keys_of)
+            .filter(|key| {
+                matches!(decode_manifest_key(key),
+                    Some((tenant, col, _)) if tenant == self.tenant && col == self.col)
+            })
+            .collect()
+    }
+
     async fn pending_documents(&self) -> Result<usize> {
         let mut count = 0usize;
         let mut cursor = None;
@@ -1774,5 +1788,430 @@ mod tests {
             verified.claim().guarantee_flags & GUARANTEE_CRYPTO_ERASED,
             0
         );
+    }
+
+    /// `B-734`: Neustart nach `destroy_keys` vor `begin_purge`/Compaction — `Engine::open`
+    /// überspringt den widerrufenen retired Datensatz kontrolliert, das Dokument bleibt
+    /// unsichtbar und `resume_erasures()` vollendet bis `Purged` mit gültigem `DeletionProofV4`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn b734_neustart_nach_destroy_keys_vor_compaction_oeffnet_und_beendet_loeschung() {
+        const PASS: &str = "b734-restart-after-destroy-keys-pass";
+
+        let dir = tempfile::tempdir().unwrap();
+        let name = CollectionName::try_new("default").unwrap();
+        let doc_a = DocKey::try_new(b"b734-ziel-a".to_vec()).unwrap();
+        let doc_b = DocKey::try_new(b"b734-nachbar-b".to_vec()).unwrap();
+
+        let (store_id, vk) = {
+            let engine =
+                Engine::open(EngineConfig::at_path(dir.path()).with_passphrase(PASS.into()))
+                    .await
+                    .unwrap();
+            engine.resume_erasures().await.unwrap();
+            assert!(engine.supports_crypto_erased());
+            let store_id = engine.store_id();
+            let vk = engine.proof_verifying_key().await.unwrap();
+
+            let col = engine
+                .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+                .await
+                .unwrap();
+            // Zwei Fassungen von `doc_a`, damit neben dem aktuellen Slot auch ein bereits
+            // retirter Alt-Slot unter demselben widerrufenen DEK im Store liegt.
+            col.insert(test_write(
+                &name,
+                "b734-ziel-a",
+                "erste fassung b734 kanarie",
+                "mem://b734-a",
+            ))
+            .await
+            .unwrap();
+            col.upsert(test_write(
+                &name,
+                "b734-ziel-a",
+                "zweite fassung b734 kanarie",
+                "mem://b734-a",
+            ))
+            .await
+            .unwrap();
+            col.insert(test_write(
+                &name,
+                "b734-nachbar-b",
+                "nachbar b734 bleibt erhalten",
+                "mem://b734-b",
+            ))
+            .await
+            .unwrap();
+
+            // Retire + accept_job_with_keys + publish_gate + destroy_keys OHNE begin_purge/Compaction.
+            let _run = col.erasure.run.lock().await;
+            col.retire_documents(
+                std::slice::from_ref(&doc_a),
+                AwaitLevel::Purged,
+                &EraseOptions::default(),
+            )
+            .await
+            .unwrap();
+            let records = col.current_records(&doc_a).await.unwrap();
+            assert!(!records.keys.is_empty());
+            let exact = vec![
+                manifest_key(col.tenant, col.col, &doc_a),
+                intent_key(col.tenant, col.col, &doc_a),
+            ];
+            let patterns = kernel::scope_patterns(&records.keys, exact);
+            let id = kernel::erasure_id(&col.install_key, col.tenant, 91, &patterns).unwrap();
+            let key_targets = [contextra_ports::erasure::KeyRevocationTarget {
+                kind: contextra_ports::erasure::KeyRevocationTarget::KIND_DOCUMENT,
+                id_hash: col
+                    .storage
+                    .document_key_hash(col.tenant, col.col, &doc_a)
+                    .unwrap(),
+            }];
+            let opts = EraseOptions::default();
+            let job = kernel::NewJob {
+                id,
+                target: PortEraseTarget::Document {
+                    tenant: col.tenant,
+                    collection: name.as_str().to_string(),
+                    key: hex_key(&doc_a),
+                },
+                patterns,
+                options: &opts,
+            };
+            kernel::accept_job_with_keys(&col.storage, job, &key_targets)
+                .await
+                .unwrap();
+            let epoch = kernel::drive_job_until_crypto_erased(&col.storage, id)
+                .await
+                .unwrap();
+            assert!(epoch >= 1, "DEK-Widerruf muss Schlüssel-Epoche erhöhen");
+            assert_eq!(
+                col.storage.erasure_kernel().status(id).unwrap().state,
+                contextra_types::ErasureState::KeysDestroying
+            );
+            assert!(
+                col.storage.completed_erasures().await.is_empty(),
+                "vor Neustart darf noch kein Purged/Completed erfolgt sein"
+            );
+
+            drop(_run);
+            drop(col);
+            engine.close().await.unwrap();
+            (store_id, vk)
+        };
+
+        // Neustart nach `destroy_keys` vor Compaction: `Engine::open` muss gelingen.
+        let engine = Engine::open(EngineConfig::at_path(dir.path()).with_passphrase(PASS.into()))
+            .await
+            .expect("Engine::open darf nach destroy_keys vor Compaction nicht abbrechen");
+        let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+        let principal = crate::Principal::for_tenant(TenantId::SYSTEM);
+
+        // Gelöschtes Dokument ist nicht sichtbar, Nachbar bleibt lesbar.
+        let get_a = col
+            .get(&doc_a, &principal, crate::ScopeOpts::default())
+            .await;
+        assert!(
+            matches!(get_a, Err(ContextraError::NotFound(_))),
+            "widerrufenes Dokument darf nach Neustart nicht sichtbar sein: {get_a:?}"
+        );
+        let loaded_b = col
+            .get(&doc_b, &principal, crate::ScopeOpts::default())
+            .await
+            .unwrap();
+        assert_eq!(loaded_b.chunks[0].text, "nachbar b734 bleibt erhalten");
+
+        // `resume_erasures()` vollendet die physische Bereinigung bis `Purged`.
+        let backlog = engine.resume_erasures().await.unwrap();
+        assert!(
+            backlog.is_empty(),
+            "nach resume_erasures muss der Löschrückstand leer sein: {backlog:?}"
+        );
+        let evidence = col.erasure_evidence(&doc_a).await.unwrap();
+        assert!(
+            matches!(evidence, ErasureEvidence::Purged { .. }),
+            "nach resume_erasures muss ErasureEvidence::Purged gelten, bekam {evidence:?}"
+        );
+        let raw_proof = col
+            .deletion_proof(&doc_a)
+            .await
+            .unwrap()
+            .expect("DeletionProofV4 muss nach resume_erasures vorliegen");
+        let verified =
+            contextra_crypto::DeletionProofV4::decode_and_verify(&raw_proof, &vk, &store_id)
+                .unwrap();
+        assert_ne!(verified.claim().guarantee_flags & GUARANTEE_GATED, 0);
+        assert_ne!(verified.claim().guarantee_flags & GUARANTEE_PURGED, 0);
+        assert_ne!(
+            verified.claim().guarantee_flags & GUARANTEE_CRYPTO_ERASED,
+            0
+        );
+
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    /// `AP5`: Unverschlüsselter Store lehnt `AwaitLevel::CryptoErased` fail-closed mit
+    /// `CapabilityUnsupported` ab und lässt das Dokument vollständig unberührt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ap5_await_crypto_erased_unverschluesselt_ist_capability_unsupported() {
+        let (_dir, engine, col, name) = open_test_collection().await;
+        assert!(!engine.supports_crypto_erased());
+
+        let doc_a = DocKey::try_new(b"unverschluesselt-doc".to_vec()).unwrap();
+        col.insert(test_write(
+            &name,
+            "unverschluesselt-doc",
+            "inhalt bleibt bei CapabilityUnsupported unberuehrt",
+            "mem://unverschluesselt-doc",
+        ))
+        .await
+        .unwrap();
+
+        let err = col
+            .erase(
+                crate::EraseTarget::Document {
+                    doc_key: doc_a.clone(),
+                },
+                AwaitLevel::CryptoErased,
+            )
+            .await
+            .expect_err("unverschlüsselter Store muss AwaitLevel::CryptoErased ablehnen");
+        assert!(
+            matches!(err, ContextraError::CapabilityUnsupported(_)),
+            "erwartet CapabilityUnsupported, bekam {err:?}"
+        );
+
+        let batch_err = col
+            .erase_batch_with_options(
+                vec![doc_a.clone()],
+                AwaitLevel::CryptoErased,
+                &EraseOptions::default(),
+            )
+            .await
+            .expect_err(
+                "erase_batch_with_options muss CryptoErased ebenfalls fail-closed ablehnen",
+            );
+        assert!(
+            matches!(batch_err, ContextraError::CapabilityUnsupported(_)),
+            "erwartet CapabilityUnsupported, bekam {batch_err:?}"
+        );
+
+        // Dokument wurde weder zurückgezogen noch verändert.
+        let principal = crate::Principal::for_tenant(TenantId::SYSTEM);
+        let loaded = col
+            .get(&doc_a, &principal, crate::ScopeOpts::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            loaded.chunks[0].text,
+            "inhalt bleibt bei CapabilityUnsupported unberuehrt"
+        );
+        assert_eq!(
+            col.erasure_evidence(&doc_a).await.unwrap(),
+            ErasureEvidence::Active
+        );
+        assert!(engine.erasure_backlog().await.unwrap().is_empty());
+
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    /// `AP5`: Verschlüsselter Store erfüllt `AwaitLevel::CryptoErased` ehrlich mit
+    /// `EraseStage::CryptoErased` + `crypto_erased == true` (ohne vorzeitiges `Purged` oder
+    /// `DeletionProofV4`); danach vollendet `resume_erasures()` bis `Purged` mit gültigem
+    /// `DeletionProofV4`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ap5_await_crypto_erased_verschluesselt_widerruft_dek_und_resume_vollendet_purged() {
+        const PASS: &str = "ap5-await-crypto-erased-pass";
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path()).with_passphrase(PASS.into()))
+            .await
+            .unwrap();
+        // Ersten Hintergrundlauf abwarten, damit der Worker auf `wake` ruht.
+        engine.resume_erasures().await.unwrap();
+        assert!(engine.supports_crypto_erased());
+        let store_id = engine.store_id();
+        let vk = engine.proof_verifying_key().await.unwrap();
+
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+            .await
+            .unwrap();
+        let doc_a = DocKey::try_new(b"crypto-erased-doc-a".to_vec()).unwrap();
+        let doc_b = DocKey::try_new(b"crypto-erased-nachbar-b".to_vec()).unwrap();
+        col.insert(test_write(
+            &name,
+            "crypto-erased-doc-a",
+            "streng vertraulicher text fuer crypto erased",
+            "mem://crypto-a",
+        ))
+        .await
+        .unwrap();
+        col.insert(test_write(
+            &name,
+            "crypto-erased-nachbar-b",
+            "nachbar bleibt nach crypto erased sichtbar",
+            "mem://crypto-b",
+        ))
+        .await
+        .unwrap();
+
+        let outcome = col
+            .erase(
+                crate::EraseTarget::Document {
+                    doc_key: doc_a.clone(),
+                },
+                AwaitLevel::CryptoErased,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome.stage, crate::EraseStage::CryptoErased);
+        assert!(outcome.crypto_erased);
+        assert!(outcome.affected_slots >= 1);
+
+        // Sofort unsichtbar, noch NICHT `Purged`, kein verfrühter Beleg/Proof.
+        let principal = crate::Principal::for_tenant(TenantId::SYSTEM);
+        assert!(matches!(
+            col.get(&doc_a, &principal, crate::ScopeOpts::default())
+                .await,
+            Err(ContextraError::NotFound(_))
+        ));
+        assert_eq!(
+            col.erasure_evidence(&doc_a).await.unwrap(),
+            ErasureEvidence::Pending
+        );
+        assert!(col.erasure_receipt(&doc_a).await.unwrap().is_none());
+        assert!(col.deletion_proof(&doc_a).await.unwrap().is_none());
+
+        let open_jobs = col.storage.erasure_kernel().open_jobs();
+        assert_eq!(open_jobs.len(), 1);
+        let open_status = col
+            .storage
+            .erasure_kernel()
+            .status(open_jobs[0].id)
+            .unwrap();
+        assert_eq!(
+            open_status.state,
+            contextra_types::ErasureState::KeysDestroying
+        );
+
+        // Nachfolgendes `resume_erasures()` vollendet bis `Purged` + gültigem `DeletionProofV4`.
+        let backlog = engine.resume_erasures().await.unwrap();
+        assert!(
+            backlog.is_empty(),
+            "nach resume_erasures muss der Rückstand leer sein: {backlog:?}"
+        );
+        let evidence = col.erasure_evidence(&doc_a).await.unwrap();
+        assert!(
+            matches!(evidence, ErasureEvidence::Purged { .. }),
+            "nach resume_erasures muss Purged gelten, bekam {evidence:?}"
+        );
+        let raw_proof = col
+            .deletion_proof(&doc_a)
+            .await
+            .unwrap()
+            .expect("DeletionProofV4 muss nach resume_erasures vorhanden sein");
+        let verified =
+            contextra_crypto::DeletionProofV4::decode_and_verify(&raw_proof, &vk, &store_id)
+                .unwrap();
+        let claim = verified.claim();
+        assert_eq!(claim.store_id, store_id);
+        assert_ne!(claim.guarantee_flags & GUARANTEE_GATED, 0);
+        assert_ne!(claim.guarantee_flags & GUARANTEE_PURGED, 0);
+        assert_ne!(claim.guarantee_flags & GUARANTEE_CRYPTO_ERASED, 0);
+        assert!(claim.key_epoch >= 1);
+
+        // Nachbar B bleibt unberührt und lesbar.
+        let loaded_b = col
+            .get(&doc_b, &principal, crate::ScopeOpts::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            loaded_b.chunks[0].text,
+            "nachbar bleibt nach crypto erased sichtbar"
+        );
+
+        drop(col);
+        engine.close().await.unwrap();
+    }
+
+    /// `B-734`: `purge_retired()` sammelt auch bereits kryptografisch widerrufene retired
+    /// Datensätze (einschließlich überschriebener Altfassungen) sauber ein und bereinigt sie
+    /// bis `Purged`, statt an der Entschlüsselung zu scheitern.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn b734_purge_retired_bereinigt_widerrufene_retired_records() {
+        const PASS: &str = "b734-purge-retired-revoked-pass";
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(EngineConfig::at_path(dir.path()).with_passphrase(PASS.into()))
+            .await
+            .unwrap();
+        engine.resume_erasures().await.unwrap();
+        let store_id = engine.store_id();
+        let vk = engine.proof_verifying_key().await.unwrap();
+
+        let name = CollectionName::try_new("default").unwrap();
+        let col = engine
+            .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+            .await
+            .unwrap();
+        let doc_a = DocKey::try_new(b"revoked-retired-a".to_vec()).unwrap();
+        col.insert(test_write(
+            &name,
+            "revoked-retired-a",
+            "alte fassung die retired wird",
+            "mem://revoked-retired-a",
+        ))
+        .await
+        .unwrap();
+        col.upsert(test_write(
+            &name,
+            "revoked-retired-a",
+            "neue fassung vor crypto erased",
+            "mem://revoked-retired-a",
+        ))
+        .await
+        .unwrap();
+
+        let crypto_out = col
+            .erase(
+                crate::EraseTarget::Document {
+                    doc_key: doc_a.clone(),
+                },
+                AwaitLevel::CryptoErased,
+            )
+            .await
+            .unwrap();
+        assert_eq!(crypto_out.stage, crate::EraseStage::CryptoErased);
+        assert!(crypto_out.crypto_erased);
+
+        let purge_out = col.purge_retired().await.unwrap();
+        assert_eq!(purge_out.stage, crate::EraseStage::Purged);
+        assert_eq!(col.retired_backlog().await.unwrap().records, 0);
+        let rest = engine.erasure_backlog().await.unwrap();
+        assert!(rest.is_empty(), "Rückstand nach purge_retired: {rest:?}");
+        assert!(matches!(
+            col.erasure_evidence(&doc_a).await.unwrap(),
+            ErasureEvidence::Purged { .. }
+        ));
+        let raw_proof = col
+            .deletion_proof(&doc_a)
+            .await
+            .unwrap()
+            .expect("DeletionProofV4 muss nach purge_retired vorliegen");
+        let verified =
+            contextra_crypto::DeletionProofV4::decode_and_verify(&raw_proof, &vk, &store_id)
+                .unwrap();
+        assert_ne!(verified.claim().guarantee_flags & GUARANTEE_PURGED, 0);
+        assert_ne!(
+            verified.claim().guarantee_flags & GUARANTEE_CRYPTO_ERASED,
+            0
+        );
+
+        drop(col);
+        engine.close().await.unwrap();
     }
 }

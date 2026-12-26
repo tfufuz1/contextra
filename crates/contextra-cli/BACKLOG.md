@@ -31,6 +31,8 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ## Wissen für Änderungen
 
 - Keine Fachlogik: Das Crate übersetzt Argumente in Aufrufe der Fassade `contextra`.
+- Kein Bench-Ziel: Das Crate hat keinen eigenen heißen Pfad (Formatierung höchstens `-k` Treffer); gemessen wird in Fassade und Engine.
+- Kein `println!`/`eprintln!`: Ausgabe über `emit`/`complain` in `main.rs`.
 - Exit-Codes sind Vertrag (`D-110`, `D-230`, `tests/e2e/README.md`); Befehle, Codes und Variablen stehen in `README.md` und ändern sich mit dem Code.
 - Feature `ingest-office` (Default an): `contextra` und `contextra-mcp` werden mit `default-features = false` eingebunden, sonst bliebe die Abwahl wirkungslos.
 - Löschberichte (`--report`) nennen Quellen nur nach Position, ohne Klartext und Hash (`D-222` Nr. 8).
@@ -44,24 +46,22 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Prozessabbruch:** `tests/erase_batch.rs::kill_waehrend_des_loeschens_wird_fortgesetzt` beendet das Binary ohne Testfeatures mit SIGKILL und prüft nach `erase --resume`, dass keine Quelle halb gelöscht ist. **Stand 2026-12-24 (`65995cb71`):** `erase_batch` 6/7 grün (inkl. `rest_meldet_nie_purged_und_bericht_ohne_quelle`, jetzt mit Rest unter `keys/.subjects.kdb.0.0.tmp` wegen `B-583`); `kill_waehrend_des_loeschens_wird_fortgesetzt` in Runde 5 rot wegen `B-585` (`Katalogzeilen weichen von ACT8 ab`, siehe Store-Backlog).
 - Übrige L-Punkte: `contextra-engine` und `contextra-store`.
 
-## Abgebrochene Prüfwelle 2026-12-26
+## Abgebrochene Prüfwelle 2026-12-26 (in Arbeitsbaum übernommen, Prüflauf offen)
 
-Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-cli` (`fa03af04f`, Worktree `../contextra-wt/prod-cli`), **nicht in `main`**. Mitten in der Arbeit abgebrochen. Kann halbfertig sein. Die run_stdio_until-Anbindung braucht wt/prod-mcp.
+Code aus `wt/prod-cli` (`fa03af04f`, `B-863`..`B-870`) und der Signal-Patch `prod-cli-run_stdio_until.patch` (`B-873`: `McpServer::run_stdio_until` + `shutdown_background` + `tests/mcp_signal.rs`) wurden in den Hauptarbeitsbaum übernommen und mit `AP5`/`AP6`/`AP7`/`B-765` zusammengeführt (`emit_with_code` auch auf `DropCollection`/`EraseTenant`, `held_stage` auch auf `drop_collection`/`erase_tenant`, `--confirm-keep-derived` auch in `erase --resume`-Sperre). Noch nicht übersetzt oder getestet; zentraler Build-, Test-, Clippy- und Zero-Panic-Lauf durch Orchestrator ausstehend.
 
-Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
-
-Befunde aus dieser Welle, für `main` offen:
+Befunde aus dieser Welle (Prüflauf offen):
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-863` | P0 | `commands.rs:verify_erased`: `--proof-out` verschluckt den Prüfbericht; fehlender Beleg macht aus Exit 7 (Quelle aktiv) Exit 3 (unbekannt); Beleg einer früheren Löschung wird auch für eine nicht belegte Quelle exportiert; bei mehreren Collections wird still der erste Beleg gewählt. | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
-| `B-864` | P0 | `commands.rs:{erase,delete}`: Scheitert `--report` nach der Löschung, fehlt die Ausgabe auf stdout und Exit 1 verdeckt 7/10. `--report`/`--proof-out` dürfen ins Datenverzeichnis (verhindert das Siegel, kann `MANIFEST` überschreiben) und auf die Schlüsseldatei zeigen (zerstört den Store). Dateien ohne `fsync`. | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
-| `B-865` | P0 | `lib.rs:parse_erase`: `erase --resume` nimmt `--report`, `--stage`, `--reason`, `--cascade`, `--collection` an und ignoriert sie (Exit 0 ohne verlangten Bericht). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
-| `B-866` | P1 | `commands.rs`: `erase`/`delete` auf falschem `--data-dir` legen einen Store an (`erase --resume` meldet Exit 0); `verify-erased --bytes` meldet Exit 0 für ein fehlendes oder leeres Verzeichnis und bei Hardlinks (`SPEC §9.3`: 7). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
-| `B-867` | P1 | `commands.rs:{purge,verify_erased}`: `Restricted`/`LegalHold` ergibt 7 bzw. 0 statt 10 (`L-8`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
-| `B-868` | P1 | `main.rs`: `println!` paniert bei geschlossenem oder vollem stdout (`SPEC §4 R-1`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
-| `B-869` | P2 | `commands.rs:{verify_proof,load_pubkey}`: unbegrenztes `std::fs::read` auf Fremdpfade. | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
-| `B-870` | P2 | `output.rs`: `verify-proof` nennt `LegalHold`-Belege nicht als `restricted`; `doctor` meldet `healthy=true` bei Exit 7; Treffertext und Pfade gehen mit Steuerzeichen ans Terminal. | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-863` | P0 | `commands.rs:verify_erased`: `--proof-out` behält Prüfbericht und Exit-Code (`settle`), exportiert nur bei belegter Löschung und eindeutigem Beleg (`export_proof`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-864` | P0 | `commands.rs:{erase,delete}`: `--report`/`--proof-out` vorab gegen Datenverzeichnis und Schlüsseldatei geprüft (`check_output_path`), atomar + `sync_all` (`write_durably`), Ausgabe/Exit-Code bleiben bei Schreibfehler erhalten (`settle`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-865` | P0 | `lib.rs:parse_erase`: `erase --resume` weist `--report`, `--stage`, `--reason`, `--cascade`, `--keep-derived`, `--confirm-keep-derived`, `--collection` ab (`new_job_only`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-866` | P1 | `commands.rs`/`main.rs`: `erase`/`delete`/`verify-erased --bytes` legen kein Datenverzeichnis an (`require_data_dir`, `resolve_existing_data_dir`); `--bytes` prüft `files_scanned > 0` und leere `hardlinked_files`. | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-867` | P1 | `commands.rs:{erase,drop_collection,erase_tenant,purge,verify_erased}`: `LegalHold`/`Restricted` liefert Exit `10` (`held_stage`, `legal_hold`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-868` | P1 | `main.rs`: alle `println!`/`print!`/`eprintln!` durch `emit`/`emit_with_code`/`complain`/`print_info` ersetzt (`SPEC §4 R-1`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-869` | P2 | `commands.rs:{verify_proof,load_pubkey}`: Fremddateien begrenzt gelesen (`read_bounded`, 64 KiB / 1 KiB). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
+| `B-870` | P2 | `output.rs`: `verify-proof` meldet `stage=restricted` bei `LegalHold`-Flag; `doctor` bindet `healthy` an `code == 0` (`format_doctor_checked`); Steuerzeichen maskiert (`printable`). | Prüflauf | `SPEC §9.2.1`, `§9.3` | Ungeprüft |
 | `B-871` | P2 | `main.rs`: `doctor`, `ingest`, `search` auf einem vertippten `--data-dir` legen einen leeren Store an; `doctor` meldet ihn `healthy=true`. `e2e` erwartet für `doctor` auf nicht anlegbarem Pfad Exit 1, die Änderung braucht eine Vertragsentscheidung. | Entscheidung | `SPEC §9.3` | Statisch geprüft |
 | `B-872` | P2 | `verify-proof` bindet den Beleg nicht an Quelle oder Löschauftrag (`subject_hash` braucht den Installationsschlüssel); `verify-erased` meldet bei `LegalHold` in den Ausnahmen weiter `stage=purged` (CLI setzt nur Exit 10). Beides braucht die Fassade bzw. Engine. | `engine` | `L-7`, `L-8` | Statisch geprüft |
-| `B-873` | P2 | `contextra mcp` endet bei `SIGTERM`/`SIGINT` ohne `close()`. Umstellung auf `McpServer::run_stdio_until` samt `shutdown_background` liegt als Patch `contextra-wt/prod-cli-run_stdio_until.patch`; README nennt dann auch `CONTEXTRA_MCP_AUDIT_KEY_FILE`. | Merge `wt/prod-mcp` | `INV-MCP-1` | Ungeprüft |
+| `B-873` | P2 | `contextra mcp` beendet bei `SIGTERM`/`SIGINT` geordnet über `McpServer::run_stdio_until` samt `shutdown_background` (`src/mcp.rs`, `src/main.rs`, `tests/mcp_signal.rs`, `README.md`). | Prüflauf | `INV-MCP-1` | Ungeprüft |

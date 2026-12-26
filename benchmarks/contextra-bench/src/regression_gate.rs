@@ -22,7 +22,8 @@ pub struct RegressionGateResult {
 }
 
 /// Evaluates current metrics file against baseline file using specified tolerance threshold.
-/// If `update_baseline` is true or if baseline does not exist, writes/updates baseline file.
+/// Die Baseline wird nur mit `update_baseline` geschrieben. Fehlt sie sonst, ist das Gate rot:
+/// Ein Lauf ohne Vergleich belegt nichts und darf keine Baseline erzeugen.
 pub fn run_regression_gate(
     results_path: &Path,
     baseline_path: &Path,
@@ -51,7 +52,20 @@ pub fn run_regression_gate(
         )
     })?;
 
-    if !baseline_path.exists() || update_baseline {
+    if !update_baseline && !baseline_path.exists() {
+        let msg = format!(
+            "Baseline file '{}' missing: nothing to compare against.",
+            baseline_path.display()
+        );
+        eprintln!("❌ [BENCH-GATE] {}", msg);
+        return Ok(RegressionGateResult {
+            passed: false,
+            updated: false,
+            message: msg,
+        });
+    }
+
+    if update_baseline {
         if let Some(parent) = baseline_path.parent() {
             if !parent.exists() {
                 fs::create_dir_all(parent).map_err(|e| {
@@ -209,7 +223,7 @@ mod tests {
         assert!(err2.is_err());
         assert!(err2.unwrap_err().contains("Failed to parse JSON"));
 
-        // 3. Create baseline in nested non-existent directory
+        // 3. Fehlende Baseline ist rot und wird nicht angelegt
         let valid_results = temp_dir.path().join("valid.json");
         fs::write(
             &valid_results,
@@ -218,6 +232,12 @@ mod tests {
         .unwrap();
 
         let res = run_regression_gate(&valid_results, &baseline_path, 0.05, false).unwrap();
+        assert!(!res.passed);
+        assert!(!res.updated);
+        assert!(!baseline_path.exists());
+
+        // 4. Nur auf Verlangen anlegen, auch in neuen Verzeichnissen
+        let res = run_regression_gate(&valid_results, &baseline_path, 0.05, true).unwrap();
         assert!(res.passed);
         assert!(res.updated);
         assert!(baseline_path.exists());

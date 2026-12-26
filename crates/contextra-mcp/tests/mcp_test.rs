@@ -707,7 +707,7 @@ async fn test_mcp_prompt_injection_quarantine_modes_integration() {
     // Verify audit log entry in Escalate mode
     let events = audit_logger.get_recorded_events();
     assert_eq!(events.len(), 1);
-    assert_eq!(events[0].doc_id, "obfuscated_injection_doc");
+    assert_eq!(events[0].doc_id, "withheld");
     assert_eq!(events[0].collection, "my_docs");
     assert_eq!(events[0].action_taken, "quarantined_and_escalated");
 

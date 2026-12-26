@@ -27,7 +27,7 @@ pub fn classify_reqwest_error(e: reqwest::Error, base_url: &str, context: &str) 
 pub fn is_transient_error(e: &OllamaError) -> bool {
     match e {
         OllamaError::Network(_) | OllamaError::Timeout(_) => true,
-        OllamaError::Server(msg) | OllamaError::Internal(msg) => {
+        OllamaError::Server(msg) => {
             let l = msg.to_lowercase();
             l.contains("503")
                 || l.contains("500")

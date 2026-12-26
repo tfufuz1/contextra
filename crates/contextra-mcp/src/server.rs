@@ -194,22 +194,57 @@ impl McpServer {
         self.run_io(reader, tokio::io::stdout()).await
     }
 
+    /// Wie [`Self::run_stdio`], endet aber geordnet, sobald `stop` fertig wird. Geprüft wird
+    /// nur zwischen zwei Nachrichten: Ein laufender Auftrag wird zu Ende geführt und
+    /// beantwortet.
+    pub async fn run_stdio_until<S>(
+        self: Arc<Self>,
+        stop: S,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+    where
+        S: std::future::Future<Output = ()>,
+    {
+        let reader = BufReader::new(tokio::io::stdin());
+        self.run_io_until(reader, tokio::io::stdout(), stop).await
+    }
+
     /// Lese-/Schreibschleife über beliebige Ströme; `run_stdio` ruft sie mit stdin/stdout auf.
     pub(crate) async fn run_io<R, W>(
         self: Arc<Self>,
-        mut reader: R,
-        mut stdout: W,
+        reader: R,
+        stdout: W,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
     where
         R: tokio::io::AsyncBufRead + Unpin,
         W: tokio::io::AsyncWrite + Unpin,
     {
+        self.run_io_until(reader, stdout, std::future::pending())
+            .await
+    }
+
+    pub(crate) async fn run_io_until<R, W, S>(
+        self: Arc<Self>,
+        mut reader: R,
+        mut stdout: W,
+        stop: S,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+    where
+        R: tokio::io::AsyncBufRead + Unpin,
+        W: tokio::io::AsyncWrite + Unpin,
+        S: std::future::Future<Output = ()>,
+    {
         let mut line_buf = String::new();
+        let mut stop = std::pin::pin!(stop);
 
         loop {
             // Kein Leerlauf-Timeout (MC-1): ein stiller Client beendet den Server nicht.
             // Das Ende kommt nur über EOF oder einen Lesefehler.
-            let read_line_res = read_line_bounded(&mut reader, &mut line_buf, MAX_RPC_BYTES).await;
+            // Eine beim Stopp halb gelesene Zeile verfällt; sie wurde nie ausgeführt.
+            let read_line_res = tokio::select! {
+                biased;
+                () = &mut stop => break,
+                res = read_line_bounded(&mut reader, &mut line_buf, MAX_RPC_BYTES) => res,
+            };
 
             match read_line_res {
                 Ok(0) => break, // EOF
@@ -253,6 +288,29 @@ impl McpServer {
 mod server_tests {
     use super::*;
     use crate::NoEmbedder;
+
+    /// `B-825`: Der Stopp beendet auch eine Schleife, die auf Eingabe wartet.
+    #[tokio::test]
+    async fn b825_stopp_beendet_die_wartende_schleife() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(contextra::open(dir.path()).await.unwrap());
+        let server =
+            Arc::new(McpServer::with_write_permission(db, NoEmbedder::shared(), false).unwrap());
+        let (_client, stumm) = tokio::io::duplex(64);
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(server.run_io_until(
+            BufReader::new(stumm),
+            tokio::io::sink(),
+            async move {
+                // Auch ein fallengelassener Sender zählt als Stopp.
+                if rx.await.is_err() {
+                    tracing::debug!("Stopp-Sender geschlossen");
+                }
+            },
+        ));
+        tx.send(()).unwrap();
+        task.await.unwrap().unwrap();
+    }
 
     #[tokio::test]
     async fn b812_with_purge_deadline_sets_regulated_24h() {

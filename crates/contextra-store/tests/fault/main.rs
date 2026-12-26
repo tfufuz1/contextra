@@ -25,6 +25,7 @@ mod b55c_hardening;
 mod commit_core_batch_rollback;
 mod create_collection_atomic;
 mod disk_full_during_write;
+mod drop_collection_replay;
 mod durability_outcome_typed;
 mod fault_kinds;
 mod fsync_sites;

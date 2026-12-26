@@ -59,6 +59,8 @@ pub struct PurgeSchedule {
     pending_since: Option<u64>,
     /// Der letzte Lauf erreichte `Purged` nicht.
     retry: bool,
+    /// Monotone Uhr der letzten Prüfung auf abgelaufene Löschbelege.
+    receipts_checked: Option<u64>,
 }
 
 impl PurgeSchedule {
@@ -74,6 +76,7 @@ impl PurgeSchedule {
             interval: deadline.duration() / 2,
             pending_since: None,
             retry: false,
+            receipts_checked: None,
         }
     }
 
@@ -104,7 +107,9 @@ impl PurgeSchedule {
             || Duration::from_nanos(mono.saturating_sub(since)) >= self.interval)
     }
 
-    /// Ruft [`Contextra::purge`] auf, wenn der Lauf ansteht, sonst `None`. Nur ein Lauf mit
+    /// Ruft [`Contextra::purge`] auf, wenn der Lauf ansteht, sonst `None`. Abgelaufene
+    /// Löschbelege entfernt er beim ersten Aufruf und dann je halbe Frist, auch ohne Rückstand
+    /// (`B-779`). Nur ein Lauf mit
     /// Stufe `Purged` gilt als gelungen; sonst steht er beim nächsten Aufruf wieder an.
     ///
     /// # Fehler
@@ -113,13 +118,23 @@ impl PurgeSchedule {
         &mut self,
         db: &Contextra,
     ) -> Result<Option<EraseReport>, ContextraError> {
+        let mono = self.clock.monotonic_nanos();
         if !self.is_due(db).await? {
+            // Ein Fehler hier hält keinen fälligen Lauf auf; `purge` räumt Belege selbst ab.
+            if self
+                .receipts_checked
+                .is_none_or(|at| Duration::from_nanos(mono.saturating_sub(at)) >= self.interval)
+            {
+                db.purge_expired_receipts().await?;
+                self.receipts_checked = Some(mono);
+            }
             return Ok(None);
         }
         // Vorab gesetzt: Scheitert der Lauf, nachdem die Datensätze entfernt sind, steht er
         // trotzdem wieder an.
         self.retry = true;
         let report = db.purge().await?;
+        self.receipts_checked = Some(mono);
         if report.stage == Some(EraseStage::Purged) {
             self.retry = false;
             self.pending_since = None;

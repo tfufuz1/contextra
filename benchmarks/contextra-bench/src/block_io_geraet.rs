@@ -170,7 +170,7 @@ pub fn parse_swap_pages(vmstat: &str) -> Result<u64, String> {
     Ok(field("pswpin")?.saturating_add(field("pswpout")?))
 }
 
-fn swap_pages() -> Result<u64, String> {
+pub(crate) fn swap_pages() -> Result<u64, String> {
     let text = std::fs::read_to_string("/proc/vmstat").map_err(|e| format!("/proc/vmstat: {e}"))?;
     parse_swap_pages(&text)
 }

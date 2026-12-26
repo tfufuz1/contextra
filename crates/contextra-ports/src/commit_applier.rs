@@ -365,7 +365,7 @@ impl std::fmt::Debug for FrozenCollectionView {
 }
 
 /// Typisierte Anfrage an den WAL-Writer-Aktor (`SPEC §6.9`, `D-89`, `D-97`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum CommitRequest {
     /// Gewöhnlicher Batch-Commit (slot-lose Operationsfolge aus Schritt 1).
     SubmitBatch {
@@ -428,6 +428,66 @@ pub enum CommitRequest {
         /// Serialisierter Absichtswert (Optionen und Name).
         intent_value: Bytes,
     },
+}
+
+// Wie bei `WalOp`: Manifeste, Absichtswerte und Fingerabdrücke nur als Länge. Collection-Namen
+// wählt der Betreiber frei, sie können Personen benennen und bleiben deshalb ganz weg (`B-155`).
+impl std::fmt::Debug for CommitRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SubmitBatch { ops } => f.debug_struct("SubmitBatch").field("ops", ops).finish(),
+            Self::CreateCollection {
+                tenant,
+                name: _,
+                expected_dim,
+                fingerprint_bytes,
+            } => f
+                .debug_struct("CreateCollection")
+                .field("tenant", tenant)
+                .field("expected_dim", expected_dim)
+                .field("fingerprint_len", &fingerprint_bytes.as_ref().map(Vec::len))
+                .finish_non_exhaustive(),
+            Self::BindFingerprint {
+                tenant,
+                col,
+                dim,
+                fingerprint_bytes,
+            } => f
+                .debug_struct("BindFingerprint")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("dim", dim)
+                .field("fingerprint_len", &fingerprint_bytes.len())
+                .finish(),
+            Self::CompactCutover {
+                tenant,
+                col,
+                new_gen,
+                new_next_slot,
+                rewritten_manifests,
+                expected_mutation,
+            } => f
+                .debug_struct("CompactCutover")
+                .field("tenant", tenant)
+                .field("col", col)
+                .field("new_gen", new_gen)
+                .field("new_next_slot", new_next_slot)
+                .field("rewritten_manifests", &rewritten_manifests.len())
+                .field("expected_mutation", expected_mutation)
+                .finish(),
+            Self::DropCollection {
+                tenant,
+                name: _,
+                intent_key,
+                intent_value,
+            } => f
+                .debug_struct("DropCollection")
+                .field("tenant", tenant)
+                .field("intent_key_len", &intent_key.len())
+                .field("intent_value_len", &intent_value.len())
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 /// Quittung eines erfolgreichen Commits (ST-03).

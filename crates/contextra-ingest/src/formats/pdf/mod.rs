@@ -16,6 +16,7 @@
 //             kein Anspruch auf Erkennung.
 // STAND: TS:2026-10-31T00:00:00Z
 
+mod fonts;
 mod stream_end;
 pub mod text_processing;
 
@@ -23,6 +24,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use fonts::FontAudit;
 use lopdf::decode_text_string;
 
 use crate::error::{IngestError, LimitKind};
@@ -96,6 +98,15 @@ impl DocumentExtractor for PdfExtractor {
             });
         }
 
+        // `lopdf` übergeht Seitenbaum-Zweige, die es nicht lesen kann.
+        let declared = declared_page_count(&doc);
+        if declared > total_pages {
+            return Err(IngestError::Corrupt {
+                format: Some(format),
+                detail: format!("Seitenbaum nennt {declared} Seiten, lesbar sind {total_pages}"),
+            });
+        }
+
         if total_pages == 0 {
             return Err(IngestError::NoExtractableText { format });
         }
@@ -108,6 +119,7 @@ impl DocumentExtractor for PdfExtractor {
         let mut raw_page_lines: BTreeMap<u32, Vec<String>> = BTreeMap::new();
         let mut page_text_extracted = false;
         let page_cap = capped(ctx.limits.max_decompressed_bytes, MAX_PAGE_CONTENT_BYTES);
+        let mut font_audit = FontAudit::default();
 
         for (&page_num, &page_id) in &pages {
             let raw_text = catch_unwind(AssertUnwindSafe(|| {
@@ -117,7 +129,7 @@ impl DocumentExtractor for PdfExtractor {
                 ctx.budget
                     .charge_decompressed(u64::try_from(content.len()).unwrap_or(u64::MAX))
                     .map_err(PageError::Budget)?;
-                complete_text(&doc, page_id, &content)?;
+                complete_text(&doc, page_id, &content, page_cap, &mut font_audit)?;
                 doc.extract_text_with_limit(&[page_num], page_cap)
                     .map_err(PageError::Pdf)
             }));
@@ -385,6 +397,8 @@ fn complete_text(
     doc: &lopdf::Document,
     page_id: lopdf::ObjectId,
     content: &[u8],
+    cap: usize,
+    audit: &mut FontAudit,
 ) -> Result<(), PageError> {
     let operations = lopdf::content::Content::decode_strict(content)
         .map_err(PageError::Pdf)?
@@ -397,21 +411,43 @@ fn complete_text(
             .any(|part| part.as_str().is_ok_and(|bytes| !bytes.is_empty())),
         _ => false,
     };
-    let mut has_font = false;
+    let mut current: Option<&[u8]> = None;
+    let mut shown = BTreeSet::new();
     for operation in &operations {
         match operation.operator.as_str() {
             "Tf" => {
-                has_font = operation.operands.first().is_some_and(|operand| {
-                    operand.as_name().is_ok_and(|name| fonts.contains_key(name))
-                });
+                current = operation
+                    .operands
+                    .first()
+                    .and_then(|operand| {
+                        let Ok(name) = operand.as_name() else {
+                            return None;
+                        };
+                        Some(name)
+                    })
+                    .filter(|&name| fonts.contains_key(name));
             }
-            "Tj" | "TJ" | "'" | "\"" if !has_font && operation.operands.iter().any(shows_text) => {
-                return Err(PageError::Lost("Text ohne auflösbaren Font"));
+            "Tj" | "TJ" | "'" | "\"" if operation.operands.iter().any(shows_text) => {
+                let Some(name) = current else {
+                    return Err(PageError::Lost("Text ohne auflösbaren Font"));
+                };
+                if !shown.contains(name) {
+                    shown.insert(name.to_vec());
+                }
             }
             _ => {}
         }
     }
-    Ok(())
+    audit.check_page(doc, &fonts, &shown, cap)
+}
+
+/// `/Count` der Wurzel des Seitenbaums; 0, wenn es fehlt oder unlesbar ist.
+fn declared_page_count(doc: &lopdf::Document) -> usize {
+    doc.catalog()
+        .and_then(|catalog| doc.get_dict_in_dict(catalog, b"Pages"))
+        .and_then(|pages| pages.get_deref(b"Count", doc))
+        .and_then(lopdf::Object::as_i64)
+        .map_or(0, |count| usize::try_from(count).unwrap_or(0))
 }
 
 fn capped(limit: u64, cap: usize) -> usize {
@@ -492,6 +528,13 @@ fn charge_object_stream(
             }
             e => unreadable("Inhalt nicht dekodierbar", &e),
         })?;
+    let complete = stream_end::is_complete(stream, budget.bytes)
+        .map_err(|e| unreadable("Filter unlesbar", &e))?;
+    if !complete {
+        return Err(Rejected::Unreadable(
+            "komprimierter Objektstrom ist abgeschnitten".into(),
+        ));
+    }
     budget.bytes = budget.bytes.saturating_sub(content.len());
     // Wie `lopdf`: ein leerer Strom hat keine Einträge.
     if content.is_empty() {

@@ -290,6 +290,80 @@ pub fn require_real_fsync_with_mounts(dir: &std::path::Path, mounts: &str) -> Re
     Ok(())
 }
 
+/// Hält den Zustand zu Messbeginn fest und nennt am Ende, warum Zeit- und Speicherwerte nicht
+/// belastbar sind: Swap-I/O, `nice` > 0 oder eine CPU-Quote (beides setzt `tools/cc/iso.sh`).
+#[derive(Debug, Clone, Copy)]
+pub struct HostGuard {
+    swap_start: u64,
+}
+
+impl HostGuard {
+    /// # Errors
+    ///
+    /// `/proc/vmstat` nicht lesbar.
+    pub fn start() -> Result<Self, String> {
+        Ok(Self {
+            swap_start: crate::block_io_geraet::swap_pages()?,
+        })
+    }
+
+    /// Leer heißt: kein Einwand.
+    ///
+    /// # Errors
+    ///
+    /// `/proc`- oder cgroup-Quelle nicht lesbar; Ungeprüftes gilt nicht als sauber.
+    pub fn invalid_reasons(&self) -> Result<Vec<String>, String> {
+        let read = |p: &std::path::Path| {
+            std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
+        };
+        let swap = crate::block_io_geraet::swap_pages()?.saturating_sub(self.swap_start);
+        let stat = read(std::path::Path::new("/proc/self/stat"))?;
+        let nice = parse_nice(&stat).ok_or("/proc/self/stat ohne Nice-Wert")?;
+        let cgroup = read(std::path::Path::new("/proc/self/cgroup"))?;
+        let rel = cgroup
+            .lines()
+            .find_map(|l| l.strip_prefix("0::"))
+            .ok_or("cgroup v2 fehlt: CPU-Quote nicht pruefbar")?;
+        let root = std::path::Path::new("/sys/fs/cgroup");
+        let own = root.join(rel.trim_start_matches('/'));
+        let mut quotas = Vec::new();
+        for dir in own.ancestors().take_while(|d| d.starts_with(root)) {
+            match std::fs::read_to_string(dir.join("cpu.max")) {
+                Ok(v) => quotas.push(v),
+                // Ohne CPU-Controller gibt es die Datei nicht, dann auch keine Quote.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{}/cpu.max: {e}", dir.display())),
+            }
+        }
+        Ok(host_reasons(swap, nice, &quotas))
+    }
+}
+
+/// Nice-Wert aus `/proc/<pid>/stat`: 19. Feld, gezählt ab dem Ende des Prozessnamens.
+fn parse_nice(stat: &str) -> Option<i64> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    let Ok(nice) = rest.split_whitespace().nth(16)?.parse() else {
+        return None;
+    };
+    Some(nice)
+}
+
+fn host_reasons(swap_pages: u64, nice: i64, cpu_max: &[String]) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if swap_pages > 0 {
+        reasons.push(format!("Swap-I/O während Messung ({swap_pages} Seiten)"));
+    }
+    if nice > 0 {
+        reasons.push(format!("gedrosselt: nice={nice}"));
+    }
+    for quota in cpu_max {
+        if quota.split_whitespace().next().is_some_and(|q| q != "max") {
+            reasons.push(format!("gedrosselt: cpu.max `{}`", quota.trim()));
+        }
+    }
+    reasons
+}
+
 /// Verdrängt vor einer Kaltmessung alle regulären Dateien unter `dir` via `POSIX_FADV_DONTNEED`
 /// aus dem Page Cache (`B-1071`, `D-208`). Gibt die Anzahl der behandelten Dateien zurück.
 pub fn drop_page_cache_dir(dir: &std::path::Path) -> Result<usize, String> {
@@ -312,6 +386,9 @@ pub fn drop_page_cache_dir(dir: &std::path::Path) -> Result<usize, String> {
                 let len = meta.len();
                 let file = std::fs::File::open(&path)
                     .map_err(|e| format!("open '{}': {e}", path.display()))?;
+                // Schmutzige Seiten verwirft DONTNEED nicht: erst zurückschreiben.
+                contextra_sys::durable::sync_file_all(&file)
+                    .map_err(|e| format!("sync '{}': {e}", path.display()))?;
                 contextra_sys::fadvise_dontneed(&file, 0, len)
                     .map_err(|e| format!("fadvise_dontneed '{}': {e}", path.display()))?;
                 advised = advised.saturating_add(1);
@@ -601,6 +678,10 @@ pub fn wal_bytes(dir: &std::path::Path) -> Result<u64, String> {
 pub struct R1Report {
     pub disclaimer: String,
     pub r1_confirmed: bool,
+    /// Gründe, aus denen Zeit- und Speicherwerte nicht belastbar sind; dann ist
+    /// `r1_confirmed` immer `false`.
+    #[serde(default)]
+    pub invalid_reasons: Vec<String>,
     pub host: HostInfo,
     pub docs: u64,
     pub dim: usize,
@@ -790,6 +871,15 @@ mod tests {
         assert_eq!(wal_bytes(dir.path())?, 123);
         assert!(wal_bytes(&dir.path().join("fehlt")).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn gedrosselter_oder_swappender_lauf_hat_gruende() {
+        assert!(host_reasons(0, 0, &["max 100000\n".into()]).is_empty());
+        let r = host_reasons(3, 10, &["200000 100000\n".into()]);
+        assert_eq!(r.len(), 3, "{r:?}");
+        let stat = "7 (a) b) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 20 10 1 0";
+        assert_eq!(parse_nice(stat), Some(10));
     }
 
     #[test]

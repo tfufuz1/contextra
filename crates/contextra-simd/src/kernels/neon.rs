@@ -14,7 +14,7 @@
 //! **Architektur und Invarianten:**
 //! - Nur aktiv unter `#[cfg(target_arch = "aarch64")]`.
 //! - Alle Kernel sind `unsichere Funktionen`, da der Aufrufer sicherstellen muss, dass die NEON-Erweiterung
-//!   vorhanden ist und die Vektorlängen übereinstimmen.
+//!   vorhanden ist; ungleiche Längen klemmen sicher auf den gemeinsamen Anfang.
 //! - Schleifen werden in 4-Element-Schritten durchlaufen (`i + 4 <= len`), der verbleibende Rest
 //!   wird in einer skalaren Nachschleife (`while i < len`) abgearbeitet.
 
@@ -28,13 +28,13 @@ use std::arch::aarch64::*;
 ///
 /// # Safety
 ///
-/// - The caller must ensure that the CPU supports `aarch64` NEON instructions.
-/// - Slices `a` and `b` must have equal lengths (`a.len() == b.len()`).
+/// The caller must ensure that the CPU supports `aarch64` NEON instructions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_distance_neon(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     let mut dot_v = vdupq_n_f32(0.0);
@@ -44,7 +44,7 @@ pub(crate) unsafe fn cosine_distance_neon(a: &[f32], b: &[f32]) -> f32 {
     while i + 4 <= len {
         // SAFETY:
         // 1. Feature: Target feature `neon` is enabled via function attribute.
-        // 2. Length/Tail: `i + 4 <= len` where `len == a.len() == b.len()` guarantees `a.as_ptr().add(i)` and `b.as_ptr().add(i)` are valid for reading 4 contiguous `f32` elements.
+        // 2. Length/Tail: `i + 4 <= len` where `len = min(a.len(), b.len())` guarantees `a.as_ptr().add(i)` and `b.as_ptr().add(i)` are valid for reading 4 contiguous `f32` elements.
         // 3. Alignment: `vld1q_f32` handles unaligned float pointer reads safely.
         let (va, vb) = unsafe { (vld1q_f32(a.as_ptr().add(i)), vld1q_f32(b.as_ptr().add(i))) };
 
@@ -60,7 +60,7 @@ pub(crate) unsafe fn cosine_distance_neon(a: &[f32], b: &[f32]) -> f32 {
     let mut norm_b = vaddvq_f32(norm_b_v);
 
     while i < len {
-        // SAFETY: Loop condition `i < len` guarantees index `i` is within bounds of slice `a` and `b` (`a.len() == b.len()`).
+        // SAFETY: Loop condition `i < len` guarantees index `i` is within bounds of slice `a` and `b` (`len = min(a.len(), b.len())`).
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         dot += x * y;
         norm_a += x * x;
@@ -82,13 +82,13 @@ pub(crate) unsafe fn cosine_distance_neon(a: &[f32], b: &[f32]) -> f32 {
 ///
 /// # Safety
 ///
-/// - The caller must ensure that the CPU supports `aarch64` NEON instructions.
-/// - Slices `a` and `b` must have equal lengths (`a.len() == b.len()`).
+/// The caller must ensure that the CPU supports `aarch64` NEON instructions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_neon(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     let mut sum_v = vdupq_n_f32(0.0);
@@ -96,7 +96,7 @@ pub(crate) unsafe fn euclidean_distance_neon(a: &[f32], b: &[f32]) -> f32 {
     while i + 4 <= len {
         // SAFETY:
         // 1. Feature: Target feature `neon` is enabled via function attribute.
-        // 2. Length/Tail: `i + 4 <= len` where `len == a.len() == b.len()` guarantees 4 readable contiguous `f32` elements.
+        // 2. Length/Tail: `i + 4 <= len` where `len = min(a.len(), b.len())` guarantees 4 readable contiguous `f32` elements.
         // 3. Alignment: `vld1q_f32` handles unaligned float pointer reads safely.
         let (va, vb) = unsafe { (vld1q_f32(a.as_ptr().add(i)), vld1q_f32(b.as_ptr().add(i))) };
         let diff = vsubq_f32(va, vb);
@@ -109,7 +109,7 @@ pub(crate) unsafe fn euclidean_distance_neon(a: &[f32], b: &[f32]) -> f32 {
     let mut sum = vaddvq_f32(sum_v);
 
     while i < len {
-        // SAFETY: Loop condition `i < len` guarantees index `i` is within bounds of slices `a` and `b` (`a.len() == b.len()`).
+        // SAFETY: Loop condition `i < len` guarantees index `i` is within bounds of slices `a` and `b` (`len = min(a.len(), b.len())`).
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         let diff = x - y;
         sum += diff * diff;
@@ -124,13 +124,13 @@ pub(crate) unsafe fn euclidean_distance_neon(a: &[f32], b: &[f32]) -> f32 {
 ///
 /// # Safety
 ///
-/// - The caller must ensure that the CPU supports `aarch64` NEON instructions.
-/// - Slices `a` and `b` must have equal lengths (`a.len() == b.len()`).
+/// The caller must ensure that the CPU supports `aarch64` NEON instructions.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_neon(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     let mut dot_v = vdupq_n_f32(0.0);
@@ -138,7 +138,7 @@ pub(crate) unsafe fn dot_product_neon(a: &[f32], b: &[f32]) -> f32 {
     while i + 4 <= len {
         // SAFETY:
         // 1. Feature: Target feature `neon` is enabled via function attribute.
-        // 2. Length/Tail: `i + 4 <= len` where `len == a.len() == b.len()` guarantees 4 readable contiguous `f32` elements.
+        // 2. Length/Tail: `i + 4 <= len` where `len = min(a.len(), b.len())` guarantees 4 readable contiguous `f32` elements.
         // 3. Alignment: `vld1q_f32` handles unaligned float pointer reads safely.
         let (va, vb) = unsafe { (vld1q_f32(a.as_ptr().add(i)), vld1q_f32(b.as_ptr().add(i))) };
 
@@ -150,7 +150,7 @@ pub(crate) unsafe fn dot_product_neon(a: &[f32], b: &[f32]) -> f32 {
     let mut dot = vaddvq_f32(dot_v);
 
     while i < len {
-        // SAFETY: Loop condition `i < len` guarantees index `i` is within bounds of slices `a` and `b` (`a.len() == b.len()`).
+        // SAFETY: Loop condition `i < len` guarantees index `i` is within bounds of slices `a` and `b` (`len = min(a.len(), b.len())`).
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         dot += x * y;
         i += 1;

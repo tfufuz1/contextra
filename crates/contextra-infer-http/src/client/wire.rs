@@ -18,6 +18,8 @@ pub(super) struct ChatStreamChunk {
     pub(super) message: Option<ChatMessageResponse>,
     #[serde(default)]
     pub(super) done: bool,
+    /// Ollama meldet Fehler während der Erzeugung als Zeile trotz HTTP 200.
+    pub(super) error: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize)]

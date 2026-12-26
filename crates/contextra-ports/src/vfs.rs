@@ -72,6 +72,9 @@ impl VfsOpenOptions {
     }
 }
 
+/// Schrittweite der Standardfassung von [`VfsFile::read_verified`] (`B-157`).
+const VERIFIED_READ_CHUNK: usize = 64 * 1024;
+
 /// Abstract file handle providing positional I/O without modifying internal file offsets.
 pub trait VfsFile: Send + Sync {
     /// Reads data from byte offset `offset` into `buf` without moving the file pointer.
@@ -88,6 +91,8 @@ pub trait VfsFile: Send + Sync {
     /// In accordance with SPEC D-113:
     /// Returns read bytes and classification `VerifiedVia ∈ {Direct, CacheDropped, Cached}`.
     /// Default implementation reads positionally via `read_at` classified as `VerifiedVia::Cached`.
+    /// Sie liest, bis `len` Bytes vorliegen oder die Datei endet: Ein Teil-Read allein kürzt das
+    /// Ergebnis nicht. Der Puffer wächst mit dem Gelesenen, `len` wird nicht vorab belegt (`B-157`).
     ///
     /// # Fehler
     /// Liefert `std::io::Error` bei I/O-Fehlern oder Leseproblemen.
@@ -95,9 +100,33 @@ pub trait VfsFile: Send + Sync {
     /// # Crash
     /// Reiner Lesezugriff zur Verifikation von Slots oder Medienblöcken.
     fn read_verified(&self, offset: u64, len: usize) -> std::io::Result<(Vec<u8>, VerifiedVia)> {
-        let mut buf = vec![0u8; len];
-        let n = self.read_at(&mut buf, offset)?;
-        buf.truncate(n);
+        let mut buf = Vec::new();
+        while buf.len() < len {
+            let filled = buf.len();
+            let want = (len - filled).min(VERIFIED_READ_CHUNK);
+            buf.try_reserve(want)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::OutOfMemory, e))?;
+            buf.resize(filled + want, 0);
+            let at = u64::try_from(filled)
+                .map_or(None, |f| offset.checked_add(f))
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "offset overflow")
+                })?;
+            let read = match buf.get_mut(filled..) {
+                Some(rest) => self.read_at(rest, at),
+                None => Ok(0),
+            };
+            match read {
+                Ok(n) => {
+                    buf.truncate(filled + n.min(want));
+                    if n == 0 {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => buf.truncate(filled),
+                Err(e) => return Err(e),
+            }
+        }
         Ok((buf, VerifiedVia::Cached))
     }
 

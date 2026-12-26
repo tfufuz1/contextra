@@ -322,3 +322,23 @@ fn credential_file_lehnt_symlink_ab() {
     let err = CredentialFileProvider::new(&link).secret(&ctx).unwrap_err();
     assert!(matches!(err, ContextraError::PolicyViolation(_)), "{err:?}");
 }
+
+#[cfg(unix)]
+/// Kein Anbieter darf sein Geheimnis über `Debug` preisgeben.
+#[test]
+fn anbieter_schweigen_im_debug_und_reichen_das_geheimnis_durch() {
+    let ctx = KeyResolveContext {
+        data_dir: Path::new("/daten"),
+        same_device: SameDevicePolicy::Allow,
+    };
+    let provider = PassphraseProvider::from_secret(SecretString::new("sehr geheim".to_owned()));
+    assert_eq!(
+        format!("{provider:?}"),
+        "PassphraseProvider(***REDACTED***)"
+    );
+    assert!(provider.secret(&ctx).is_ok());
+    let callback = CallbackKeyProvider::new(|| Ok(SecretString::new("sehr geheim".to_owned())));
+    assert_eq!(format!("{callback:?}"), "CallbackKeyProvider(<fn>)");
+    let file = CredentialFileProvider::new("/pfad");
+    assert_eq!(file.path(), Path::new("/pfad"));
+}

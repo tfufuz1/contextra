@@ -24,8 +24,10 @@ macro_rules! ranked_snap {
     }};
 }
 use contextra_types::{DocId, ErasureId, Seq, TenantId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+#[cfg(not(contextra_loom))]
+use std::sync::OnceLock;
 
 const GATE_HASH_SEED_0: u64 = 0x517c_c1b7_2722_0a95;
 const GATE_HASH_SEED_1: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -357,6 +359,10 @@ pub(crate) struct GateSnapshot {
     pub jobs: Vec<Arc<JobGate>>,
     pub key_index: KeyIndex,
     pub docs: DocIndex,
+    /// PII-freie Dokument-Hashes (`document_id_32`) von `Restricted`-Legal-Holds (`AP4`).
+    pub restricted_doc_hashes: BTreeSet<[u8; 32]>,
+    #[cfg(not(contextra_loom))]
+    store_id: Arc<OnceLock<[u8; 16]>>,
 }
 
 impl GateSnapshot {
@@ -369,7 +375,21 @@ impl GateSnapshot {
             jobs,
             key_index,
             docs,
+            restricted_doc_hashes: BTreeSet::new(),
+            #[cfg(not(contextra_loom))]
+            store_id: Arc::new(OnceLock::new()),
         }
+    }
+
+    #[cfg(not(contextra_loom))]
+    pub fn from_jobs_and_restricted(
+        epoch: u64,
+        jobs: Vec<Arc<JobGate>>,
+        restricted_doc_hashes: BTreeSet<[u8; 32]>,
+    ) -> Self {
+        let mut snap = Self::from_jobs(epoch, jobs);
+        snap.restricted_doc_hashes = restricted_doc_hashes;
+        snap
     }
 
     pub fn with_upserted_job(&self, new_epoch: u64, job: JobGate) -> Self {
@@ -380,12 +400,84 @@ impl GateSnapshot {
             .cloned()
             .collect();
         jobs.push(Arc::new(job));
-        Self::from_jobs(new_epoch, jobs)
+        let mut snap = Self::from_jobs(new_epoch, jobs);
+        snap.restricted_doc_hashes = self.restricted_doc_hashes.clone();
+        #[cfg(not(contextra_loom))]
+        {
+            snap.store_id = Arc::clone(&self.store_id);
+        }
+        snap
     }
 
     pub fn without_job(&self, new_epoch: u64, id: ErasureId) -> Self {
         let jobs: Vec<Arc<JobGate>> = self.jobs.iter().filter(|j| j.id != id).cloned().collect();
-        Self::from_jobs(new_epoch, jobs)
+        let mut snap = Self::from_jobs(new_epoch, jobs);
+        snap.restricted_doc_hashes = self.restricted_doc_hashes.clone();
+        #[cfg(not(contextra_loom))]
+        {
+            snap.store_id = Arc::clone(&self.store_id);
+        }
+        snap
+    }
+
+    #[cfg(not(contextra_loom))]
+    pub fn with_restricted_doc_hash(&self, new_epoch: u64, doc_key_hash: [u8; 32]) -> Self {
+        let mut snap = self.clone();
+        snap.epoch = new_epoch;
+        snap.restricted_doc_hashes.insert(doc_key_hash);
+        snap
+    }
+
+    #[cfg(not(contextra_loom))]
+    pub fn with_upserted_job_clearing_unheld(
+        &self,
+        new_epoch: u64,
+        job: JobGate,
+        clear_hashes: &[[u8; 32]],
+        drop_job_ids: &[ErasureId],
+    ) -> Self {
+        let mut jobs: Vec<Arc<JobGate>> = self
+            .jobs
+            .iter()
+            .filter(|j| j.id != job.id && !drop_job_ids.contains(&j.id))
+            .cloned()
+            .collect();
+        jobs.push(Arc::new(job));
+        let mut snap = Self::from_jobs(new_epoch, jobs);
+        snap.restricted_doc_hashes = self.restricted_doc_hashes.clone();
+        for hash in clear_hashes {
+            snap.restricted_doc_hashes.remove(hash);
+        }
+        snap.store_id = Arc::clone(&self.store_id);
+        snap
+    }
+
+    pub fn matches_restricted_doc_hash(&self, raw_key: &[u8]) -> bool {
+        if self.restricted_doc_hashes.is_empty() {
+            return false;
+        }
+        if raw_key.len() == 32 {
+            if let Some(arr) = raw_key.first_chunk::<32>() {
+                if self.restricted_doc_hashes.contains(arr) {
+                    return true;
+                }
+            }
+        }
+        #[cfg(not(contextra_loom))]
+        if let Some(store_id) = self.store_id.get() {
+            if let Some((tenant, col, doc_key)) = crate::record::decode_manifest_key(raw_key) {
+                let hash = crate::erasure::holds::document_id_32(
+                    store_id,
+                    tenant.as_u64(),
+                    col.as_u32(),
+                    doc_key.as_bytes(),
+                );
+                if self.restricted_doc_hashes.contains(&hash) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn check_version(&self, raw_key: &[u8], version_seq: Seq) -> GateDecision {
@@ -412,6 +504,9 @@ impl GateSnapshot {
                 _ => {}
             }
         }
+        if decision == GateDecision::Open && self.matches_restricted_doc_hash(raw_key) {
+            return GateDecision::Restricted;
+        }
         decision
     }
 
@@ -426,6 +521,9 @@ impl GateSnapshot {
     }
 
     pub fn discard_rule(&self, raw_key: &[u8], version_seq: Seq) -> DiscardRule {
+        if self.matches_restricted_doc_hash(raw_key) {
+            return DiscardRule::Keep;
+        }
         let matches = self.key_index.matching_jobs(&self.jobs, raw_key);
         if matches.is_empty() {
             return DiscardRule::Keep;
@@ -458,15 +556,37 @@ pub(crate) struct StoreGate {
     epoch: AtomicU64,
     snap: RwLock<Arc<GateSnapshot>>,
     fail_closed: AtomicBool,
+    #[cfg(not(contextra_loom))]
+    store_id: Arc<OnceLock<[u8; 16]>>,
 }
 
 impl StoreGate {
     pub fn new() -> Self {
+        #[cfg(not(contextra_loom))]
+        let store_id = Arc::new(OnceLock::new());
+        #[cfg(not(contextra_loom))]
+        let init_snap = GateSnapshot {
+            store_id: Arc::clone(&store_id),
+            ..GateSnapshot::default()
+        };
+        #[cfg(contextra_loom)]
+        let init_snap = GateSnapshot::default();
         Self {
             active: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
-            snap: RwLock::new(Arc::new(GateSnapshot::default())),
+            snap: RwLock::new(Arc::new(init_snap)),
             fail_closed: AtomicBool::new(false),
+            #[cfg(not(contextra_loom))]
+            store_id,
+        }
+    }
+
+    /// Hinterlegt die Store-Kennung für die PII-freie Zuordnung von Manifestschlüsseln zu
+    /// `restricted_doc_hashes` nach einem Neustart (`AP4`).
+    #[cfg(not(contextra_loom))]
+    pub fn set_store_id(&self, id: [u8; 16]) {
+        if self.store_id.set(id).is_err() {
+            tracing::debug!("StoreGate store_id war bereits gesetzt");
         }
     }
 
@@ -503,8 +623,16 @@ impl StoreGate {
             .epoch
             .max(self.epoch.load(Ordering::Acquire))
             .saturating_add(1);
-        let new_snap = Arc::new(build(&guard, next_epoch));
-        let has_jobs = !new_snap.jobs.is_empty() || self.fail_closed.load(Ordering::Acquire);
+        #[allow(unused_mut)]
+        let mut built = build(&guard, next_epoch);
+        #[cfg(not(contextra_loom))]
+        {
+            built.store_id = Arc::clone(&self.store_id);
+        }
+        let new_snap = Arc::new(built);
+        let has_jobs = !new_snap.jobs.is_empty()
+            || !new_snap.restricted_doc_hashes.is_empty()
+            || self.fail_closed.load(Ordering::Acquire);
         *guard = new_snap;
         self.epoch.store(next_epoch, Ordering::Release);
         self.active.store(has_jobs, Ordering::Release);
@@ -543,6 +671,9 @@ impl ReadGate for StoreGate {
                 GatePhase::Restricted => decision = GateDecision::Restricted,
             }
         }
+        if decision == GateDecision::Open && snap.matches_restricted_doc_hash(raw_key) {
+            return GateDecision::Restricted;
+        }
         decision
     }
 
@@ -566,7 +697,7 @@ impl ReadGate for StoreGate {
         }
         let snap = self.snapshot();
         let owner = crate::record::owner_record_prefix(prefix);
-        let mut any_overlap = false;
+        let mut any_overlap = !snap.restricted_doc_hashes.is_empty();
 
         for job in &snap.jobs {
             if job.sealed && job.reinsert_after_sealed {

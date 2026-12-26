@@ -86,6 +86,41 @@ impl EnvironmentInfo {
 
 /// Mindestanzahl an Wiederholungen für eine gültige Regelauswertung (WP-D / D-207 §5.2).
 pub const MIN_DECISIVE_REPEATS: usize = 5;
+/// Mindestanzahl an Absturzzyklen, ab der „kein Verlust“ eine Entscheidung tragen darf.
+pub const MIN_DECISIVE_CRASH_CYCLES: usize = 1000;
+
+/// Rote Befunde eines Backends: Löschreste, Verlust nach Abbruch oder eine der beiden
+/// Prüfungen ohne Ergebnis. Unabhängig davon, ob der Lauf entscheidungsfähig ist.
+pub fn red_findings(r: &BackendResults) -> Vec<String> {
+    let mut out = Vec::new();
+    match &r.erasure_hits {
+        Measured::Ok { data } if data.max > 0.0 => out.push(format!(
+            "{}: bis zu {:.0} Byte-Treffer nach der Loeschung",
+            r.backend, data.max
+        )),
+        Measured::Ok { .. } => {}
+        Measured::NichtGemessen { reason, .. } => out.push(format!(
+            "{}: Loeschnachweis ohne Ergebnis ({reason})",
+            r.backend
+        )),
+    }
+    match &r.crash {
+        Measured::Ok { data }
+            if data.lost_acked_writes + data.partial_states + data.open_failures > 0 =>
+        {
+            out.push(format!(
+                "{}: Absturztest lost={} partial={} open_failures={}",
+                r.backend, data.lost_acked_writes, data.partial_states, data.open_failures
+            ));
+        }
+        Measured::Ok { .. } => {}
+        Measured::NichtGemessen { reason, .. } => out.push(format!(
+            "{}: Absturztest ohne Ergebnis ({reason})",
+            r.backend
+        )),
+    }
+    out
+}
 
 /// Mechanische Auswertung der vorab festgeschriebenen Entscheidungsregel.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +140,13 @@ pub struct RuleEvaluation {
 fn median_of(m: &Measured<SummaryStats>) -> Option<f64> {
     match m {
         Measured::Ok { data } => Some(data.median),
+        Measured::NichtGemessen { .. } => None,
+    }
+}
+
+fn max_of(m: &Measured<SummaryStats>) -> Option<f64> {
+    match m {
+        Measured::Ok { data } => Some(data.max),
         Measured::NichtGemessen { .. } => None,
     }
 }
@@ -196,7 +238,8 @@ pub fn evaluate_rule(
         }
     };
 
-    let criterion_c_erasure = match (median_of(&ctx.erasure_hits), median_of(&sql.erasure_hits)) {
+    // Löschreste zählen im schlechtesten Lauf: Der Median verdeckte 2 von 5 Läufen mit Resten.
+    let criterion_c_erasure = match (max_of(&ctx.erasure_hits), max_of(&sql.erasure_hits)) {
         (Some(c), Some(s)) => {
             let ok = c == 0.0 && s > 0.0;
             details.push(format!(
@@ -250,10 +293,17 @@ pub fn evaluate_rule(
             median_of(&ctx.cold_start_total_ms),
             median_of(&sql.cold_start_total_ms),
         )
-        + missing(median_of(&ctx.erasure_hits), median_of(&sql.erasure_hits))
+        + missing(max_of(&ctx.erasure_hits), max_of(&sql.erasure_hits))
         + missing(median_of(&ctx.recall_at_10), median_of(&sql.recall_at_10));
     let crash_missing = matches!(ctx.crash, Measured::NichtGemessen { .. });
-    let open = crash_missing || (criteria_won < 2 && criteria_won + unmeasured >= 2);
+    let crash_short =
+        matches!(&ctx.crash, Measured::Ok { data } if data.cycles < MIN_DECISIVE_CRASH_CYCLES);
+    if crash_short {
+        details.push(format!(
+            "UNGEPRÜFT: Absturztest mit weniger als {MIN_DECISIVE_CRASH_CYCLES} Zyklen."
+        ));
+    }
+    let open = crash_missing || crash_short || (criteria_won < 2 && criteria_won + unmeasured >= 2);
     let decisive = measurable && !open;
 
     let recommendation = if !hygiene_valid {
@@ -617,7 +667,7 @@ mod tests {
             cgroup_search: None,
             crash: Measured::Ok {
                 data: CrashResult {
-                    cycles: 10,
+                    cycles: MIN_DECISIVE_CRASH_CYCLES,
                     total_acked_writes: 4000,
                     lost_acked_writes: 0,
                     partial_states: 0,
@@ -679,6 +729,34 @@ mod tests {
         assert!(!HygieneReport::evaluate(&base, &hot_after).valid);
 
         assert!(HygieneReport::evaluate(&base, &base).valid);
+    }
+
+    #[test]
+    fn loeschrest_in_einem_lauf_verliert_und_ist_rot() {
+        let mut ctx = dummy_results(200.0, 10.0, 0.0, 0.90, 5.0);
+        ctx.erasure_hits = Measured::Ok {
+            data: SummaryStats::from_samples(vec![0.0, 0.0, 0.0, 2.0, 2.0]),
+        };
+        let sql = dummy_results(400.0, 50.0, 5.0, 0.80, 5.0);
+        let eval = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS, true);
+        assert!(!eval.criterion_c_erasure);
+        assert_eq!(red_findings(&ctx).len(), 1);
+        assert!(red_findings(&dummy_results(1.0, 1.0, 0.0, 1.0, 1.0)).is_empty());
+        ctx.erasure_hits = Measured::from_reason("blind");
+        ctx.crash = Measured::from_reason("Abbruch");
+        assert_eq!(red_findings(&ctx).len(), 2);
+    }
+
+    #[test]
+    fn kurzer_absturztest_entscheidet_nicht() {
+        let mut ctx = dummy_results(200.0, 10.0, 0.0, 0.90, 5.0);
+        if let Measured::Ok { data } = &mut ctx.crash {
+            data.cycles = 1;
+        }
+        let sql = dummy_results(400.0, 50.0, 5.0, 0.80, 5.0);
+        let eval = evaluate_rule(&ctx, &sql, MIN_DECISIVE_REPEATS, true);
+        assert!(!eval.decisive);
+        assert!(eval.recommendation.starts_with("UNGEPRÜFT"));
     }
 
     #[test]

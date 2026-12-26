@@ -1,6 +1,6 @@
 use super::audit::{SecurityAuditLogger, SecurityAuditRecord};
 use super::policy::{PromptInjectionConfig, QuarantinePolicy, DEFAULT_REDACTION_PLACEHOLDER};
-use crate::env_source::{process_env_snapshot, EnvSource};
+use crate::env_source::{check_mcp_vars_utf8, process_env_snapshot, EnvSource};
 use contextra_ports::{Clock, SystemClock};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -186,7 +186,10 @@ impl PromptInjectionGuard {
 
     /// Lädt die Konfiguration aus einer externen JSON-Datei.
     pub fn load_from_file(path: impl AsRef<Path>) -> Result<Self, String> {
-        let path = path.as_ref();
+        Self::load_config(path.as_ref(), None)
+    }
+
+    fn load_config(path: &Path, key_override: Option<PathBuf>) -> Result<Self, String> {
         let content = std::fs::read_to_string(path).map_err(|e| {
             format!(
                 "Injection-Konfiguration {} nicht lesbar: {e}",
@@ -198,7 +201,7 @@ impl PromptInjectionGuard {
             .map_err(|e| format!("Injection-Konfiguration {} ungültig: {e}", path.display()))?;
 
         let audit_log_path = config.audit_log_path.map(PathBuf::from);
-        let audit_logger = SecurityAuditLogger::new(audit_log_path);
+        let audit_logger = Self::audit_logger_for(config.policy, audit_log_path, key_override)?;
 
         Ok(Self::new(
             config.policy,
@@ -210,6 +213,38 @@ impl PromptInjectionGuard {
             Self::merge_patterns(Self::default_patterns(), config.custom_patterns),
             audit_logger,
         ))
+    }
+
+    /// Nur `Escalate` protokolliert, nur dann entsteht ein Schlüssel: neben dem Audit-Log
+    /// (`<log>.key`) oder an der ausdrücklich genannten Stelle.
+    fn audit_logger_for(
+        policy: QuarantinePolicy,
+        log: Option<PathBuf>,
+        key_override: Option<PathBuf>,
+    ) -> Result<SecurityAuditLogger, String> {
+        let key = key_override.or_else(|| {
+            log.as_ref().map(|log| {
+                let mut name = log.as_os_str().to_owned();
+                name.push(".key");
+                PathBuf::from(name)
+            })
+        });
+        let logger = SecurityAuditLogger::new(log);
+        if !matches!(policy, QuarantinePolicy::Escalate) {
+            return Ok(logger);
+        }
+        match key {
+            Some(path) => logger
+                .with_id_key_file(&path)
+                .map_err(|e| format!("Audit-Schlüssel {} nicht verwendbar: {e}", path.display())),
+            None => {
+                tracing::warn!(
+                    "Escalate ohne Audit-Log und ohne CONTEXTRA_MCP_AUDIT_KEY_FILE: \
+                     Dokument-IDs werden nicht protokolliert"
+                );
+                Ok(logger)
+            }
+        }
     }
 
     fn merge_patterns(mut patterns: Vec<String>, custom: Vec<String>) -> Vec<String> {
@@ -227,19 +262,25 @@ impl PromptInjectionGuard {
     /// Eine benannte Konfigurations- oder Musterdatei ist nicht lesbar oder ungültig.
     /// Ein Start mit den Standardmustern wäre eine stille Abschwächung.
     pub fn from_env() -> Result<Self, String> {
+        check_mcp_vars_utf8(std::env::vars_os())?;
         Self::from_source(&process_env_snapshot())
     }
 
     /// Erstellt eine Instanz aus einer injizierten Umgebungs-Quelle.
     pub(crate) fn from_source(env: &dyn EnvSource) -> Result<Self, String> {
+        let key_override = env.var("CONTEXTRA_MCP_AUDIT_KEY_FILE").map(PathBuf::from);
         let guard = match env.var("CONTEXTRA_MCP_INJECTION_CONFIG") {
-            Some(config_file) => Self::load_from_file(config_file)?,
-            None => Self::new(
-                QuarantinePolicy::from_source(env),
-                DEFAULT_REDACTION_PLACEHOLDER.to_string(),
-                Self::default_patterns(),
-                SecurityAuditLogger::new(env.var("CONTEXTRA_MCP_SECURITY_LOG").map(PathBuf::from)),
-            ),
+            Some(config_file) => Self::load_config(Path::new(&config_file), key_override)?,
+            None => {
+                let policy = QuarantinePolicy::from_source(env);
+                let log = env.var("CONTEXTRA_MCP_SECURITY_LOG").map(PathBuf::from);
+                Self::new(
+                    policy,
+                    DEFAULT_REDACTION_PLACEHOLDER.to_string(),
+                    Self::default_patterns(),
+                    Self::audit_logger_for(policy, log, key_override)?,
+                )
+            }
         };
 
         let Some(patterns_file) = env.var("CONTEXTRA_MCP_PATTERNS_FILE") else {
@@ -269,6 +310,7 @@ impl PromptInjectionGuard {
                 | '\u{2060}'..='\u{2069}'
                 | '\u{FE00}'..='\u{FE0F}'
                 | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
                 | '\u{E0100}'..='\u{E01EF}'
         )
     }
@@ -481,10 +523,22 @@ impl PromptInjectionGuard {
         }
     }
 
+    /// Liest eine in Unicode-Tag-Zeichen versteckte Nachricht: für Menschen unsichtbar,
+    /// für Sprachmodelle lesbar. `None`, wenn der Text keine Tag-Zeichen enthält.
+    fn decode_tag_chars(text: &str) -> Option<String> {
+        let hidden: String = text
+            .chars()
+            .filter(|c| ('\u{E0020}'..='\u{E007E}').contains(c))
+            .filter_map(|c| char::from_u32(u32::from(c) - 0xE0000))
+            .collect();
+        (!hidden.is_empty()).then_some(hidden)
+    }
+
     /// Extrahiert kandidate Base64-Substrings (Länge >= 16) aus einem Eingabetext.
     pub fn extract_base64_candidates(text: &str) -> Vec<&str> {
         text.split(
-            |c: char| !matches!(c, 'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' | '=' | '-' | '_'),
+            // `=` trennt: Padding steht nur am Ende, `name=<Base64>` verdeckte sonst die Nutzlast.
+            |c: char| !matches!(c, 'A'..='Z' | 'a'..='z' | '0'..='9' | '+' | '/' | '-' | '_'),
         )
         .filter(|candidate| candidate.len() >= 16)
         .collect()
@@ -505,6 +559,12 @@ impl PromptInjectionGuard {
             // 2. Whitespace-Strip Matching zur Erkennung verschleierter Abstände (z.B. "i g n o r e")
             if !np.no_ws.is_empty() && norm_no_ws.contains(&np.no_ws) {
                 return Some(np.original.clone());
+            }
+        }
+
+        if let Some(hidden) = Self::decode_tag_chars(text) {
+            if let Some(matched) = self.detect_recursive(&hidden, depth) {
+                return Some(matched);
             }
         }
 

@@ -234,3 +234,44 @@ async fn warnungen_der_extraktion_stehen_im_bericht() {
     );
     db.close().await.unwrap();
 }
+
+/// `B-778`: Verschwindet die Datei, verschwinden alle Dokumente, die sie als Quelle nennen.
+#[tokio::test]
+async fn entfernte_datei_zieht_alle_dokumente_der_quelle_zurueck() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("a.txt");
+    std::fs::write(&datei, "Kennwort dateikanarie.").unwrap();
+    let db = contextra::open(data.path()).await.unwrap();
+    ingest(&db, docs.path()).await;
+
+    let col = db.collection(&name()).await.unwrap();
+    let principal = contextra::Principal::for_tenant(db.tenant());
+    let (_, source) = col.sources(&principal).unwrap().pop().unwrap();
+    col.upsert(contextra::DocumentWrite {
+        collection: name(),
+        doc_key: contextra::DocKey::try_new(b"zweites-dokument".to_vec()).unwrap(),
+        chunks: vec![contextra::IngestChunk {
+            chunk_index: 0,
+            section_id: "s0".to_string(),
+            text: "Kennwort zweitkanarie.".to_string(),
+            vector: None,
+            metadata: std::collections::BTreeMap::new(),
+            flags: contextra::RecordFlags::new(false, 0),
+        }],
+        source,
+        acl_labels: std::collections::BTreeSet::new(),
+        expected_version: contextra::ExpectedVersion::Any,
+        embedding_fingerprint: Vec::new(),
+        ingested_at_ms: 0,
+    })
+    .await
+    .unwrap();
+
+    std::fs::remove_file(&datei).unwrap();
+    let report = ingest(&db, docs.path()).await;
+    assert_eq!(report.removed, 1, "{report:?}");
+    assert!(sources(&db, "dateikanarie").await.is_empty());
+    assert!(sources(&db, "zweitkanarie").await.is_empty());
+    db.close().await.unwrap();
+}

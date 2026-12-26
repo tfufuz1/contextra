@@ -15,11 +15,11 @@
 //!    SIMD-Kernel bitgenau oder innerhalb definierter Fehlertoleranzen gegen diese Funktionen.
 //!
 //! **Unterstützte Metriken und Formate:**
-//! - Kosinus-Distanz ($1.0 - text{Kosinus-Ähnlichkeit}$), Euklidische Distanz ($\sqrt{\sum(a_i-b_i)^2}$)
+//! - Kosinus-Distanz ($1 - \cos(a, b)$), Euklidische Distanz ($\sqrt{\sum(a_i-b_i)^2}$)
 //!   und Skalarprodukt (negierter Vektor-Dot-Product) für `f32`.
 //! - Zero-Copy Byte-Slices (`&[u8]`) mit Little-Endian encodierten `f32`-Werten.
 //! - Ganzzahl-Vektoren (`&[u8]`) für kompakte Quantisierung (z. B. SQ8).
-//! - Gemischte Präzision (`f32` und `u8`) mit Dequantisierungs-Parametern ($lpha_i$, $\min_i$).
+//! - Gemischte Präzision (`f32` und `u8`) mit Dequantisierungs-Parametern ($\alpha_i$, $\min_i$).
 
 // ANCHOR[contextra-simd:SCAL-PARTS-U8]
 /// Struct holding raw integer sum components for u8 cosine similarity calculation.
@@ -204,7 +204,8 @@ pub fn dot_product_f32_bytes_scalar(a: &[f32], b_bytes: &[u8]) -> f32 {
 ///
 /// # Semantics
 ///
-/// Calculates $\sum a_i b_i$ with 32-bit unsigned accumulation.
+/// Calculates $\sum a_i b_i$ modulo $2^{32}$ (wrapping). The result is exact for up to
+/// 66 051 elements; beyond that it wraps identically on every instruction set.
 ///
 /// # Complexity
 ///
@@ -213,7 +214,7 @@ pub fn dot_product_f32_bytes_scalar(a: &[f32], b_bytes: &[u8]) -> f32 {
 pub fn dot_product_u8_scalar(a: &[u8], b: &[u8]) -> u32 {
     let mut dot = 0u32;
     for (&x, &y) in a.iter().zip(b.iter()) {
-        dot += (x as u32) * (y as u32);
+        dot = dot.wrapping_add(u32::from(x) * u32::from(y));
     }
     dot
 }
@@ -223,7 +224,7 @@ pub fn dot_product_u8_scalar(a: &[u8], b: &[u8]) -> u32 {
 ///
 /// # Semantics
 ///
-/// Calculates $\sum (a_i - b_i)^2$ with 32-bit unsigned accumulation.
+/// Calculates $\sum (a_i - b_i)^2$ modulo $2^{32}$ (wrapping). Exact for up to 66 051 elements.
 ///
 /// # Complexity
 ///
@@ -232,9 +233,8 @@ pub fn dot_product_u8_scalar(a: &[u8], b: &[u8]) -> u32 {
 pub fn euclidean_distance_sq_u8_scalar(a: &[u8], b: &[u8]) -> u32 {
     let mut sum = 0u32;
     for (&x, &y) in a.iter().zip(b.iter()) {
-        let diff = (x as i32) - (y as i32);
-        let abs_diff = diff.unsigned_abs();
-        sum += abs_diff * abs_diff;
+        let diff = u32::from(x.abs_diff(y));
+        sum = sum.wrapping_add(diff * diff);
     }
     sum
 }
@@ -244,7 +244,8 @@ pub fn euclidean_distance_sq_u8_scalar(a: &[u8], b: &[u8]) -> u32 {
 ///
 /// # Semantics
 ///
-/// Returns [`CosineSimilarityPartsU8`] containing dot product and squared norms.
+/// Returns [`CosineSimilarityPartsU8`] containing dot product and squared norms, each modulo
+/// $2^{32}$ (wrapping). Exact for up to 66 051 elements.
 ///
 /// # Complexity
 ///
@@ -258,9 +259,9 @@ pub fn cosine_similarity_parts_u8_scalar(a: &[u8], b: &[u8]) -> CosineSimilarity
     for (&x_u8, &y_u8) in a.iter().zip(b.iter()) {
         let x = x_u8 as u32;
         let y = y_u8 as u32;
-        dot += x * y;
-        norm_a_sq += x * x;
-        norm_b_sq += y * y;
+        dot = dot.wrapping_add(x * y);
+        norm_a_sq = norm_a_sq.wrapping_add(x * x);
+        norm_b_sq = norm_b_sq.wrapping_add(y * y);
     }
 
     CosineSimilarityPartsU8 {
@@ -509,16 +510,26 @@ pub fn cosine_parts_u8_u8_scaled_scalar(
 /// # Semantics
 ///
 /// Divides each element by $\sqrt{\sum v_i^2}$. Zero-norm vectors remain unmodified.
+/// The norm is accumulated in `f64`: in `f32` the squares of large finite values overflow (the
+/// vector would silently become zero) and those of tiny values vanish.
 ///
 /// # Complexity
 ///
 /// $O(N)$ time, $O(1)$ space where $N = v.len()$.
 pub fn normalize_inplace(v: &mut [f32]) {
-    let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let norm = v
+        .iter()
+        .map(|&x| f64::from(x) * f64::from(x))
+        .sum::<f64>()
+        .sqrt();
     if norm > 0.0 {
-        let inv_norm = 1.0 / norm;
         for x in v.iter_mut() {
-            *x *= inv_norm;
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "Betrag höchstens 1, Rundung auf f32 ist gewollt"
+            )]
+            let unit = (f64::from(*x) / norm) as f32;
+            *x = unit;
         }
     }
 }

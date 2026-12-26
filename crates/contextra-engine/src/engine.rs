@@ -14,16 +14,17 @@ use bytes::Bytes;
 
 use contextra_crypto::{InstallKey, KeyProvider, KeyResolveContext, SameDevicePolicy};
 use contextra_ports::erasure::{
-    DocScope, EraseRequest, ErasureError, KeyPattern, KeyRevocationTarget, KeyScope, ResolvedScope,
-    Verdict,
+    DocScope, EraseRequest, ErasureError, JobView, KeyPattern, KeyRevocationTarget, KeyScope,
+    ResolvedScope, Verdict,
 };
 use contextra_ports::{CommitRequest, StorageEngine};
 use contextra_store::erasure::pending_signal::PendingSignal;
 #[cfg(test)]
 use contextra_store::record::decode_vector_key;
 use contextra_store::record::{
-    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_prefix,
-    record_prefix, vector_key, ChunkRecord, DocumentManifest, SealedDocumentManifest,
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_key,
+    manifest_prefix, record_key, record_prefix, vector_key, ChunkRecord, DocumentManifest,
+    SealedDocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
@@ -1583,6 +1584,11 @@ fn view_lacks_slots(
 /// Sicht und Altstand der Texte, die im Hintergrund nachzuziehen sind.
 type PendingText = (Arc<CollectionView>, Vec<(ChunkSlot, String)>);
 
+/// Prüft, ob mindestens ein offener Löschauftrag im Erasure-Kernel `key` abdeckt (`B-734`).
+fn has_open_erasure_job_for_key(open_jobs: &[JobView], key: &[u8]) -> bool {
+    open_jobs.iter().any(|job| job.scope.keys.contains(key))
+}
+
 /// Führt genau einen `BorrowingScan` über `t:{tenant}:c:{col}:` aus und gibt
 /// `(scan_count, optionaler asynchroner Text-Nachzug)` zurück.
 async fn reload_one_collection_single_scan(
@@ -1613,7 +1619,7 @@ async fn reload_one_collection_single_scan(
         .visible_bitmap(applied_seq, view.next_slot.load(Ordering::Acquire));
 
     let mut manifests = Vec::new();
-    let mut sealed_manifests: Vec<(contextra_types::DocKey, Bytes)> = Vec::new();
+    let mut sealed_manifests: Vec<(contextra_types::DocKey, Vec<ChunkSlot>, Bytes)> = Vec::new();
     let mut kv_visible = roaring::RoaringBitmap::new();
     let mut content = ReloadContent::default();
     // Versiegelte Datensätze werden nach dem Scan gesammelt geöffnet: je Schlüsseldatei einmal.
@@ -1650,12 +1656,14 @@ async fn reload_one_collection_single_scan(
             }
             if crate::sealed::is_sealed_manifest(value) {
                 let sm = SealedDocumentManifest::decode(value)?;
+                let mut m_slots = Vec::new();
                 if sm.gen == view.gen {
+                    m_slots.clone_from(&sm.chunk_slots);
                     for &slot in &sm.chunk_slots {
                         live_slots.insert(slot.as_u32());
                     }
                 }
-                sealed_manifests.push((doc_key, Bytes::copy_from_slice(value)));
+                sealed_manifests.push((doc_key, m_slots, Bytes::copy_from_slice(value)));
             } else {
                 if storage.is_sealed_since_genesis() {
                     return Err(contextra_crypto::CryptoError::IntegrityViolation.into());
@@ -1710,31 +1718,97 @@ async fn reload_one_collection_single_scan(
     }
     drop(cursor);
 
+    let open_jobs = storage.erasure_kernel().open_jobs();
+    let mut skipped_revoked_manifests = 0usize;
+    let mut skipped_revoked_records = 0usize;
+
     if !sealed_manifests.is_empty() {
-        let doc_keys: Vec<_> = sealed_manifests
-            .iter()
-            .map(|(doc_key, _)| doc_key.clone())
-            .collect();
-        let opened =
-            crate::sealed::decode_manifests(storage, tenant, col, sealed_manifests).await?;
-        for (doc_key, manifest) in doc_keys.into_iter().zip(opened) {
-            manifests.push((doc_key, manifest?));
+        let mut meta = Vec::with_capacity(sealed_manifests.len());
+        let mut to_decode = Vec::with_capacity(sealed_manifests.len());
+        for (doc_key, m_slots, raw) in sealed_manifests {
+            meta.push((doc_key.clone(), m_slots));
+            to_decode.push((doc_key, raw));
+        }
+        let opened = crate::sealed::decode_manifests(storage, tenant, col, to_decode).await?;
+        for ((doc_key, m_slots), manifest) in meta.into_iter().zip(opened) {
+            match manifest {
+                Ok(m) => manifests.push((doc_key, m)),
+                Err(ContextraError::Crypto(_))
+                    if has_open_erasure_job_for_key(
+                        &open_jobs,
+                        &manifest_key(tenant, col, &doc_key),
+                    ) =>
+                {
+                    // Widerrufener DEK bei offenem Löschauftrag (`B-734`): Manifest und seine
+                    // Slots aus den Live-Bitmaps entfernen, damit `resume_erasures()` die
+                    // physische Bereinigung abschließen kann.
+                    for slot in m_slots {
+                        live_slots.remove(slot.as_u32());
+                        kv_visible.remove(slot.as_u32());
+                    }
+                    skipped_revoked_manifests = skipped_revoked_manifests.saturating_add(1);
+                    tracing::debug!(
+                        tenant = tenant.0,
+                        col = col.0,
+                        "Versiegeltes Manifest mit widerrufenem DEK wegen offenem Löschauftrag beim Öffnen übersprungen"
+                    );
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
 
     if !sealed.is_empty() {
         let (slots, values): (Vec<ChunkSlot>, Vec<Bytes>) = sealed.into_iter().unzip();
         let records = crate::sealed::decode_records(storage, tenant, col, values).await?;
-        // Der Cursor liefert gesperrte Datensätze nicht; ein Fehler hier ist also keiner davon.
         for (slot, record) in slots.into_iter().zip(records) {
             let visible = if derived_rebuild_needed {
                 kv_visible.contains(slot.as_u32())
             } else {
                 vis_from_view.contains(slot.as_u32())
             };
-            let text_mode = TextMode::of(skip_text_rebuild, derived_rebuild_needed);
-            content.absorb(slot, record?, visible, text_mode)?;
+            match record {
+                Ok(record) => {
+                    let text_mode = TextMode::of(skip_text_rebuild, derived_rebuild_needed);
+                    content.absorb(slot, record, visible, text_mode)?;
+                }
+                Err(err @ ContextraError::Crypto(_)) => {
+                    let r_key = record_key(tenant, col, view.gen, slot);
+                    let retired_or_erasing = !live_slots.contains(slot.as_u32())
+                        || view.vis.is_retired(slot)
+                        || has_open_erasure_job_for_key(&open_jobs, &r_key);
+                    if retired_or_erasing {
+                        // Widerrufener DEK eines bereits retired oder in Löschung befindlichen
+                        // Datensatzes (`B-734`): kontrolliert überspringen, damit `Engine::open`
+                        // nicht abbricht und `resume_erasures()` die physische Bereinigung
+                        // abschließen kann.
+                        skipped_revoked_records = skipped_revoked_records.saturating_add(1);
+                        tracing::debug!(
+                            tenant = tenant.0,
+                            col = col.0,
+                            gen = view.gen.0,
+                            slot = slot.0,
+                            "Versiegelten Datensatz mit widerrufenem DEK (retired/offener Löschauftrag) beim Öffnen übersprungen"
+                        );
+                    } else {
+                        // Fail-closed: Aktives Dokument ohne offenen Löschauftrag darf fehlenden
+                        // oder korrupten Schlüssel niemals stillschweigend verbergen.
+                        return Err(err);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
         }
+    }
+
+    if skipped_revoked_manifests > 0 || skipped_revoked_records > 0 {
+        tracing::debug!(
+            tenant = tenant.0,
+            col = col.0,
+            skipped_revoked_manifests,
+            skipped_revoked_records,
+            "Widerrufene Datensätze/Manifeste beim Öffnen für ausstehende Bereinigung übersprungen"
+        );
     }
 
     // Kein Datensatz gelesen: trotzdem keine Lücke stillschweigend übernehmen.

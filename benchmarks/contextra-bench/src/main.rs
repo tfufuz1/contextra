@@ -3,6 +3,8 @@
 // ZWECK: Reproduzierbarer Benchmark-Harness für Retrieval-Qualität & LongMemEval / LoCoMo Regressions-Suite mit echten Embeddings
 // INVARIANTEN: Standalone, reproduzierbar, synthetischer Korpus mit Ground-Truth-Annotationen.
 
+#![forbid(unsafe_code)]
+
 use contextra_bench::engine_harness::BenchStore;
 use contextra_types::Result;
 use rand::rngs::StdRng;
@@ -850,6 +852,10 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    check_args(
+        args.get(1..).unwrap_or_default(),
+        cfg!(feature = "external-benchmarks"),
+    )?;
 
     #[cfg(feature = "external-benchmarks")]
     {
@@ -1014,6 +1020,25 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Unbekannte Argumente und Modi ohne passendes Feature sind Fehler: Sonst liefe still die
+/// Standardsuite und gälte als der verlangte Benchmark.
+fn check_args(args: &[String], external: bool) -> std::result::Result<(), String> {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--ann" | "--synthetic-only" | "synthetic-only" | "--beir" | "beir" => {}
+            "--de-mini" => {
+                rest.next().ok_or("--de-mini braucht <DIR>")?;
+            }
+            other => return Err(format!("unbekanntes Argument: {other}")),
+        }
+        if !external {
+            return Err(format!("{arg} braucht das Feature `external-benchmarks`"));
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::disallowed_methods)] // CLI-Rand: Zeitstempel des Berichts
 fn current_utc_timestamp() -> String {
     let seconds = std::time::SystemTime::now()
@@ -1043,6 +1068,17 @@ fn current_utc_timestamp() -> String {
 #[allow(clippy::unwrap_used, clippy::expect_used)] // Testcode
 mod tests {
     use super::*;
+
+    #[test]
+    fn modus_ohne_feature_und_unbekanntes_argument_sind_fehler() {
+        let a = |v: &[&str]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert!(check_args(&a(&[]), false).is_ok());
+        assert!(check_args(&a(&["--ann"]), true).is_ok());
+        assert!(check_args(&a(&["--de-mini", "d"]), true).is_ok());
+        assert!(check_args(&a(&["--ann"]), false).is_err());
+        assert!(check_args(&a(&["--de-mini"]), true).is_err());
+        assert!(check_args(&a(&["--anm"]), true).is_err());
+    }
 
     #[test]
     fn test_create_synthetic_corpus_integrity() {

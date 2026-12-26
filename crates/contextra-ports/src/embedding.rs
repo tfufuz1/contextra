@@ -3,7 +3,7 @@ use crate::{ModelFingerprint, TenantId};
 use thiserror::Error;
 
 /// Representation of a context segment passed to context-aware text generation.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct ContextSegment<'a> {
     /// Unique identifier for the chunk.
     pub chunk_id: u64,
@@ -13,6 +13,18 @@ pub struct ContextSegment<'a> {
     pub model_fingerprint: Option<&'a ModelFingerprint>,
     /// Optional RoPE positional offset.
     pub rope_offset: Option<usize>,
+}
+
+// Der Segmenttext ist Dokumentinhalt und gehört in kein Protokoll (`SPEC §9.2.1`, `B-156`).
+impl std::fmt::Debug for ContextSegment<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContextSegment")
+            .field("chunk_id", &self.chunk_id)
+            .field("text_len", &self.text.len())
+            .field("model_fingerprint", &self.model_fingerprint)
+            .field("rope_offset", &self.rope_offset)
+            .finish()
+    }
 }
 
 impl<'a> ContextSegment<'a> {

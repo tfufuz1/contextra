@@ -14,7 +14,7 @@ use roaring::RoaringBitmap;
 use crate::build_pool::{BuildExecutor, BuildTask, ScopedThreads};
 use crate::distance::validate_and_norm_sq_checked;
 use crate::error::{Result, VectorError};
-use crate::flat::{FlatIndex, Rescore, RescoreReader, DEFAULT_RESCORE_FACTOR};
+use crate::flat::{check_slot_gap, FlatIndex, Rescore, RescoreReader, DEFAULT_RESCORE_FACTOR};
 use crate::hnsw::types::DEFAULT_LAYER_SEED;
 use crate::hnsw::{HnswIndex, HNSW_REBUILD_DELETION_RATIO};
 use crate::publish::PublishCell;
@@ -428,7 +428,10 @@ fn calibrate_ef_for_snapshot(
         });
     }
 
-    let n_samples = sample_count.min(200).min(live_prefix.len()).max(1);
+    let n_samples = sample_count
+        .min(MAX_CALIBRATION_SAMPLES)
+        .min(live_prefix.len())
+        .max(1);
     let rng = layer_rng(seed);
     let mut allowed = RoaringBitmap::new();
     for &s in &live_prefix {
@@ -444,14 +447,15 @@ fn calibrate_ef_for_snapshot(
     }
 
     const CALIB_K: usize = 10;
-    const EF_GRID: [usize; 6] = [32, 64, RECALL_EF_FLOOR, 200, 400, 800];
+    const EF_GRID: [usize; 6] = [32, 64, RECALL_EF_FLOOR, 200, 400, MAX_CALIBRATED_EF];
 
     let mut flat_scratch = crate::flat::FlatScratch::default();
     let mut hnsw_scratch = crate::hnsw::HnswScratch::default();
     let mut truth_buf = Vec::new();
     let mut hnsw_buf = Vec::new();
 
-    let mut q = Vec::new();
+    // Stichproben sind gespeicherte Vektoren: beim Verlassen nullen.
+    let mut q = zeroize::Zeroizing::new(Vec::new());
     let mut truths: Vec<Vec<ChunkSlot>> = Vec::with_capacity(samples.len());
     for &slot in &samples {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
@@ -470,7 +474,7 @@ fn calibrate_ef_for_snapshot(
         }
     }
 
-    let mut chosen_ef = *EF_GRID.last().unwrap_or(&800);
+    let mut chosen_ef = MAX_CALIBRATED_EF;
     let mut target_reached = false;
     for &cand_ef in &EF_GRID {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
@@ -528,6 +532,11 @@ fn calibrate_ef_for_snapshot(
         target_reached,
     })
 }
+
+/// Größte Stichprobe und größtes Gitter-`ef` der Kalibrierung; ein geladenes Zertifikat darüber
+/// stammt nicht von ihr.
+pub(crate) const MAX_CALIBRATION_SAMPLES: usize = 200;
+pub(crate) const MAX_CALIBRATED_EF: usize = 800;
 
 /// Fertiger Graph aus [`BuildJob::run`]; wird über [`VectorWriter::publish_build`] aktiv.
 pub struct BuiltGraph {
@@ -993,6 +1002,11 @@ impl VectorWriter {
         }
         // Vor jeder Zustandsänderung: ein abgelehnter erster Insert legt sonst die Dimension fest.
         let valid = validate_and_norm_sq_checked(self.config.metric, vector)?;
+        let next_slot = self.work.flat.as_ref().map_or(0, FlatIndex::next_slot);
+        check_slot_gap(slot.0, next_slot)?;
+        if let Some(flat) = &self.work.flat {
+            flat.check_dimension(vector)?;
+        }
         let flat = match self.work.flat.as_mut() {
             Some(f) => f,
             None => {

@@ -31,14 +31,13 @@ use crate::kernels::scalar::{
 /// Calculates cosine distance between two float vectors using AVX-512 instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx512f` instruction set extension.
-/// 2. `a` and `b` have equal lengths (`a.len() == b.len()`).
+/// Caller must ensure that the target CPU supports `avx512f` instruction set extension.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     let mut dot_v = _mm512_setzero_ps();
@@ -48,7 +47,7 @@ pub(crate) unsafe fn cosine_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
     while i + 16 <= len {
         // SAFETY:
         // 1. Feature: Target feature `avx512f` is enabled via function attribute.
-        // 2. Length/Tail: `i + 16 <= len` where `len == a.len() == b.len()` guarantees `a.as_ptr().add(i)` and `b.as_ptr().add(i)` point to 16 readable `f32` elements.
+        // 2. Length/Tail: `i + 16 <= len` where `len = min(a.len(), b.len())` guarantees `a.as_ptr().add(i)` and `b.as_ptr().add(i)` point to 16 readable `f32` elements.
         // 3. Alignment: `_mm512_loadu_ps` handles unaligned memory addresses safely.
         let (va, vb) = unsafe {
             (
@@ -74,7 +73,7 @@ pub(crate) unsafe fn cosine_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
     };
 
     while i < len {
-        // SAFETY: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of slices `a` and `b`.
+        // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds of slices `a` and `b`.
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         dot += x * y;
         norm_a += x * x;
@@ -95,14 +94,13 @@ pub(crate) unsafe fn cosine_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
 /// Calculates Euclidean distance between two float vectors using AVX-512 instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx512f` instruction set extension.
-/// 2. `a` and `b` have equal lengths (`a.len() == b.len()`).
+/// Caller must ensure that the target CPU supports `avx512f` instruction set extension.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     let mut sum_v = _mm512_setzero_ps();
@@ -110,7 +108,7 @@ pub(crate) unsafe fn euclidean_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
     while i + 16 <= len {
         // SAFETY:
         // 1. Feature: Target feature `avx512f` is enabled via function attribute.
-        // 2. Length/Tail: `i + 16 <= len` where `len == a.len() == b.len()` guarantees 16 readable `f32` elements.
+        // 2. Length/Tail: `i + 16 <= len` where `len = min(a.len(), b.len())` guarantees 16 readable `f32` elements.
         // 3. Alignment: `_mm512_loadu_ps` handles unaligned memory addresses safely.
         let (va, vb) = unsafe {
             (
@@ -129,7 +127,7 @@ pub(crate) unsafe fn euclidean_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
     let mut sum = unsafe { hsum512_ps_avx(sum_v) };
 
     while i < len {
-        // SAFETY: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of both slices.
+        // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds of both slices.
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         let diff = x - y;
         sum += diff * diff;
@@ -143,14 +141,13 @@ pub(crate) unsafe fn euclidean_distance_avx512(a: &[f32], b: &[f32]) -> f32 {
 /// Calculates dot product between two float vectors using AVX-512 instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx512f` instruction set extension.
-/// 2. `a` and `b` have equal lengths (`a.len() == b.len()`).
+/// Caller must ensure that the target CPU supports `avx512f` instruction set extension.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_avx512(a: &[f32], b: &[f32]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b.len());
     let mut i = 0;
 
     let mut dot_v = _mm512_setzero_ps();
@@ -158,7 +155,7 @@ pub(crate) unsafe fn dot_product_avx512(a: &[f32], b: &[f32]) -> f32 {
     while i + 16 <= len {
         // SAFETY:
         // 1. Feature: Target feature `avx512f` is enabled via function attribute.
-        // 2. Length/Tail: `i + 16 <= len` where `len == a.len() == b.len()` guarantees 16 readable `f32` elements.
+        // 2. Length/Tail: `i + 16 <= len` where `len = min(a.len(), b.len())` guarantees 16 readable `f32` elements.
         // 3. Alignment: `_mm512_loadu_ps` handles unaligned memory addresses safely.
         let (va, vb) = unsafe {
             (
@@ -176,7 +173,7 @@ pub(crate) unsafe fn dot_product_avx512(a: &[f32], b: &[f32]) -> f32 {
     let mut dot = unsafe { hsum512_ps_avx(dot_v) };
 
     while i < len {
-        // SAFETY: `i < len` where `len == a.len() == b.len()` guarantees `i` is within bounds of both slices.
+        // SAFETY: `i < len` where `len = min(a.len(), b.len())` guarantees `i` is within bounds of both slices.
         let (x, y) = unsafe { (*a.get_unchecked(i), *b.get_unchecked(i)) };
         dot += x * y;
         i += 1;
@@ -189,14 +186,13 @@ pub(crate) unsafe fn dot_product_avx512(a: &[f32], b: &[f32]) -> f32 {
 /// Calculates cosine distance between an f32 vector and raw LE f32 bytes using AVX-512 instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx512f` instruction set extension.
-/// 2. `b_bytes` contains at least `a.len() * 4` readable bytes.
+/// Caller must ensure that the target CPU supports `avx512f` instruction set extension.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b_bytes.len() / 4);
     let mut i = 0;
 
     let mut dot_v = _mm512_setzero_ps();
@@ -206,7 +202,7 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u8])
     while i + 16 <= len {
         // SAFETY:
         // 1. Feature: Target feature `avx512f` is enabled via function attribute.
-        // 2. Length/Tail: `i + 16 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 16 readable `f32`s (64 bytes).
+        // 2. Length/Tail: `i + 16 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 16 readable `f32`s (64 bytes).
         // 3. Alignment: `_mm512_loadu_ps` handles unaligned memory addresses safely.
         let (va, vb) = unsafe {
             (
@@ -233,7 +229,7 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u8])
 
     while i < len {
         // SAFETY:
-        // 1. Length/Tail: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
+        // 1. Length/Tail: `i < len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees indices are within bounds.
         // 2. Alignment: `from_le_bytes` constructs `f32` from unaligned byte slice.
         let (x, b_val) = unsafe {
             (
@@ -265,14 +261,13 @@ pub(crate) unsafe fn cosine_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u8])
 /// Calculates Euclidean distance between an f32 vector and raw LE f32 bytes using AVX-512 instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx512f` instruction set extension.
-/// 2. `b_bytes` contains at least `a.len() * 4` readable bytes.
+/// Caller must ensure that the target CPU supports `avx512f` instruction set extension.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b_bytes.len() / 4);
     let mut i = 0;
 
     let mut sum_v = _mm512_setzero_ps();
@@ -280,7 +275,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u
     while i + 16 <= len {
         // SAFETY:
         // 1. Feature: Target feature `avx512f` is enabled via function attribute.
-        // 2. Length/Tail: `i + 16 <= len` and `b_bytes.len() >= a.len() * 4` guarantee 16 readable `f32`s (64 bytes).
+        // 2. Length/Tail: `i + 16 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees 16 readable `f32`s (64 bytes).
         // 3. Alignment: `_mm512_loadu_ps` handles unaligned memory addresses safely.
         let (va, vb) = unsafe {
             (
@@ -300,7 +295,7 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u
 
     while i < len {
         // SAFETY:
-        // 1. Length/Tail: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
+        // 1. Length/Tail: `i < len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees indices are within bounds.
         // 2. Alignment: `from_le_bytes` constructs `f32` from unaligned byte slice.
         let (x, b_val) = unsafe {
             (
@@ -325,14 +320,13 @@ pub(crate) unsafe fn euclidean_distance_f32_bytes_avx512(a: &[f32], b_bytes: &[u
 /// Calculates dot product between an f32 vector and raw LE f32 bytes using AVX-512 instructions.
 ///
 /// # Safety
-/// Caller must ensure that:
-/// 1. Target CPU supports `avx512f` instruction set extension.
-/// 2. `b_bytes` contains at least `a.len() * 4` readable bytes.
+/// Caller must ensure that the target CPU supports `avx512f` instruction set extension.
+/// Unequal lengths are safe: only the common prefix is read.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> f32 {
-    let len = a.len();
+    let len = a.len().min(b_bytes.len() / 4);
     let mut i = 0;
 
     let mut dot_v = _mm512_setzero_ps();
@@ -340,7 +334,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> 
     while i + 16 <= len {
         // SAFETY:
         // 1. Feature: Target feature `avx512f` is enabled via function attribute.
-        // 2. Length/Tail: `i + 16 <= len` and `b_bytes.len() >= a.len() * 4` guarantee readable memory for 16 `f32`s.
+        // 2. Length/Tail: `i + 16 <= len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees readable memory for 16 `f32`s.
         // 3. Alignment: `_mm512_loadu_ps` handles unaligned memory loads safely.
         let (va, vb) = unsafe {
             (
@@ -359,7 +353,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> 
 
     while i < len {
         // SAFETY:
-        // 1. Length/Tail: `i < len` and `b_bytes.len() >= a.len() * 4` guarantee indices are within bounds.
+        // 1. Length/Tail: `i < len` with `len = min(a.len(), b_bytes.len() / 4)` guarantees indices are within bounds.
         // 2. Alignment: `from_le_bytes` constructs `f32` from unaligned byte slice.
         let (x, b_val) = unsafe {
             (
@@ -386,7 +380,7 @@ pub(crate) unsafe fn dot_product_f32_bytes_avx512(a: &[f32], b_bytes: &[u8]) -> 
 /// Caller must ensure that target CPU supports `avx512f` instruction set extension.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn hsum512_ps_avx(v: __m512) -> f32 {
     // Alle vier Intrinsics brauchen nur `avx512f` (nicht `avx512dq`).
     let v256 = {
@@ -409,7 +403,7 @@ pub(crate) unsafe fn hsum512_ps_avx(v: __m512) -> f32 {
 /// Caller must ensure that target CPU supports `avx512f` and `avx512bw` instruction set extensions.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f", enable = "avx512bw")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_u8_avx512bw(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
@@ -469,7 +463,7 @@ pub(crate) unsafe fn dot_product_u8_avx512bw(a: &[u8], b: &[u8]) -> u32 {
 /// Caller must ensure that target CPU supports `avx512f`, `avx512bw`, and `avx512vnni` instruction set extensions.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vnni")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn dot_product_u8_avx512vnni(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
@@ -527,7 +521,7 @@ pub(crate) unsafe fn dot_product_u8_avx512vnni(a: &[u8], b: &[u8]) -> u32 {
 /// Caller must ensure that target CPU supports `avx512f` and `avx512bw` instruction set extensions.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f", enable = "avx512bw")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn euclidean_distance_sq_u8_avx512(a: &[u8], b: &[u8]) -> u32 {
     let len = a.len().min(b.len());
     let mut i = 0;
@@ -584,7 +578,7 @@ pub(crate) unsafe fn euclidean_distance_sq_u8_avx512(a: &[u8], b: &[u8]) -> u32 
 /// Caller must ensure that target CPU supports `avx512f` and `avx512bw` instruction set extensions.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f", enable = "avx512bw")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_similarity_parts_u8_avx512bw(
     a: &[u8],
     b: &[u8],
@@ -646,7 +640,7 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx512bw(
 /// Caller must ensure that target CPU supports `avx512f`, `avx512bw`, and `avx512vnni` instruction set extensions.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vnni")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn cosine_similarity_parts_u8_avx512vnni(
     a: &[u8],
     b: &[u8],
@@ -724,7 +718,7 @@ pub(crate) unsafe fn cosine_similarity_parts_u8_avx512vnni(
 /// Caller must ensure that target CPU supports `avx512f` instruction set extension.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn hsum512_epi32_avx512(v: __m512i) -> i32 {
     // `_mm512_extracti64x4_epi64` braucht nur `avx512f` (nicht `avx512dq`).
     let v256 = _mm256_add_epi32(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
@@ -745,7 +739,7 @@ pub(crate) unsafe fn hsum512_epi32_avx512(v: __m512i) -> i32 {
 /// Caller must ensure that target CPU supports `avx512f`, `avx512bw`, and `avx512vnni`.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vnni")]
-// SAFETY: Preconditions (target feature availability, buffer bounds) verified by caller.
+// SAFETY: Preconditions (target feature availability) verified by caller.
 pub(crate) unsafe fn batch_dot_u8_i8_x4_avx512vnni(
     query_i8: &[i8],
     vecs_u8: [&[u8]; 4],

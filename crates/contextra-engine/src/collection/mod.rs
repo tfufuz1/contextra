@@ -1319,16 +1319,22 @@ impl CollectionHandle {
     ///    Damit ist der Inhalt auch nach einem Neustart unsichtbar (`EN-1`).
     /// 2. `Gated`: Die G1-Sperre deckt zusätzlich ältere, noch gepinnte Snapshots ab. Nach
     ///    einem Neustart gibt es keine älteren Snapshots, das Retire genügt.
-    /// 3. `Purged` (nur Dokumente): Auftrag an den Löschkern des Stores bis `Completed`.
+    /// 3. `CryptoErased` (nur Dokumente in verschlüsselten `SEALED_SINCE_GENESIS`-Stores mit
+    ///    `keys.hdr` v2): Retire + `accept_job_with_keys` + `publish_gate` + `destroy_keys`
+    ///    (Widerruf der Dokument-DEKs inkl. `MANIFEST`-Epoche und `overwrite_previous`), ohne
+    ///    `Purged` zu melden. Der Auftrag bleibt offen und wird durch `resume_erasures` oder
+    ///    `purge` physisch vollendet.
+    /// 4. `Purged` (nur Dokumente): Auftrag an den Löschkern des Stores bis `Completed`.
     ///
     /// `AwaitLevel::Accepted` meldet `retired`, weil dann nur Schritt 1 erledigt ist.
     ///
     /// # Fehler
     /// `NotFound` für ein unbekanntes Dokument, `InvalidInput` für nicht lebende Slots,
     /// `Conflict` für Slots einer abgelösten Generation, `CapabilityUnsupported` für `Slots` mit
-    /// `Purged`. `DurabilityOutcomeUnknown`, wenn die physische Löschung angenommen, aber noch
-    /// nicht abgeschlossen ist: Sie läuft von selbst weiter, ein erneuter Aufruf wartet darauf.
-    /// Sonst Commit- und Kernfehler.
+    /// `CryptoErased`/`Purged` oder für `CryptoErased` ohne `SEALED_SINCE_GENESIS`/`keys.hdr` v2.
+    /// `DurabilityOutcomeUnknown`, wenn die Löschung angenommen, aber noch nicht abgeschlossen
+    /// ist: Sie läuft von selbst weiter, ein erneuter Aufruf wartet darauf. Sonst Commit- und
+    /// Kernfehler.
     pub async fn erase(&self, target: EraseTarget, level: AwaitLevel) -> Result<EraseOutcome> {
         self.ensure_open()?;
         match target {
@@ -1348,9 +1354,13 @@ impl CollectionHandle {
         slots: Vec<ChunkSlot>,
         level: AwaitLevel,
     ) -> Result<EraseOutcome> {
-        if level == AwaitLevel::Purged {
+        if matches!(level, AwaitLevel::CryptoErased | AwaitLevel::Purged) {
             return Err(ContextraError::capability_unsupported(
-                "erase.slots.purged",
+                if level == AwaitLevel::CryptoErased {
+                    "erase.slots.crypto_erased"
+                } else {
+                    "erase.slots.purged"
+                },
                 "Der Löschkern hat kein Slot-Ziel; Slots sind höchstens bis `gated` löschbar",
             ));
         }

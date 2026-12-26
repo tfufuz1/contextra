@@ -16,6 +16,13 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-354` | P4 | RaBitQ: Feature `rabitq` (`src/quantize_rabitq.rs`, Default aus) ist ein Prototyp ohne Indexanbindung. Offen vor jeder Nutzung: Schätzer ohne Korrektur je Vektor; `asymmetric_distance` rotiert die Anfrage je Kandidat neu (O(D²)); Sinnvoll erst nach `DR2-07` (`B-717`); Gate siehe unten. | `B-717` | `D-200` | Statisch geprüft |
 | `B-355` | P4 | DiskANN bleibt entfernt (`D-200`, Arch-Gate in `tests/arch/tests/arch.rs` sperrt `src/diskann`). Bester alter Stand ist Commit `f98e124b0`; er ist nicht produktionsreif (eigenes Plattenformat und eigene Persistenz neben dem Store-Kern). Wiederaufnahme nur als Index-Cache-Datei über den Store (`O_DIRECT`, kein `mmap`), Gate `RAM ≤ max_ram_mb`. | `B-354` | `D-200`, `D-207` | Soll |
 | `B-356` | P2 | **Rest: `VectorWriter::to_cache`/`from_cache` in der Engine aufrufen** (`B-43e`). Format und Codec stehen (`src/cache_codec.rs`), haben aber noch keinen Produktionsaufrufer. Voraussetzung: `store_raw = false` (`B-350`). Schnittstelle unter „Wissen für Änderungen“. | `B-152`, `B-350`, `B-43e` | `D-207`, `D-211` | Verifiziert |
+| `B-376` | P1 | **Panic "capacity overflow" durch große Anfragewerte behoben (Prüflauf ausstehend):** `FlatIndex::candidates_into` klemmt `pool` und `rescore_k` auf `self.len`, `HnswIndex::search_acorn_into` klemmt `ef` auf `total_nodes`, `core_search.rs` nutzt `saturating_mul` (`tests/request_bounds.rs`). Übernommen aus `wt/prod-vector` (`7f2a1403e`). | Prüflauf | `SPEC §4` R-1 | Statisch geprüft |
+| `B-377` | P2 | **`from_cache`-Härtung umgesetzt (Prüflauf ausstehend; Trailer bleibt ungeschlüsselt):** `check_coverage` prüft Vollabdeckung unter `covered` und exakte Zähler, `ef_cert`-Grenzen (`MAX_CALIBRATED_EF`, `MAX_CALIBRATION_SAMPLES`), `check_calibration` in `insert_sq8_raw` und `top_sum`-Grenze in `validate_topology` (`src/cache_codec_tests.rs`). Übernommen aus `wt/prod-vector` (`7f2a1403e`). | Prüflauf | `D-211` | Statisch geprüft |
+| `B-378` | P2 | **Löschreste im Heap behoben (Prüflauf ausstehend):** `Zeroizing` für `q` in `calibrate_ef_for_snapshot`, `norm_buf` in `insert_validated`, `codes` und `out` in `to_cache` sowie `Drop`-Zeroize für `Query::code`. Übernommen aus `wt/prod-vector` (`7f2a1403e`). | Prüflauf | Löschkette | Statisch geprüft |
+| `B-379` | P3 | **Slot-Grenzen vereinheitlicht (Prüflauf ausstehend):** `check_slot_gap` und Dimensionsprüfung vor Erst-Allokation/Tail-Limit in `VectorWriter::insert` sowie in `FlatIndex::remapped` (`tests/request_bounds.rs`). Übernommen aus `wt/prod-vector` (`7f2a1403e`). | Prüflauf | Code | Statisch geprüft |
+| `B-380` | P3 | **Messlücken geschlossen & toter Zähler entfernt (Prüflauf ausstehend):** `hnsw_bench` um `filtered_10pct_k10` (ACORN) und `vector_lifecycle` (SQ8-only-Suche, `compact_into`, `to_cache`/`from_cache`) erweitert; ungenutztes `HnswColdCore::visited_dead_nodes` entfernt. Übernommen aus `wt/prod-vector` (`7f2a1403e`). | Prüflauf | Code | Statisch geprüft |
+| `B-381` | P3 | **`EfCertificate` bei mehreren Segmenten** ist nur gegen das erste Segment kalibriert (`BuildJob::run_on`, `calibrate_ef`), gilt aber als Zertifikat des ganzen Standes. Braucht eine Zusage, was das Zertifikat bedeutet (Aufrufer: `engine`). | `engine` | `VEC-WP-61` | Statisch geprüft |
+| `B-382` | P4 | **Kein Fuzz-Ziel für `VectorWriter::from_cache`** (fremde Bytes); heute nur Proptest und Bytekipper in `src/cache_codec_tests.rs`. | - | Code | Statisch geprüft |
 
 ## Spezifikationen
 
@@ -70,21 +77,3 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 - Feature `adaptive-ef` (Default aus) gibt `hnsw::adaptive_ef` und `search_adaptive_filtered`/`search_adaptive_with_stats` frei (`B-352`); offen ist die G3-Schattenmessung (`INV-ROB-8`) durch den Nutzer.
 - Kooperativer Abbruch (`B-45d`, erledigt): `SearchRequest::with_should_stop`, `SearchScratch::stopped()`, Prüfung alle `DEADLINE_CHECK_STRIDE` Kandidaten (`src/stop.rs`), Flat, HNSW/ACORN und Tail. Das Trait `FilteredIndex` blieb unverändert; der Abbruch läuft über `search_acorn_into` und die Fassade. Folgearbeit `B-45e` (Engine) wertet `stopped()` aus. Tests: `tests/deadline_stop.rs`.
-
-## Abgebrochene Prüfwelle 2026-12-26
-
-Arbeit auf Wunsch des Besitzers abgebrochen. Zweig `wt/prod-vector` (`7f2a1403e`, Worktree `../contextra-wt/prod-vector`), **nicht in `main`**. Code für B-376 bis B-380 geschrieben (nur rustfmt).
-
-Nächster Schritt: Zweig auf `main` rebasen, Tests, beide Clippy-Läufe, Zero-Panic-Lauf und Rot-Proben ausführen, erst dann integrieren.
-
-Befunde aus dieser Welle, für `main` offen:
-
-| ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
-| --- | --- | --- | --- | --- | --- |
-| `B-376` | P1 | **Panic "capacity overflow" durch große Anfragewerte.** `FlatIndex::candidates_into` (`heap.reserve`) nimmt `k` bzw. `end_k · rescore_factor` unbegrenzt, `HnswIndex::search_acorn_into` (`results.reserve`) das `ef` aus `SearchRequest::with_ef`. Szenario: `FlatIndex::search(q, usize::MAX, …)`, `end_k = usize::MAX`, `with_ef(usize::MAX)`. | - | `SPEC §4` R-1 | Statisch geprüft |
-| `B-377` | P2 | **`from_cache` nimmt widersprüchliche Stände an** (`src/cache_codec.rs`): Slots unter `covered` ohne Segment und Lücke sind dann unauffindbar (Teilstand), Zähler werden nur grob geprüft, `ef_cert` und SQ8-Kalibrierungen (`insert_sq8_raw`: `step < 0`, `csum` passt nicht zu den Codes, Überlauf) gar nicht; leere Ebenen erlauben rund 28-fache Arena-Verstärkung. Der Trailer ist ungeschlüsselt. | - | `D-211` | Statisch geprüft |
-| `B-378` | P2 | **Löschreste im Heap:** ungenullte Kopien gespeicherter Vektoren bzw. Codes in `calibrate_ef_for_snapshot` (`q`), `Query::code`, `insert_validated` (`norm_buf`), `to_cache` (Flat-Block, Rumpf). | - | Löschkette | Statisch geprüft |
-| `B-379` | P3 | **Slot-Grenzen uneinheitlich:** ein wegen `MAX_SLOT_GAP` abgelehnter erster `VectorWriter::insert` legt die Dimension fest; bei vollem Tail meldet eine falsche Dimension `TailFull`; `FlatIndex::remapped` (SQ8-only-`compact_into`) prüft den Abstand nicht. | - | Code | Statisch geprüft |
-| `B-380` | P3 | **Messlücken:** `hnsw_bench` `filtered_1pct_k10` misst den Flat-Scan (200 erlaubte Slots ≤ Schwelle 1000), nicht ACORN; ohne Bench: SQ8-only-Suche über Segmente, `to_cache`/`from_cache`, `compact_into`. `HnswColdCore::visited_dead_nodes` wird im heißen Pfad geschrieben und nie gelesen. | - | Code | Statisch geprüft |
-| `B-381` | P3 | **`EfCertificate` bei mehreren Segmenten** ist nur gegen das erste Segment kalibriert (`BuildJob::run_on`, `calibrate_ef`), gilt aber als Zertifikat des ganzen Standes. Braucht eine Zusage, was das Zertifikat bedeutet (Aufrufer: `engine`). | `engine` | `VEC-WP-61` | Statisch geprüft |
-| `B-382` | P4 | **Kein Fuzz-Ziel für `VectorWriter::from_cache`** (fremde Bytes); heute nur Proptest und Bytekipper in `src/cache_codec_tests.rs`. | - | Code | Statisch geprüft |

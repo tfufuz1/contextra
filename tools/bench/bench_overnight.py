@@ -568,7 +568,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--profil", choices=["smoke", "laptop", "standard"], default="laptop")
     ap.add_argument("--phases", default=",".join(ALL_PHASES), help=f"Kommagetrennt aus {','.join(ALL_PHASES)}")
     ap.add_argument("--no-deep", action="store_true", help="Phase 'deep' (Loom/Miri/ASan/TSan/Fuzz) weglassen")
-    ap.add_argument("--crates", help="Optionales Crate-Filter (z. B. store,vector,mvcc)")
+    ap.add_argument("--crates", help="Optionales Crate-Filter (z. B. store,vector)")
     ap.add_argument("--max-hours", type=float, default=8.0, help="Globales Zeitbudget in Stunden (Standard: 8.0)")
     ap.add_argument("--min-free-gb", type=float, default=6.0, help="Minimaler freier Speicher vor Phasenstart (GiB)")
     ap.add_argument("--cool-target-c", type=float, default=80.0)

@@ -62,6 +62,22 @@ async fn create_mock_server() -> (Arc<McpServer>, TempDir) {
 async fn test_confirm_required_semantics_table_test() {
     let (server, _tmp) = create_mock_server().await;
 
+    // Collection vorab anlegen, damit der Positivfall mit `confirm: true` produktiv löscht.
+    let create_req = contextra_mcp::protocol::JsonRpcRequest {
+        jsonrpc: "2.0".into(),
+        id: Some(json!(0)),
+        method: "tools/call".into(),
+        params: json!({
+            "name": "contextra_create_collection",
+            "arguments": { "collection": "test_col" }
+        }),
+    };
+    let create_resp = server.handle(create_req).await;
+    assert_ne!(
+        serde_json::to_value(&create_resp).unwrap()["result"]["isError"],
+        true
+    );
+
     struct TestCase {
         name: &'static str,
         tool: &'static str,
@@ -71,13 +87,6 @@ async fn test_confirm_required_semantics_table_test() {
 
     let test_cases = vec![
         // ── contextra_drop_collection ──
-        TestCase {
-            // Bestätigt, aber ohne Engine-Gegenstück: ehrliche Abweisung statt Erfolg (`FA-01`).
-            name: "drop_collection with confirm: true (bool) -> unsupported",
-            tool: "contextra_drop_collection",
-            confirm_value: Some(json!(true)),
-            should_succeed: false,
-        },
         TestCase {
             name: "drop_collection with confirm: false (bool) -> rejection",
             tool: "contextra_drop_collection",
@@ -107,6 +116,13 @@ async fn test_confirm_required_semantics_table_test() {
             tool: "contextra_drop_collection",
             confirm_value: None,
             should_succeed: false,
+        },
+        TestCase {
+            // Positivfall am Ende: löscht `test_col` produktiv über `contextra::drop_collection`.
+            name: "drop_collection with confirm: true (bool) -> success",
+            tool: "contextra_drop_collection",
+            confirm_value: Some(json!(true)),
+            should_succeed: true,
         },
     ];
 
@@ -148,13 +164,8 @@ async fn test_confirm_required_semantics_table_test() {
                 tc.name, res_val
             );
             let text = res_val["result"]["content"][0]["text"].as_str().unwrap();
-            let expected = if tc.confirm_value == Some(json!(true)) {
-                "Capability unsupported: mcp.drop_collection"
-            } else {
-                "confirm parameter must be explicitly set to true"
-            };
             assert!(
-                text.contains(expected),
+                text.contains("confirm parameter must be explicitly set to true"),
                 "Case '{}' expected clear confirmation error message, got: '{text}'",
                 tc.name
             );

@@ -3,6 +3,8 @@
 // ZWECK: Standalone CLI Tooling für den Vergleich aktueller Benchmark-Ergebnisse mit der Baseline
 // INVARIANTEN: Exit-Code 1 bei Regression > Schwellwert, Exit-Code 0 bei Erfolg, klare Human-Readable Logs.
 
+#![forbid(unsafe_code)]
+
 use contextra_bench::compare::compare_metrics_files;
 use std::env;
 use std::path::PathBuf;
@@ -26,37 +28,32 @@ fn main() -> ExitCode {
 
     let mut i = 1;
     while i < args.len() {
-        match args.get(i).map(String::as_str).unwrap_or_default() {
-            "--current" => {
-                if let Some(value) = args.get(i + 1) {
-                    current_path = PathBuf::from(value);
-                    i += 1;
-                }
-            }
-            "--baseline" => {
-                if let Some(value) = args.get(i + 1) {
-                    baseline_path = PathBuf::from(value);
-                    i += 1;
-                }
-            }
-            "--threshold" => {
-                if let Some(value) = args.get(i + 1) {
-                    if let Ok(t) = value.parse::<f64>() {
-                        threshold = t;
-                    } else {
-                        eprintln!("[ERROR] Invalid threshold parameter: {}", value);
-                        return ExitCode::FAILURE;
-                    }
-                    i += 1;
-                }
-            }
-            "--help" | "-h" => {
-                print_usage();
-                return ExitCode::SUCCESS;
-            }
-            _ => {}
+        let flag = args.get(i).map(String::as_str).unwrap_or_default();
+        if flag == "--help" || flag == "-h" {
+            print_usage();
+            return ExitCode::SUCCESS;
         }
-        i += 1;
+        // Ein überlesenes Argument vergliche still die Vorgabedatei.
+        let Some(value) = args.get(i + 1) else {
+            eprintln!("[ERROR] Unknown argument or missing value: {flag}");
+            return ExitCode::FAILURE;
+        };
+        match flag {
+            "--current" => current_path = PathBuf::from(value),
+            "--baseline" => baseline_path = PathBuf::from(value),
+            "--threshold" => match value.parse::<f64>() {
+                Ok(t) => threshold = t,
+                Err(e) => {
+                    eprintln!("[ERROR] Invalid threshold parameter `{value}`: {e}");
+                    return ExitCode::FAILURE;
+                }
+            },
+            _ => {
+                eprintln!("[ERROR] Unknown argument: {flag}");
+                return ExitCode::FAILURE;
+            }
+        }
+        i += 2;
     }
 
     println!("=== Retrieval Quality Regression Gate Comparison ===");

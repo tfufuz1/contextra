@@ -12,7 +12,7 @@ Kommuniziert mit Ollama-Instanzen für Embedding- und LLM-Inferenz, führt Promp
 
 ## Merkmale & Eigenschaften (Klasse A)
 
-- **Unabhängig & Autark:** 0 interne Abhängigkeiten im Core-Build (`default = []`).
+- **Schmal:** Ohne Features nur `contextra-ports` als interne Abhängigkeit; Standard sind `client` und `ports-compat`.
 - **Feature-Gated I/O:** HTTP-Stack (`reqwest`, `tokio`, `futures`) hinter dem Feature `client` (Standard).
 - **Typisierte Fehler:** Einheitliches Fehler-Enum `OllamaError` (`#[non_exhaustive]`).
 - **Zero-Panic & Determinismus:** Keine `unwrap()`/`expect()`/`panic!` in Produktionspfaden.

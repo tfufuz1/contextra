@@ -16,12 +16,16 @@ use contextra_ports::{
     open_index_cache, seal_index_cache, CacheMiss, CacheReader, IndexCacheKind, IndexCacheMeta,
 };
 use roaring::{RoaringBitmap, RoaringTreemap};
+use zeroize::Zeroizing;
 
 use crate::codec::{HnswTopologyCodec, MAX_CODEC_LAYERS, MAX_CODEC_NODES, MAX_CODEC_SEGMENTS};
 use crate::flat::FlatIndex;
 use crate::hnsw::types::{HnswNode, VectorData, SENTINEL_NO_ENTRY_POINT};
 use crate::hnsw::{HnswConfig, HnswIndex};
-use crate::index::{EfCertificate, VectorConfig, VectorWriter};
+use crate::index::View;
+use crate::index::{
+    EfCertificate, VectorConfig, VectorWriter, MAX_CALIBRATED_EF, MAX_CALIBRATION_SAMPLES,
+};
 use crate::segmented_hnsw::{segment_config, ImmutableHnswSegment};
 use crate::types::{layer_rng, ChunkSlot};
 
@@ -90,7 +94,7 @@ impl VectorWriter {
             return Err(CacheMiss::Params("store_raw"));
         }
         let view = &self.work;
-        let mut out = view.covered.to_le_bytes().to_vec();
+        let mut out = Zeroizing::new(view.covered.to_le_bytes().to_vec());
         put_u64(&mut out, view.tail_len);
         put_u64(&mut out, view.retired_in_graph);
         put_u64(&mut out, view.graph_len);
@@ -106,7 +110,8 @@ impl VectorWriter {
         put_slots(&mut out, &self.retired)?;
         out.push(u8::from(view.flat.is_some()));
         if let Some(flat) = &view.flat {
-            put_blob(&mut out, &flat.encode().map_err(|_| CacheMiss::TooLarge)?)?;
+            let codes = Zeroizing::new(flat.encode().map_err(|_| CacheMiss::TooLarge)?);
+            put_blob(&mut out, &codes)?;
         }
         put_u32(&mut out, view.segments.len())?;
         for seg in &view.segments {
@@ -140,13 +145,20 @@ impl VectorWriter {
         writer.work.retired_in_graph = get_usize(&mut r)?;
         writer.work.graph_len = get_usize(&mut r)?;
         if get_bool(&mut r)? {
-            writer.work.ef_cert = Some(EfCertificate {
+            let cert = EfCertificate {
                 ef: get_usize(&mut r)?,
                 target_recall: f32::from_bits(r.u32()?),
                 sample_count: get_usize(&mut r)?,
                 seed: r.u64()?,
                 target_reached: get_bool(&mut r)?,
-            });
+            };
+            if !(1..=MAX_CALIBRATED_EF).contains(&cert.ef)
+                || !(0.0..=1.0).contains(&cert.target_recall)
+                || cert.sample_count > MAX_CALIBRATION_SAMPLES
+            {
+                return Err(CacheMiss::Corrupt("Zertifikat"));
+            }
+            writer.work.ef_cert = Some(cert);
         }
         let holes = get_slots(&mut r)?;
         writer.retired = get_slots(&mut r)?;
@@ -192,9 +204,55 @@ impl VectorWriter {
         r.finish()?;
         writer.work.holes = Arc::new(holes);
         writer.work.segments = segments;
+        check_coverage(&writer.work, &writer.retired)?;
         writer.publish();
         Ok(writer)
     }
+}
+
+/// Jeder Slot unter `covered` muss im Graphen, in einer Lücke oder zurückgezogen sein, und
+/// die Zähler müssen dazu passen: Ein fehlendes Segment wäre sonst ein stiller Teilstand
+/// (`B-377`).
+fn check_coverage(view: &View, retired: &RoaringBitmap) -> Result<(), CacheMiss> {
+    let broken = || Err(CacheMiss::Corrupt("Abdeckung"));
+    let in_graph = |slot: u32| {
+        view.segments.iter().any(|seg| {
+            (seg.slot_min..=seg.slot_max).contains(&slot)
+                && seg.index.contained_slots(std::iter::once(slot)) == 1
+        })
+    };
+    let mut graph_len = 0usize;
+    let mut retired_in_graph = 0usize;
+    for seg in &view.segments {
+        if seg.slot_max >= view.covered {
+            return broken();
+        }
+        graph_len = graph_len.saturating_add(seg.len);
+        retired_in_graph = retired_in_graph.saturating_add(seg.retired_nodes(retired));
+    }
+    let mut tail_len = 0usize;
+    let mut holes = 0u64;
+    for slot in view.flat.iter().flat_map(|flat| flat.slots_from(0)) {
+        if slot >= view.covered {
+            tail_len = tail_len.saturating_add(1);
+        } else if view.holes.contains(slot) {
+            if in_graph(slot) {
+                return broken();
+            }
+            holes = holes.saturating_add(1);
+            tail_len = tail_len.saturating_add(1);
+        } else if !retired.contains(slot) && !in_graph(slot) {
+            return broken();
+        }
+    }
+    if holes != view.holes.len()
+        || tail_len != view.tail_len
+        || graph_len != view.graph_len
+        || retired_in_graph != view.retired_in_graph
+    {
+        return broken();
+    }
+    Ok(())
 }
 
 /// Prüft den Graphen und baut daraus ein Segment, dessen Vektoren aus `source` kommen.
@@ -258,6 +316,7 @@ fn validate_topology(
         return Err(CacheMiss::Corrupt("gelöschter Knoten"));
     }
     let mut seen = RoaringTreemap::new();
+    let mut top_sum = 0usize;
     let entries = topology.node_slots.iter().zip(&topology.node_layers);
     for (idx, (&slot, layers)) in entries.enumerate() {
         if slot == u32::MAX {
@@ -270,6 +329,7 @@ fn validate_topology(
         if layers.len() > max_layer.saturating_add(1) {
             return Err(CacheMiss::Corrupt("Ebenenzahl"));
         }
+        top_sum = top_sum.saturating_add(layers.iter().rposition(|c| !c.is_empty()).unwrap_or(0));
         for (layer, neighbors) in layers.iter().enumerate() {
             let degree = if layer == 0 {
                 config.m.saturating_mul(2)
@@ -286,6 +346,11 @@ fn validate_topology(
                 }
             }
         }
+    }
+    // Die Arena belegt je Ebene Platz. Ein echter Graph hat im Mittel weniger als eine obere
+    // Ebene je Knoten (`1/(m-1)`); mehr bläht nur den Speicher auf.
+    if top_sum > nodes.saturating_add(MAX_CODEC_LAYERS) {
+        return Err(CacheMiss::Corrupt("Ebenensumme"));
     }
     Ok(())
 }

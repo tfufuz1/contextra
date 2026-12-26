@@ -3,7 +3,8 @@
 use contextra::{
     BatchEraseReport, ByteScanReport, DeletionProofV4, DiskCheck, ErasePreview, EraseReport,
     EraseStage, ErasureBacklog, ErasureEvidence, ErasureException, IngestReport, NotCheckable,
-    PurgeBasis, SearchResponse, VerifyReport, DELETION_PROOF_VERSION,
+    PurgeBasis, SearchResponse, VerifyReport, DELETION_PROOF_VERSION, GUARANTEE_CRYPTO_ERASED,
+    GUARANTEE_PURGED, GUARANTEE_RESTRICTED_LEGAL_HOLD,
 };
 use contextra::{DoctorReport, WalSegment};
 use serde::Serialize;
@@ -74,6 +75,20 @@ struct DeleteReportJson {
     derived_kept: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     disk_check: Option<&'static str>,
+}
+
+/// Fremdtext für das Terminal: Steuerzeichen außer Zeilenumbruch und Tabulator könnten die
+/// Anzeige umschreiben. JSON maskiert sie selbst.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' && c != '\t' {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 fn disk_check_label(check: DiskCheck) -> &'static str {
@@ -178,7 +193,10 @@ fn format_hit_text(out: &mut String, rank: usize, hit: &SearchHitJson<'_>) {
         .map_or_else(String::new, |p| format!(", Seite {p}"));
     out.push_str(&format!(
         "{rank}. {} (Chunk {}{page}, Score {:.4})\n{}\n\n",
-        hit.source, hit.chunk_index, hit.score, hit.text
+        printable(hit.source),
+        hit.chunk_index,
+        hit.score,
+        printable(hit.text)
     ));
 }
 
@@ -225,13 +243,15 @@ pub fn format_ingest(report: &IngestReport, json: bool) -> Result<String, CliErr
     for skipped in &report.skipped {
         out.push_str(&format!(
             "\n  skipped: {} ({})",
-            skipped.path, skipped.reason
+            printable(&skipped.path),
+            printable(&skipped.reason)
         ));
     }
     for warning in &report.warnings {
         out.push_str(&format!(
             "\n  warning: {} ({})",
-            warning.path, warning.detail
+            printable(&warning.path),
+            printable(&warning.detail)
         ));
     }
     Ok(out)
@@ -496,6 +516,16 @@ fn encode_hex(bytes: &[u8]) -> String {
     out
 }
 
+fn proof_stage(guarantee_flags: u32) -> &'static str {
+    if guarantee_flags & GUARANTEE_RESTRICTED_LEGAL_HOLD != 0 {
+        "restricted"
+    } else if guarantee_flags & GUARANTEE_PURGED != 0 {
+        "purged"
+    } else {
+        "unbekannt"
+    }
+}
+
 /// Formatiert einen geprüften [`DeletionProofV4`] für `contextra verify-proof` (`B-851`).
 ///
 /// # Errors
@@ -503,6 +533,9 @@ fn encode_hex(bytes: &[u8]) -> String {
 pub fn format_verify_proof(proof: &DeletionProofV4, json: bool) -> Result<String, CliError> {
     let claim = proof.claim();
     let store_id = encode_hex(&claim.store_id);
+    // Eine gültige Unterschrift unter einer Sperre belegt keine abgeschlossene Löschung (`L-8`).
+    let stage = proof_stage(claim.guarantee_flags);
+    let crypto_erased = claim.guarantee_flags & GUARANTEE_CRYPTO_ERASED != 0;
     if json {
         let exceptions: Vec<_> = claim
             .exceptions
@@ -516,6 +549,8 @@ pub fn format_verify_proof(proof: &DeletionProofV4, json: bool) -> Result<String
             .collect();
         return to_json(&serde_json::json!({
             "valid": true,
+            "stage": stage,
+            "crypto_erased": crypto_erased,
             "version": DELETION_PROOF_VERSION,
             "erasure_id": encode_hex(&claim.erasure_id),
             "store_id": store_id,
@@ -538,7 +573,7 @@ pub fn format_verify_proof(proof: &DeletionProofV4, json: bool) -> Result<String
             .join(",")
     };
     Ok(format!(
-        "valid=true version={} store_id={} key_epoch={} gated_seq={} purged_seq={} guarantee_flags=0x{:02x} exceptions={exceptions}",
+        "valid=true stage={stage} crypto_erased={crypto_erased} version={} store_id={} key_epoch={} gated_seq={} purged_seq={} guarantee_flags=0x{:02x} exceptions={exceptions}",
         DELETION_PROOF_VERSION,
         store_id,
         claim.key_epoch,
@@ -626,7 +661,7 @@ pub fn format_preview(previews: &[(String, ErasePreview)], json: bool) -> Result
                 p.rejected
             );
             for key in derived(p) {
-                line.push_str(&format!("\n  abgeleitet: {key}"));
+                line.push_str(&format!("\n  abgeleitet: {}", printable(&key)));
             }
             line
         })
@@ -720,6 +755,19 @@ pub fn format_wal_inspect(segments: &[WalSegment], json: bool) -> Result<String,
 /// # Errors
 /// Bei einem Serialisierungsfehler.
 pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliError> {
+    format_doctor_checked(report, report.healthy(), json)
+}
+
+/// Wie [`format_doctor`], mit dem Urteil des Befehls: `healthy` darf dem Exit-Code (etwa
+/// überfällig Zurückgezogenes) nicht widersprechen.
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_doctor_checked(
+    report: &DoctorReport,
+    healthy: bool,
+    json: bool,
+) -> Result<String, CliError> {
     let provider = if report.provider_ready {
         "bereit"
     } else if report.provider_unreachable {
@@ -729,7 +777,7 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
     };
     if json {
         let mut payload = serde_json::json!({
-            "healthy": report.healthy(),
+            "healthy": healthy,
             "store_open": "ok",
             "collections": report.collections,
             "provider": provider,
@@ -758,7 +806,7 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
         return to_json(&payload);
     }
     let mut lines = vec![
-        format!("healthy={}", report.healthy()),
+        format!("healthy={healthy}"),
         "store_open=ok (Format und Schlüsselkopf beim Öffnen geprüft)".to_string(),
         format!("collections={}", report.collections),
         format!("provider={provider}"),
@@ -873,6 +921,32 @@ mod tests {
         assert_eq!(v["free_space"], "nicht_geprueft");
         let text = format_doctor(&report, false).unwrap();
         assert!(text.contains("free_space=nicht_geprueft"));
+    }
+
+    #[test]
+    fn gesperrter_beleg_heisst_nie_purged() {
+        assert_eq!(proof_stage(GUARANTEE_PURGED), "purged");
+        assert_eq!(
+            proof_stage(GUARANTEE_PURGED | GUARANTEE_RESTRICTED_LEGAL_HOLD),
+            "restricted"
+        );
+        assert_eq!(proof_stage(0), "unbekannt");
+    }
+
+    #[test]
+    fn steuerzeichen_erreichen_das_terminal_nicht() {
+        let mut hit = sample_hit(None);
+        hit.text = "a\u{1b}[2J\tb\nc\r";
+        let text = format_search_hits(&[hit], false, false).unwrap();
+        assert!(text.contains("a\u{fffd}[2J\tb\nc\u{fffd}"), "{text:?}");
+    }
+
+    #[test]
+    fn doctor_healthy_folgt_dem_urteil_des_befehls() {
+        let report = DoctorReport::default();
+        let raw = format_doctor_checked(&report, false, true).unwrap();
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["healthy"], false);
     }
 
     #[test]

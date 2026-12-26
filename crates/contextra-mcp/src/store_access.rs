@@ -47,9 +47,11 @@ pub(crate) fn metadata_from_json(obj: &Map<String, Value>) -> BTreeMap<String, M
             let scalar = match v {
                 Value::Null => MetadataScalar::Null,
                 Value::Bool(b) => MetadataScalar::Bool(*b),
-                Value::Number(n) => match n.as_i64() {
-                    Some(i) => MetadataScalar::Int(i),
-                    None => MetadataScalar::FloatBits(n.as_f64().unwrap_or(f64::NAN).to_bits()),
+                Value::Number(n) => match (n.as_i64(), n.as_f64()) {
+                    (Some(i), _) => MetadataScalar::Int(i),
+                    // Jenseits von `i64` würde `f64` Stellen verlieren (etwa Kennnummern).
+                    (None, Some(f)) if !n.is_u64() => MetadataScalar::FloatBits(f.to_bits()),
+                    (None, _) => MetadataScalar::Str(n.to_string()),
                 },
                 Value::String(s) => MetadataScalar::Str(s.clone()),
                 other => MetadataScalar::Str(other.to_string()),

@@ -174,7 +174,13 @@ where
                 ))
             }
         };
-        let _ = empty_search;
+        if !empty_search.is_empty() {
+            return Err(ConformanceFailure::new(
+                suite,
+                "empty_query",
+                format!("empty query returned hits: {empty_search:?}"),
+            ));
+        }
     }
 
     Ok(())

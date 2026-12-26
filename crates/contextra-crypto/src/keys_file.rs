@@ -28,6 +28,20 @@ const AAD_LEN: usize = 14 + SALT_LEN;
 const BODY_LEN: usize = AAD_LEN + NONCE_LEN + WRAPPED_LEN;
 const FILE_LEN: usize = BODY_LEN + 4;
 
+/// Sperrdatei einer laufenden oder unvollständigen Vernichtung (`B-320`).
+pub(crate) const WIPE_MARKER: &str = "keys.wipe";
+
+/// Lehnt jedes Öffnen und Anlegen ab, solange eine Vernichtung in `dir` nicht abgeschlossen ist:
+/// Schlüsseldateien, die sich nicht überschreiben ließen, liegen dann noch da.
+pub(crate) fn ensure_not_wiping(vfs: &dyn Vfs, dir: &Path) -> Result<()> {
+    if vfs.exists(&dir.join(WIPE_MARKER))? {
+        return Err(CryptoError::Crypto(
+            "Vernichtung der Schlüssel nicht abgeschlossen, wipe_medium wiederholen".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Serialisiert Passphrasenwechsel: Lesen und Ersetzen von `keys.hdr` bilden sonst keine Einheit,
 /// und zwei Wechsel mit derselben alten Passphrase meldeten beide Erfolg. Prozessübergreifend
 /// schützt die Verzeichnissperre des Stores.
@@ -152,7 +166,9 @@ pub(crate) fn read_bounded(vfs: &dyn Vfs, path: &Path, max: usize) -> Result<Vec
     Ok(vfs.read(path)?)
 }
 
-pub(crate) fn read_parsed(vfs: &dyn Vfs, path: &Path) -> Result<(Vec<u8>, Parsed)> {
+pub(crate) fn read_parsed(vfs: &dyn Vfs, dir: &Path) -> Result<(Vec<u8>, Parsed)> {
+    ensure_not_wiping(vfs, dir)?;
+    let path = &dir.join(KEYS_FILE);
     if !vfs.exists(path)? {
         return Err(CryptoError::Storage(
             ContextraError::UnsupportedStoreVersion {
@@ -203,6 +219,7 @@ impl KeyManager {
         params: &KdfParams,
     ) -> Result<Self> {
         params.validate_new_store()?;
+        ensure_not_wiping(vfs, dir)?;
         let path = dir.join(KEYS_FILE);
         if vfs.exists(&path)? {
             return Err(CryptoError::InvalidInput(
@@ -222,7 +239,7 @@ impl KeyManager {
     /// `UnsupportedStoreVersion` ohne `keys.hdr` (`D-92`); `InvalidInput` mit immer gleicher
     /// Meldung bei falscher Passphrase; `Crypto` bei beschädigter Datei.
     pub fn unlock(vfs: &dyn Vfs, dir: &Path, passphrase: &SecretString) -> Result<Self> {
-        let (bytes, parsed) = read_parsed(vfs, &dir.join(KEYS_FILE))?;
+        let (bytes, parsed) = read_parsed(vfs, dir)?;
         Self::from_key(unwrap_with_passphrase(&bytes, &parsed, passphrase)?)
     }
 
@@ -239,7 +256,7 @@ impl KeyManager {
     ) -> Result<()> {
         let path = dir.join(KEYS_FILE);
         let _wechsel = WECHSEL.lock().unwrap_or_else(PoisonError::into_inner);
-        let (bytes, parsed) = read_parsed(vfs, &path)?;
+        let (bytes, parsed) = read_parsed(vfs, dir)?;
         let dek = unwrap_with_passphrase(&bytes, &parsed, old)?;
         let file = seal_file(&dek, &new, &parsed.params)?;
         vfs.write_atomic_private(&path, &file)?;

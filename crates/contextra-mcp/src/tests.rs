@@ -93,7 +93,7 @@ async fn test_tools_list_returns_all_tools() {
         .unwrap() // unwrap
         .clone();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(tools.len(), 14);
+    assert_eq!(tools.len(), 15);
     assert!(names.contains(&"contextra_search"));
     assert!(names.contains(&"contextra_insert"));
     assert!(names.contains(&"contextra_get"));
@@ -105,6 +105,7 @@ async fn test_tools_list_returns_all_tools() {
     assert!(names.contains(&"contextra_create_collection"));
     assert!(names.contains(&"contextra_drop_collection"));
     assert!(names.contains(&"contextra_erase"));
+    assert!(names.contains(&"contextra_purge"));
     assert!(names.contains(&"contextra_erase_status"));
     assert!(names.contains(&"contextra_erase_dry_run"));
     assert!(names.contains(&"contextra_recall"));
@@ -183,6 +184,7 @@ async fn test_inv_mcp_classify_1_tools_list_classification_completeness_and_mapp
         ("contextra_create_collection", ToolCategory::DatabaseWrite),
         ("contextra_drop_collection", ToolCategory::DatabaseWrite),
         ("contextra_erase", ToolCategory::DatabaseErase),
+        ("contextra_purge", ToolCategory::DatabaseErase),
         ("contextra_erase_status", ToolCategory::DatabaseRead),
         ("contextra_erase_dry_run", ToolCategory::DatabaseRead),
         ("contextra_recall", ToolCategory::DatabaseRead),
@@ -638,13 +640,10 @@ async fn test_create_collection_with_auto_extraction_param() {
         }),
     );
     let resp2 = server.handle(req2).await;
-    assert!(resp2.error.is_none());
     let res2_val = serde_json::to_value(&resp2).unwrap();
+    assert_eq!(res2_val["result"]["isError"], true, "{res2_val}");
     let text2 = res2_val["result"]["content"][0]["text"].as_str().unwrap();
-    let json2: Value = serde_json::from_str(text2).unwrap();
-    assert_eq!(json2["ok"], true);
-    assert_eq!(json2["collection"], "enabled_ae_col");
-    assert_eq!(json2["auto_extraction"], "enabled");
+    assert!(text2.contains("auto_extraction"), "{text2}");
 
     // 3. Create collection omitting auto_extraction (defaults to "disabled")
     let req3 = make_request(
@@ -1286,6 +1285,7 @@ fn tools_list_entspricht_spec_9_3() {
         ("contextra_compact", ToolCategory::DatabaseWrite),
         // DatabaseErase (--allow-erase + confirm: true)
         ("contextra_erase", ToolCategory::DatabaseErase),
+        ("contextra_purge", ToolCategory::DatabaseErase),
     ]);
 
     let actual: BTreeMap<&'static str, ToolCategory> = TOOL_REGISTRY
@@ -1371,7 +1371,9 @@ async fn contextra_erase_abgelehnt_ohne_allow_erase_oder_confirm() {
     }
 }
 
-/// `B-105`: Kryptolöschung gibt es noch nicht; die Anfrage darf nie als Erfolg erscheinen.
+/// `B-105`: Im unverschlüsselten Store wird `await: "crypto_erased"` fail-closed als
+/// `CapabilityUnsupported` abgewiesen; im verschlüsselten Store liefert es ehrlich
+/// `state: "crypto_erased"` ohne Plattenscan (`disk_check: null`).
 #[tokio::test]
 async fn contextra_erase_lehnt_crypto_erased_ab() {
     let (base, _tmp) = create_mock_server_with_write(true).await;
@@ -1389,7 +1391,49 @@ async fn contextra_erase_lehnt_crypto_erased_ab() {
         .await;
     assert!(resp.result.is_none(), "{:?}", resp.result);
     let err = resp.error.expect("Ablehnung");
-    assert!(err.message.contains("mcp.erase_crypto"), "{}", err.message);
+    assert!(
+        err.message.contains("Capability unsupported"),
+        "{}",
+        err.message
+    );
+
+    // Verschlüsselter Store: `await: "crypto_erased"` gelingt ohne `purged` vorzutäuschen.
+    let enc_dir = TempDir::new().expect("temp dir");
+    let enc_db = contextra::builder(enc_dir.path())
+        .with_encryption_passphrase("mcp-crypto-erased-test-passphrase-32b")
+        .build()
+        .await
+        .expect("open encrypted db");
+    let enc_server = McpServer::with_sandbox(
+        Arc::new(enc_db),
+        base.embedder.clone(),
+        base.sandbox.clone(),
+    )
+    .with_erase_enabled(true);
+    tool_json(
+        enc_server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "c1", "text": "Geheimer Kryptoloeschungstext"}),
+            ))
+            .await,
+    );
+    let res = tool_json(
+        enc_server
+            .handle(make_request(
+                "contextra_erase",
+                json!({
+                    "scope": "document", "id": "c1", "reason": "user_request",
+                    "await": "crypto_erased", "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["state"], "crypto_erased", "{res}");
+    assert_eq!(res["crypto_erased"], true, "{res}");
+    assert_eq!(res["purged"], false, "{res}");
+    assert_eq!(res["disk_check"], Value::Null, "{res}");
 }
 
 /// L-06, L-07, L-10: Ein gemischter Stapel meldet nie `purged`, Ausnahmen aus dem Siegel und
@@ -1415,7 +1459,8 @@ async fn contextra_erase_meldet_teilerfolg_und_ausnahmen_ehrlich() {
             "contextra_erase",
             json!({
                 "scope": "document", "ids": ids, "reason": "legal_request",
-                "await": "purged", "confirm": true, "derived": derived
+                "await": "purged", "confirm": true, "derived": derived,
+                "confirm_keep_derived": derived == "keep"
             }),
         )
     };
@@ -1855,57 +1900,328 @@ async fn a1_mcp_erase_defaults_to_purged_not_gated() {
     assert_eq!(res_gated["purged"], false, "{res_gated}");
 }
 
-/// `#A10`: `scope: "tenant"` meldet ehrlich `CapabilityUnsupported` statt eines fehlenden
-/// Bestätigungstokens.
+/// `AP6`: `contextra_erase` unterstützt `scope: "collection"` (außer `"default"`) und
+/// `scope: "tenant"` (inkl. `"default"`), und `contextra_erase_dry_run` liefert eine
+/// schreibfreie Vorschau.
 #[tokio::test]
-async fn a10_mcp_tenant_scope_reports_capability_unsupported() {
-    let (base, _tmp) = create_mock_server_with_write(true).await;
+async fn ap6_mcp_erase_scope_collection_und_tenant() {
+    let (base, tmp) = create_mock_server_with_write(true).await;
     let server =
         McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
             .with_erase_enabled(true);
 
-    let resp = server
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"collection": "default", "id": "def1", "text": "kanarie-mcp-default-ap6"}),
+            ))
+            .await,
+    );
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"collection": "projekte", "id": "prj1", "text": "kanarie-mcp-projekte-ap6"}),
+            ))
+            .await,
+    );
+
+    // 1. `scope: "collection"` auf `"default"` wird abgewiesen.
+    let bad_def = server
         .handle(make_request(
             "contextra_erase",
             json!({
-                "scope": "tenant",
-                "reason": "tenant_offboarding",
+                "scope": "collection",
+                "collection": "default",
+                "reason": "operator_action",
                 "confirm": true
             }),
         ))
         .await;
-    assert!(resp.result.is_none(), "{:?}", resp.result);
-    let err = resp.error.expect("tenant scope muss abgelehnt werden");
-    assert!(
-        err.message.contains("Capability unsupported"),
-        "erwartet CapabilityUnsupported, erhalten: {}",
-        err.message
+    let err_def = bad_def
+        .error
+        .expect("default collection muss geschützt sein");
+    assert_eq!(err_def.code, -32602);
+
+    // 2. Vorschau auf Collection & Tenant verändert nichts.
+    let dry_col = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase_dry_run",
+                json!({"scope": "collection", "collection": "projekte"}),
+            ))
+            .await,
     );
-    assert!(
-        err.message.contains("mcp.erase.tenant"),
-        "erwartet Capability-Kennung, erhalten: {}",
-        err.message
+    assert_eq!(dry_col["dry_run"], true, "{dry_col}");
+    assert_eq!(dry_col["found"], true, "{dry_col}");
+    assert_eq!(dry_col["documents"], 1, "{dry_col}");
+
+    let dry_tenant = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase_dry_run",
+                json!({"scope": "tenant"}),
+            ))
+            .await,
     );
-    assert!(
-        !err.message.contains("confirmation token"),
-        "darf keinen fehlenden Bestätigungstoken vortäuschen: {}",
-        err.message
+    assert_eq!(dry_tenant["dry_run"], true, "{dry_tenant}");
+    assert_eq!(dry_tenant["documents"], 2, "{dry_tenant}");
+
+    // 3. `scope: "collection"` entfernt `"projekte"` physisch; `"default"` bleibt intakt.
+    let col_res = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase",
+                json!({
+                    "scope": "collection",
+                    "collection": "projekte",
+                    "reason": "operator_action",
+                    "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(col_res["ok"], true, "{col_res}");
+    assert_eq!(col_res["purged"], true, "{col_res}");
+    assert_eq!(col_res["collection"], "projekte", "{col_res}");
+    assert_ne!(col_res["disk_check"], "sample_clean", "{col_res}");
+    assert_eq!(
+        contextra::scan_bytes(tmp.path(), "kanarie-mcp-projekte-ap6")
+            .expect("scan")
+            .hits,
+        0
     );
 
-    // Auch `dry_run` nutzt `target()` und meldet konsistent `CapabilityUnsupported`.
-    let dry_resp = server
+    // 4. `scope: "tenant"` entfernt alle verbleibenden Collections inkl. `"default"`.
+    let tenant_res = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase",
+                json!({
+                    "scope": "tenant",
+                    "reason": "tenant_offboarding",
+                    "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(tenant_res["ok"], true, "{tenant_res}");
+    assert_eq!(tenant_res["purged"], true, "{tenant_res}");
+    assert_ne!(tenant_res["disk_check"], "sample_clean", "{tenant_res}");
+
+    let cols = tool_json(
+        server
+            .handle(make_request("contextra_collections", json!({})))
+            .await,
+    );
+    assert_eq!(cols["collections"], json!([]), "{cols}");
+    assert_eq!(
+        contextra::scan_bytes(tmp.path(), "kanarie-mcp-default-ap6")
+            .expect("scan")
+            .hits,
+        0
+    );
+}
+
+/// `B-765`: `derived: "keep"` ohne `confirm_keep_derived: true` wird bei `contextra_erase`
+/// und `contextra_drop_collection` mit `-32602` (`PolicyViolation`) abgewiesen; mit
+/// `confirm_keep_derived: true` gelingt der Aufruf.
+#[tokio::test]
+async fn b765_mcp_keep_derived_erfordert_bestaetigung() {
+    let (base, _tmp) = create_mock_server_with_write(true).await;
+    let server =
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true);
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "k1", "text": "B765 MCP Testdokument"}),
+            ))
+            .await,
+    );
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_create_collection",
+                json!({"collection": "b765_col"}),
+            ))
+            .await,
+    );
+
+    let err_erase = server
         .handle(make_request(
-            "contextra_erase_dry_run",
-            json!({ "scope": "tenant" }),
+            "contextra_erase",
+            json!({
+                "scope": "document",
+                "id": "k1",
+                "reason": "user_request",
+                "derived": "keep",
+                "confirm": true
+            }),
         ))
-        .await;
-    let dry_err = dry_resp
+        .await
         .error
-        .expect("tenant dry_run muss abgelehnt werden");
+        .expect("derived=keep ohne confirm_keep_derived muss abgelehnt werden");
+    assert_eq!(err_erase.code, -32602);
     assert!(
-        dry_err.message.contains("Capability unsupported")
-            && dry_err.message.contains("mcp.erase.tenant"),
-        "unerwarteter Fehler bei dry_run: {}",
-        dry_err.message
+        err_erase.message.contains("confirm_keep_derived"),
+        "{}",
+        err_erase.message
+    );
+
+    let err_drop = server
+        .handle(make_request(
+            "contextra_drop_collection",
+            json!({
+                "collection": "b765_col",
+                "derived": "keep",
+                "confirm": true
+            }),
+        ))
+        .await
+        .error
+        .expect("drop_collection mit derived=keep ohne confirm_keep_derived muss abgelehnt werden");
+    assert_eq!(err_drop.code, -32602);
+    assert!(
+        err_drop.message.contains("confirm_keep_derived"),
+        "{}",
+        err_drop.message
+    );
+
+    // Mit `confirm_keep_derived: true` gelingen beide Aufrufe.
+    let ok_erase = tool_json(
+        server
+            .handle(make_request(
+                "contextra_erase",
+                json!({
+                    "scope": "document",
+                    "id": "k1",
+                    "reason": "user_request",
+                    "derived": "keep",
+                    "confirm_keep_derived": true,
+                    "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(ok_erase["purged"], true, "{ok_erase}");
+
+    let ok_drop = tool_json(
+        server
+            .handle(make_request(
+                "contextra_drop_collection",
+                json!({
+                    "collection": "b765_col",
+                    "derived": "keep",
+                    "confirm_keep_derived": true,
+                    "confirm": true
+                }),
+            ))
+            .await,
+    );
+    assert_eq!(ok_drop["ok"], true, "{ok_drop}");
+    assert_eq!(ok_drop["stage"], "purged", "{ok_drop}");
+}
+
+/// `B-810`: `contextra_purge` ist ohne `--allow-erase` und im Read-Only-Modus gesperrt,
+/// verlangt `confirm: true` und entfernt weich gelöschte Daten physisch.
+#[tokio::test]
+async fn b810_mcp_contextra_purge_berechtigung_bestaetigung_und_lauf() {
+    const MARKE: &str = "kanarie-b810-mcp-purge-71829";
+
+    // 1. Im Read-Only-Modus gesperrt (selbst wenn allow_erase irrtümlich gesetzt wäre).
+    let (ro_base, _tmp_ro) = create_mock_server_with_write(false).await;
+    let ro_server = McpServer::with_sandbox(
+        ro_base.db.clone(),
+        ro_base.embedder.clone(),
+        ro_base.sandbox.clone(),
+    )
+    .with_erase_enabled(true);
+    let ro_err = ro_server
+        .handle(make_request("contextra_purge", json!({"confirm": true})))
+        .await
+        .error
+        .expect("Read-Only muss contextra_purge sperren");
+    assert_eq!(ro_err.code, -32602);
+    assert!(
+        ro_err.message.contains("erase disabled"),
+        "{}",
+        ro_err.message
+    );
+
+    // 2. Ohne `--allow-erase` gesperrt.
+    let (no_erase, _tmp_ne) = create_mock_server_with_write(true).await;
+    let ne_err = no_erase
+        .handle(make_request("contextra_purge", json!({"confirm": true})))
+        .await
+        .error
+        .expect("ohne allow_erase muss contextra_purge abgelehnt werden");
+    assert_eq!(ne_err.code, -32602);
+    assert!(
+        ne_err.message.contains("erase disabled"),
+        "{}",
+        ne_err.message
+    );
+
+    // 3. Mit `--allow-write` + `--allow-erase`, aber ohne `confirm: true` abgelehnt.
+    let (base, tmp) = create_mock_server_with_write(true).await;
+    let server =
+        McpServer::with_sandbox(base.db.clone(), base.embedder.clone(), base.sandbox.clone())
+            .with_erase_enabled(true);
+    for bad_params in [
+        json!({}),
+        json!({"confirm": false}),
+        json!({"confirm": "true"}),
+    ] {
+        let err = server
+            .handle(make_request("contextra_purge", bad_params))
+            .await
+            .error
+            .expect("ohne confirm: true muss contextra_purge abgelehnt werden");
+        assert_eq!(err.code, -32602);
+        assert!(
+            err.message.contains("confirm must be explicitly true"),
+            "{}",
+            err.message
+        );
+    }
+
+    // 4. Mit `--allow-write` + `--allow-erase` + `confirm: true`: entfernt weich gelöschtes Dokument physisch.
+    tool_json(
+        server
+            .handle(make_request(
+                "contextra_insert",
+                json!({"id": "p1", "text": MARKE}),
+            ))
+            .await,
+    );
+    tool_json(
+        server
+            .handle(make_request("contextra_delete", json!({"id": "p1"})))
+            .await,
+    );
+    assert!(
+        contextra::scan_bytes(tmp.path(), MARKE).expect("scan").hits > 0,
+        "nach delete müssen Bytes noch vorliegen"
+    );
+
+    let purged = tool_json(
+        server
+            .handle(make_request("contextra_purge", json!({"confirm": true})))
+            .await,
+    );
+    assert_eq!(purged["ok"], true, "{purged}");
+    assert_eq!(purged["stage"], "purged", "{purged}");
+    assert_eq!(purged["chunks"], 1, "{purged}");
+    assert_eq!(purged["derived_erased"], 0, "{purged}");
+    assert_eq!(purged["derived_kept"], 0, "{purged}");
+    assert!(purged["exceptions"].is_array(), "{purged}");
+    assert_eq!(purged["disk_check"], "sample_clean", "{purged}");
+    assert_eq!(
+        contextra::scan_bytes(tmp.path(), MARKE).expect("scan").hits,
+        0,
+        "nach contextra_purge müssen alle Bytes entfernt sein"
     );
 }

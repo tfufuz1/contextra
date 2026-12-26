@@ -102,6 +102,13 @@ fn parse_cli_args(args: &[String]) -> Result<CliOptions, ServerExit> {
             opts.read_only = true;
         } else if arg == "--allow-erase" {
             opts.allow_erase = true;
+        } else {
+            // Ein Tippfehler bei `--read-only` oder `--data-dir` darf nicht still zu
+            // Schreibrechten oder zum Standardverzeichnis führen.
+            return Err(ServerExit::failure(format!(
+                "unbekanntes Argument `{arg}`; erlaubt: --data-dir, --db-path, --provider, \
+                 --key-file, --allow-write, --read-only, --allow-erase"
+            )));
         }
     }
     Ok(opts)
@@ -241,6 +248,36 @@ fn write_stderr_line(message: &str) {
     }
 }
 
+/// `SIGTERM` und `SIGINT` beenden den Server wie EOF: mit `close()`. Die Handler werden
+/// sofort registriert, damit ein Fehlschlag den Start abbricht.
+#[cfg(unix)]
+fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>, ServerExit> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let register = |kind| {
+        signal(kind)
+            .map_err(|e| ServerExit::failure(format!("Signalbehandlung nicht einrichtbar: {e}")))
+    };
+    let mut terminate = register(SignalKind::terminate())?;
+    let mut interrupt = register(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        tracing::info!("Abbruchsignal erhalten, Server schließt");
+    })
+}
+
+#[cfg(not(unix))]
+fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>, ServerExit> {
+    Ok(async {
+        if let Err(e) = tokio::signal::ctrl_c().await {
+            tracing::error!(error = %e, "Signalbehandlung ausgefallen");
+            std::future::pending::<()>().await;
+        }
+    })
+}
+
 // Runtime explizit statt `#[tokio::main]`: das Makro erzeugt `allow(clippy::expect_used)`,
 // das mit dem Zero-Panic-Gate (`-F`) kollidiert.
 fn main() -> ExitCode {
@@ -254,7 +291,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run()) {
+    let result = runtime.block_on(run());
+    // Nach einem Signal hängt der Lesethread von stdin noch im `read`; ein normales
+    // Freigeben der Laufzeit wartete auf ihn.
+    runtime.shutdown_background();
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(ServerExit { code, message }) => {
             write_stderr_line(&message);
@@ -315,6 +356,7 @@ async fn run() -> Result<(), ServerExit> {
             .with_erase_enabled(perms.allow_erase),
     );
 
+    let shutdown = shutdown_signal()?;
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let mut purge_task = tokio::spawn(Arc::clone(&server).run_purge_schedule_until(stop_rx));
 
@@ -325,7 +367,7 @@ async fn run() -> Result<(), ServerExit> {
         provider = %config.provider,
         "Contextra MCP-Server gestartet (stdio transport)"
     );
-    let stdio_res = Arc::clone(&server).run_stdio().await;
+    let stdio_res = Arc::clone(&server).run_stdio_until(shutdown).await;
 
     // Bereinigungsaufgabe immer vor `close()` beenden, damit alle `Arc`-Referenzen frei sind.
     let _ = stop_tx.send_replace(true);
@@ -424,6 +466,14 @@ mod tests {
         assert!(parsed.allow_write);
         assert!(parsed.allow_erase);
         assert!(!parsed.read_only);
+    }
+
+    #[test]
+    fn parse_lehnt_unbekannte_argumente_ab() {
+        for bad in ["--read-olny", "--datadir=/tmp/x", "/tmp/x"] {
+            let err = parse_cli_args(&args(&["contextra-mcp-server", bad])).unwrap_err();
+            assert!(err.message.contains(bad), "{}", err.message);
+        }
     }
 
     #[test]

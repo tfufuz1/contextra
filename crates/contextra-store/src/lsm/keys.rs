@@ -234,6 +234,64 @@ pub(crate) async fn revoke_targets(
     Ok(new_epoch)
 }
 
+/// Legt einen `KeyKind::Hold`-DEK für `hold_id_hash` in `keys/subjects.kdb` an (oder liefert
+/// idempotent den bestehenden) und gibt seine `KeyId` als `u64` zurück (`AP4`, `D-222` Nr. 12).
+pub(super) async fn ensure_hold_key(
+    registry: &KeyRegistry,
+    manifest: &Manifest,
+    hold_id_hash: [u8; 16],
+) -> Result<u64> {
+    let _rotation = registry.lock_rotation().await;
+    let store = registry.store();
+    anchor_pending_locked(&store, manifest).await?;
+
+    let store_for_ensure = Arc::clone(&store);
+    blocking(move || {
+        let mut guard = store_for_ensure.lock();
+        if guard.pending_rotation().is_some() {
+            return Err(ContextraError::Overloaded { retry_after_ms: 50 });
+        }
+        guard.ensure_keys(contextra_crypto::KeyKind::Hold, &[hold_id_hash])?;
+        let dek_id = guard
+            .find(contextra_crypto::KeyKind::Hold, &hold_id_hash)
+            .ok_or_else(|| {
+                ContextraError::Internal("Hold-DEK nach ensure_keys nicht auffindbar".into())
+            })?;
+        Ok(u64::from(dek_id.get()))
+    })
+    .await
+}
+
+/// Widerruft den `KeyKind::Hold`-DEK für `hold_id_hash`, sofern noch vorhanden, verankert die
+/// neue Epoche im `MANIFEST` und nullt den alten Schlüsselplatz (`AP4`).
+pub(super) async fn revoke_hold_key_if_present(
+    registry: &KeyRegistry,
+    manifest: &Manifest,
+    hold_id_hash: [u8; 16],
+) -> Result<()> {
+    let _rotation = registry.lock_rotation().await;
+    let store = registry.store();
+    anchor_pending_locked(&store, manifest).await?;
+
+    let store_for_revoke = Arc::clone(&store);
+    let needs_anchor = blocking(move || {
+        let mut guard = store_for_revoke.lock();
+        if guard.pending_rotation().is_some() {
+            return Err(ContextraError::Overloaded { retry_after_ms: 50 });
+        }
+        match guard.revoke_many_if_present(contextra_crypto::KeyKind::Hold, &[hold_id_hash])? {
+            Some(_pending) => Ok(true),
+            None => Ok(false),
+        }
+    })
+    .await?;
+
+    if needs_anchor {
+        anchor_pending_locked(&store, manifest).await?;
+    }
+    Ok(())
+}
+
 impl LsmStorage {
     /// Öffentlicher Ed25519-Prüfschlüssel dieses Stores für [`contextra_crypto::DeletionProofV4`].
     ///

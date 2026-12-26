@@ -90,7 +90,8 @@ pub struct HistogramSnapshot {
     /// Maximum observed value (None if empty).
     pub max: Option<f64>,
     /// Pre-configured standard latency/value bucket counts.
-    /// Buckets: <= 0.001, <= 0.005, <= 0.01, <= 0.05, <= 0.1, <= 0.5, <= 1.0, <= 5.0, <= 10.0, > 10.0
+    /// Buckets: <= 0.001, <= 0.005, <= 0.01, <= 0.05, <= 0.1, <= 0.5, <= 1.0, <= 5.0, <= 10.0, > 10.0.
+    /// `NaN`/`inf` stehen nur im zusätzlichen Eimer `non_finite` und in keiner anderen Größe.
     pub buckets: BTreeMap<String, u64>,
 }
 
@@ -121,10 +122,16 @@ struct HistogramState {
     b_5s: u64,
     b_10s: u64,
     b_inf: u64,
+    non_finite: u64,
 }
 
 impl HistogramState {
     fn observe(&mut self, val: f64) {
+        // `NaN` und `inf` würden `sum` für immer verderben; sie zählen nur in ihrem eigenen Eimer (`B-159`).
+        if !val.is_finite() {
+            self.non_finite += 1;
+            return;
+        }
         self.sum += val;
         self.count += 1;
         self.min = Some(self.min.map_or(val, |m| m.min(val)));
@@ -165,6 +172,9 @@ impl HistogramState {
         buckets.insert("<= 5.000s".to_string(), self.b_5s);
         buckets.insert("<= 10.000s".to_string(), self.b_10s);
         buckets.insert("> 10.000s".to_string(), self.b_inf);
+        if self.non_finite > 0 {
+            buckets.insert("non_finite".to_string(), self.non_finite);
+        }
 
         HistogramSnapshot {
             sum: self.sum,

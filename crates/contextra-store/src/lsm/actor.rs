@@ -2901,10 +2901,12 @@ pub(crate) fn apply_op_to_memtable(memtable: &MemTable, op: &WalOp, key: Bytes, 
             memtable.put(key, manifest_bytes.clone(), seq, seq);
         }
         WalOp::KvPut { value, .. } => memtable.put(key, value.clone(), seq, seq),
-        WalOp::KvDelete { .. } | WalOp::DropCollection { .. } => {
-            memtable.put(key, Bytes::new(), seq | TOMBSTONE_BIT, seq);
-        }
-        WalOp::Retire { .. } => {}
+        WalOp::KvDelete { .. } => memtable.put(key, Bytes::new(), seq | TOMBSTONE_BIT, seq),
+        // `DropCollection` ändert nur den Katalog. Die Zeile `0x02` erhält ihren Grabstein mit
+        // den Katalogzeilen der Flush-Barriere, zusammen mit dem Checkpoint. Ein Grabstein in
+        // der MemTable käme schon mit einem Zwischen-Flush des Replays in eine SSTable, und das
+        // nächste Öffnen wendete die Frames auf eine fehlende Collection an.
+        WalOp::Retire { .. } | WalOp::DropCollection { .. } => {}
     }
 }
 

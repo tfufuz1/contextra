@@ -57,6 +57,17 @@ pub enum CryptoError {
     /// Anlegen abgelehnt, damit keine Schlüssel verloren gehen.
     #[error("keys/subjects.kdb exists without keys.hdr, refusing to replace it")]
     SubjectKeysExist,
+
+    /// Die Vernichtung des Schlüsselmediums ist nicht abgeschlossen (`B-320`). `locked`: Die
+    /// Sperrdatei liegt dauerhaft, der Bestand öffnet bis zum erfolgreichen Abschluss nicht.
+    /// Sonst ließ das Medium auch sie nicht zu.
+    #[error("key medium wipe incomplete (locked: {locked}), call wipe_medium again: {cause}")]
+    WipeIncomplete {
+        /// Ob der Bestand gesperrt ist.
+        locked: bool,
+        /// Erster Fehler der Vernichtung.
+        cause: Box<CryptoError>,
+    },
 }
 
 impl CryptoError {

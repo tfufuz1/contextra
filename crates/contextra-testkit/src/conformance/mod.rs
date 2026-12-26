@@ -83,4 +83,4 @@ pub use rng::run_rng_suite;
 pub use storage::run_storage_engine_suite;
 pub use text::run_text_index_suite;
 pub use vector::run_vector_index_suite;
-pub use vfs::run_vfs_suite;
+pub use vfs::{run_vfs_file_suite, run_vfs_suite};

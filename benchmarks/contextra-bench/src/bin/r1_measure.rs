@@ -6,11 +6,13 @@
 //         WAL-Rest zählen, öffnen, messen), `all` (Standard: build, danach measure, je als
 //         eigener Kindprozess). `--mit-wal-rest` lässt den Build ohne close() enden.
 
+#![forbid(unsafe_code)]
+
 use contextra_bench::engine_harness::BenchStore;
 use contextra_bench::r1::{
     dir_total_bytes, doc_key, doc_text, drop_page_cache_dir, median, percentile, proc_io_stats,
     proc_smaps_rollup, proc_status_bytes, questions, require_real_fsync_in, wal_bytes, BuildInfo,
-    Direction, HostInfo, Metric, R1Report, SplitMix, BUILD_INFO_FILE, QUESTION_COUNT,
+    Direction, HostGuard, HostInfo, Metric, R1Report, SplitMix, BUILD_INFO_FILE, QUESTION_COUNT,
     UNCHECKED_ON_R1,
 };
 use contextra_bench::write_counters::WriteCounters;
@@ -186,6 +188,7 @@ fn read_build_info(dir: &Path) -> Result<BuildInfo, BoxErr> {
 
 async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     require_real_fsync_in(dir)?;
+    let guard = HostGuard::start()?;
     let _advised = drop_page_cache_dir(dir)?;
     let qs = questions(a.docs)?;
     let build_info = read_build_info(dir)?;
@@ -265,6 +268,12 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     #[allow(clippy::cast_precision_loss)]
     let mib = |b: u64| b as f64 / MIB;
     use Direction::{HigherIsBetter as Hi, LowerIsBetter as Lo};
+    // Ein gedrosselter oder swappender Lauf bestätigt nichts, auch nicht auf R1.
+    let invalid_reasons = guard.invalid_reasons()?;
+    for reason in &invalid_reasons {
+        eprintln!("UNGÜLTIG: {reason}");
+    }
+    let r1 = r1 && invalid_reasons.is_empty();
     let m = |n: &str, u: &str, v: f64, p: f64, z: f64, d| Metric::new(n, u, v, p, z, d, r1);
     #[allow(clippy::cast_precision_loss)]
     let payload_median = median(&payloads) as f64;
@@ -333,10 +342,11 @@ async fn measure(a: &Args, dir: &Path) -> Result<R1Report, BoxErr> {
     Ok(R1Report {
         disclaimer: format!(
             "Messung mit synthetischem deutschem Korpus; {UNCHECKED_ON_R1}, solange r1_confirmed=false. \
-             Kaltstart ohne geleerten Page-Cache. Embedding-Inferenz nicht enthalten (Zufallsvektoren). \
+             Page-Cache vor dem Öffnen nur per POSIX_FADV_DONTNEED verworfen, Wirkung nicht belegt. Embedding-Inferenz nicht enthalten (Zufallsvektoren). \
              RSS-Ziele aus SPEC §5 gelten für Kaltstart; Ingest- und Abfrage-RSS sind Beobachtungen."
         ),
         r1_confirmed: r1,
+        invalid_reasons,
         host,
         docs: a.docs,
         dim: a.dim,

@@ -74,6 +74,18 @@ fn unknown_provider_error(provider: &str) -> ContextraError {
     )
 }
 
+fn block_on_new_runtime<F: std::future::Future>(fut: F) -> Result<F::Output, ContextraError> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| {
+            ContextraError::Internal(
+                format!("Konnte Tokio-Laufzeit für Probe nicht erstellen: {e}").into(),
+            )
+        })?;
+    Ok(rt.block_on(fut))
+}
+
 /// Startup embedding self-test (probe) verifying provider functionality.
 pub fn verify_embedding_provider(
     provider: &dyn EmbeddingProvider,
@@ -83,18 +95,18 @@ pub fn verify_embedding_provider(
     let probe_fut = provider.embed(probe_text);
 
     let vec = match tokio::runtime::Handle::try_current() {
-        Ok(handle) => tokio::task::block_in_place(|| handle.block_on(probe_fut)),
-        Err(_) => {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| {
-                    ContextraError::Internal(
-                        format!("Konnte Tokio-Laufzeit für Probe nicht erstellen: {e}").into(),
-                    )
-                })?;
-            rt.block_on(probe_fut)
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| handle.block_on(probe_fut))
         }
+        // `block_in_place` bricht auf einer `current_thread`-Laufzeit mit Panik ab, ein
+        // verschachteltes `block_on` ebenso: die Probe läuft dann auf einem eigenen Thread.
+        Ok(_) => std::thread::scope(|scope| {
+            scope
+                .spawn(|| block_on_new_runtime(probe_fut))
+                .join()
+                .map_err(|_| ContextraError::Internal("Embedding-Probe abgebrochen".into()))
+        })??,
+        Err(_) => block_on_new_runtime(probe_fut)?,
     }
     .map_err(|e| {
         ContextraError::Internal(
@@ -535,6 +547,13 @@ mod tests {
         let err_msg = res.err().unwrap().to_string();
         assert!(err_msg
             .contains("Dimension 768 stimmt nicht mit erwarteter Indexdimension 1536 überein"));
+    }
+
+    /// `B-821`: auf einer `current_thread`-Laufzeit ohne Panik.
+    #[tokio::test]
+    async fn b821_probe_auf_current_thread_laufzeit() {
+        let mock = MockEmbedder::new(8);
+        assert!(verify_embedding_provider(&mock, Some(8)).is_ok());
     }
 
     #[test]

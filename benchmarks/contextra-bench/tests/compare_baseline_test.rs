@@ -119,7 +119,7 @@ fn test_simulated_current_above_baseline_emits_info_no_regression() {
     );
     let hint = &res.info_hints[0];
     assert!(hint.contains("EXCEEDS baseline"));
-    assert!(hint.contains("cargo run -p contextra-bench -- --update-baseline"));
+    assert!(hint.contains("only with a new, documented measurement"));
 }
 
 #[test]
@@ -303,4 +303,45 @@ fn test_nan_inf_metric_values_trigger_regression() {
         .errors
         .iter()
         .any(|e| e.contains("Invalid threshold value")));
+}
+
+#[test]
+fn leere_baseline_und_weniger_faelle_sind_rot() {
+    let cases = |total_cases| CombinedMetrics {
+        long_mem_eval: Some(LongMemEvalMetricsSummary {
+            overall_accuracy: 0.9,
+            total_cases,
+        }),
+        locomo: None,
+    };
+    assert!(compare_metrics(&cases(100), &CombinedMetrics::default(), 0.05).has_regression);
+    let res = compare_metrics(&cases(1), &cases(100), 0.05);
+    assert!(res.has_regression);
+    assert!(res.errors.iter().any(|e| e.contains("total_cases")));
+}
+
+#[test]
+fn compare_baseline_lehnt_unbekannte_und_wertlose_argumente_ab() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("m.json");
+    std::fs::write(
+        &file,
+        r#"{"long_mem_eval":{"overall_accuracy":0.9,"total_cases":1}}"#,
+    )
+    .unwrap();
+    let run = |extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_compare-baseline"))
+            .arg("--current")
+            .arg(&file)
+            .arg("--baseline")
+            .arg(&file)
+            .args(extra)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(run(&[]));
+    assert!(!run(&["--treshold", "0.01"]));
+    assert!(!run(&["--current"]));
 }

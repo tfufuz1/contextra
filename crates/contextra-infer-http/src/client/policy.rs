@@ -117,6 +117,13 @@ impl EndpointPolicy {
             return Err("Userinfo in endpoint URL is forbidden");
         }
         if url.scheme() == "unix" {
+            // `unix://run/x.sock` hieße Host `run`, Pfad `/x.sock`: nicht das Gemeinte.
+            if url.host_str().is_some_and(|host| !host.is_empty())
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return Err("Unix socket URL must be unix:///path without query or fragment");
+            }
             return if self
                 .allowed_unix_sockets
                 .contains(&PathBuf::from(url.path()))
@@ -257,6 +264,17 @@ pub(super) struct ApprovedEndpoint {
 }
 
 impl ApprovedEndpoint {
+    /// Ersetzt die freigegebene Socket-URL durch die Anfrage-URL. Der Host ist ein Platzhalter:
+    /// Der Client ist fest an den Socket gebunden und löst nichts auf.
+    pub(super) fn over_socket(self, api_path: &str) -> Result<Self> {
+        let url = Url::parse(&format!("http://localhost{api_path}"))
+            .map_err(|e| OllamaError::Internal(format!("Invalid API path: {e}")))?;
+        Ok(Self {
+            url,
+            label: self.label,
+        })
+    }
+
     /// Geprüfte URL und ihre Kurzform für Meldungen.
     pub(super) fn into_parts(self) -> (Url, String) {
         (self.url, self.label)
@@ -455,6 +473,14 @@ mod tests {
                 allowed_unix_sockets: vec!["/var/run/ollama.sock"],
                 expect_ok: true,
                 expect_audit_call: false,
+            },
+            TestCase {
+                endpoint: "unix://var/run/ollama.sock",
+                allow_remote: false,
+                allowed_remote_hosts: vec![],
+                allowed_unix_sockets: vec!["/run/ollama.sock"],
+                expect_ok: false,
+                expect_audit_call: true,
             },
             // Unix socket NOT allowed
             TestCase {

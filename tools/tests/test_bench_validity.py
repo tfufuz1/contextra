@@ -183,7 +183,7 @@ class EmptyEvidenceTest(unittest.TestCase):
     def _storebench(self, **over):
         ok = lambda v: {"status": "ok", "data": {"median": v}}  # noqa: E731
         c = {k: ok(1.0) for k in ("cold_start_total_ms", "search_1t_p50_ms", "write_docs_per_sec")}
-        c["erasure_hits"] = ok(0.0)
+        c["erasure_hits"] = {"status": "ok", "data": {"median": 0.0, "max": 0.0}}
         c["search_under_load"] = {"status": "ok", "data": {"p99_9_ms": 5.0, "over_30ms": 0}}
         c["crash"] = {"status": "ok", "data": {"total_acked_writes": 4000, "lost_acked_writes": 0, "partial_states": 0, "open_failures": 0}}
         c["build_stats"] = {"commits_per_sec": 10.0, "fsync_count": 99}
@@ -219,7 +219,18 @@ class EmptyEvidenceTest(unittest.TestCase):
         self.assertIn("5", s.validity)
 
     def test_erasure_hits_fail(self):
-        self.assertTrue(self._storebench(erasure_hits={"status": "ok", "data": {"median": 2.0}}).force_fail)
+        self.assertTrue(self._storebench(erasure_hits={"status": "ok", "data": {"median": 0.0, "max": 2.0}}).force_fail)
+
+    def test_erasure_hits_zaehlt_maximum_nicht_median(self):
+        # Median 0 kaschiert einen Treffer in einem Lauf: der Maximalwert entscheidet.
+        s = self._storebench(erasure_hits={"status": "ok", "data": {"median": 0.0, "max": 1.0}})
+        self.assertTrue(s.force_fail)
+        self.assertIn("Treffer", s.detail)
+
+    def test_erasure_hits_ohne_maximum_ist_nicht_gemessen(self):
+        s = self._storebench(erasure_hits={"status": "ok", "data": {"median": 0.0}})
+        self.assertTrue(s.force_fail)
+        self.assertIn("nicht gemessen", s.detail)
 
 
 class DeepPlanTest(unittest.TestCase):
@@ -303,6 +314,8 @@ class ResumeTest(unittest.TestCase):
                 "recall_at_10": 0.98,
             }],
             "reopen": {"open_ms": 50.0, "first_query_ms": 5.0, "hits": 10, "recall_at_10": 0.98},
+            "invalid_reasons": [],
+            "erase": {"docs_erased": 20, "found_before": 20, "found_after": 0},
         }
         m, probs = runner.scale_findings(base, 0.90)
         self.assertEqual(probs, [])

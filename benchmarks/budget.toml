@@ -11,3 +11,7 @@ timeout_min = 25
 [harness_scale]
 timeout_min = 120
 mem_limit_gib = 6
+
+# Löschkette: je Iteration frischer Store, 9 Operationen, Laufzeit weit unter 5 Minuten.
+[erasure_chain]
+timeout_min = 10

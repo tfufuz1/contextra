@@ -359,21 +359,60 @@ async fn antwort_ohne_laengenangabe_ist_begrenzt() {
     );
 }
 
-/// Die Freigabe eines Unix-Sockets darf nicht so tun, als könne der Client ihn ansprechen:
-/// Sonst scheitert jeder Aufruf erst beim Senden, als Netzfehler mit Wiederholung.
+/// Die Basis-URL nennt den Socket, der API-Pfad folgt dahinter (`B-652`).
+#[cfg(unix)]
 #[tokio::test]
-async fn freigegebener_unix_socket_wird_sofort_und_benannt_abgelehnt() {
+async fn freigegebener_unix_socket_wird_angesprochen() {
+    let pfad = std::env::temp_dir().join(format!("cx-{}.sock", std::process::id()));
+    if pfad.exists() {
+        std::fs::remove_file(&pfad).unwrap();
+    }
+    let listener = tokio::net::UnixListener::bind(&pfad).unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut anfrage = Vec::new();
+        let mut teil = [0u8; 1024];
+        while !String::from_utf8_lossy(&anfrage).contains("\"prompt\":\"a\"}") {
+            let n = socket.read(&mut teil).await.unwrap();
+            assert!(n > 0, "Anfrage unvollständig");
+            anfrage.extend_from_slice(&teil[..n]);
+        }
+        let body = r#"{"embedding":[1.0]}"#;
+        let antwort = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        socket.write_all(antwort.as_bytes()).await.unwrap();
+        String::from_utf8_lossy(&anfrage).into_owned()
+    });
+
     let client = OllamaClient::with_config(OllamaConfig {
-        base_url: "unix:///run/ollama.sock".into(),
+        base_url: format!("unix://{}/", pfad.display()),
         policy: EndpointPolicy {
-            allowed_unix_sockets: vec!["/run/ollama.sock".into()],
+            allowed_unix_sockets: vec![pfad.clone()],
             ..Default::default()
         },
+        max_retries: 1,
+        ..Default::default()
+    });
+    assert_eq!(client.try_embed("m", "a").await.unwrap(), [1.0]);
+    let anfrage = server.await.unwrap();
+    assert!(
+        anfrage.starts_with("POST /api/embeddings HTTP/1.1"),
+        "{anfrage}"
+    );
+    std::fs::remove_file(&pfad).unwrap();
+}
+
+#[tokio::test]
+async fn nicht_freigegebener_unix_socket_wird_abgelehnt() {
+    let client = OllamaClient::with_config(OllamaConfig {
+        base_url: "unix:///run/fremd.sock".into(),
         ..Default::default()
     });
     let err = client.try_embed("m", "a").await.unwrap_err();
-    assert!(
-        matches!(&err, OllamaError::InvalidInput(m) if m.contains("Unix")),
-        "{err:?}"
-    );
+    #[cfg(unix)]
+    assert!(matches!(err, OllamaError::EgressViolation(_)), "{err:?}");
+    #[cfg(not(unix))]
+    assert!(matches!(err, OllamaError::InvalidInput(_)), "{err:?}");
 }

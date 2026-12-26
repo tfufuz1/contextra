@@ -20,6 +20,8 @@ mod confirm_required_semantics;
 mod degraded_mode;
 #[path = "dispatch_direct_tests.rs"]
 mod dispatch_direct_tests;
+#[path = "eingabepruefung.rs"]
+mod eingabepruefung;
 #[path = "mcp_test.rs"]
 mod mcp_test;
 #[path = "server_lifecycle_tests.rs"]

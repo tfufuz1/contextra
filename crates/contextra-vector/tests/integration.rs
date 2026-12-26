@@ -28,6 +28,8 @@ mod overflow_guard;
 mod proptest_distance_quantize;
 #[path = "registration_gate.rs"]
 mod registration_gate;
+#[path = "request_bounds.rs"]
+mod request_bounds;
 #[path = "simd_numerical_audit.rs"]
 mod simd_numerical_audit;
 #[path = "sq8_error_bound_proptest.rs"]

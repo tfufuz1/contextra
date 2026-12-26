@@ -74,7 +74,7 @@ pub fn parse_asciidoc(text: &str) -> DocumentIr {
 
         // 3. Table `|===`
         if line == "|===" {
-            let mut table_rows = Vec::new();
+            let mut table_rows: Vec<Vec<String>> = Vec::new();
             idx = idx.saturating_add(1);
 
             while idx < lines.len() {
@@ -88,6 +88,15 @@ pub fn parse_asciidoc(text: &str) -> DocumentIr {
                         l.split('|').skip(1).map(|c| c.trim().to_string()).collect();
                     if !cells.is_empty() {
                         table_rows.push(cells);
+                    }
+                } else if !l.is_empty() {
+                    // Fortsetzung der letzten Zelle.
+                    match table_rows.last_mut().and_then(|row| row.last_mut()) {
+                        Some(cell) => {
+                            cell.push(' ');
+                            cell.push_str(l);
+                        }
+                        None => table_rows.push(vec![l.to_string()]),
                     }
                 }
                 idx = idx.saturating_add(1);

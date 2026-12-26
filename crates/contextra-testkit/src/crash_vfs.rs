@@ -14,6 +14,10 @@
 //!   Änderungen unter dem alten Pfad ungesynct (strenger als reale Dateisysteme).
 //! - `write_atomic` ist **eine** gezählte Operation: danach gilt alt **oder** neu, nie gemischt.
 //!   Zurückbleibende Temp-Dateien realer Implementierungen werden nicht modelliert.
+//!   Scheitert erst der Verzeichnis-Sync nach dem Ersetzen ([`CrashVfs::fail_dir_sync`]), ist
+//!   der neue Inhalt sichtbar, aber nicht durabel.
+//! - `set_readonly` gilt für künftige Öffnungen, nicht für offene Handles. Es zählt nicht als
+//!   Operation und übersteht jeden Neustart.
 //!
 //! ## Zählung
 //! Gezählt werden nur **erfolgreich zulässige** mutierende Operationen. Nach dem Crashpunkt
@@ -205,6 +209,7 @@ struct Inode {
     durable: Vec<u8>,
     volatile: Vec<u8>,
     unsynced: Vec<DataOp>,
+    readonly: bool,
 }
 
 impl Inode {
@@ -213,6 +218,7 @@ impl Inode {
             durable: data.clone(),
             volatile: data,
             unsynced: Vec::new(),
+            readonly: false,
         }
     }
 
@@ -415,6 +421,8 @@ struct State {
     crash_before: Option<u64>,
     crashed: bool,
     sync_faults: Vec<Fault>,
+    dir_sync_faults: Vec<Fault>,
+    link_counts: BTreeMap<PathBuf, Option<u64>>,
     lost_syncs: Vec<Fault>,
     write_faults: Vec<Fault>,
     short_writes: Vec<ShortWrite>,
@@ -521,6 +529,18 @@ impl State {
             f.remaining -= 1;
         }
         Ok(())
+    }
+
+    /// Greift ein bereits erschöpfter Plan? Zählt nicht mit: für Operationen, die in den
+    /// `after`-Zahlen der Pläne nicht vorkommen.
+    fn exhausted(faults: &[Fault], path: &Path) -> io::Result<()> {
+        match faults
+            .iter()
+            .find(|f| f.remaining == 0 && hits(path, &f.prefix))
+        {
+            Some(f) => Err(f.kind.to_error()),
+            None => Ok(()),
+        }
     }
 
     /// Wie [`State::fault`], aber der ausgelöste Plan wird entfernt.
@@ -822,6 +842,8 @@ impl CrashVfs {
                 crash_before: None,
                 crashed: false,
                 sync_faults: Vec::new(),
+                dir_sync_faults: Vec::new(),
+                link_counts: BTreeMap::new(),
                 lost_syncs: Vec::new(),
                 write_faults: Vec::new(),
                 short_writes: Vec::new(),
@@ -865,7 +887,35 @@ impl CrashVfs {
     pub fn restart(&self, policy: CrashPolicy) -> CrashVfs {
         let s = self.state.lock();
         let (names, data) = s.survivors(&policy);
-        Self::from_parts(s.seed, names, data, s.next_ino)
+        let restarted = Self::from_parts(s.seed, names, data, s.next_ino);
+        {
+            let mut r = restarted.state.lock();
+            r.link_counts = s.link_counts.clone();
+            for (ino, inode) in &mut r.inodes {
+                inode.readonly = s.inodes.get(ino).is_some_and(|old| old.readonly);
+            }
+        }
+        restarted
+    }
+
+    /// Verzeichnis-Syncs unter `dir_prefix` schlagen nach `after` erfolgreichen dauerhaft fehl,
+    /// Datei-Syncs nicht. Trifft auch den Sync **nach** dem Ersetzen in `write_atomic` (F-03):
+    /// Der neue Inhalt ist dann sichtbar, aber nicht durabel.
+    pub fn fail_dir_sync(&self, dir_prefix: &Path, after: u64, errno: ErrKind) {
+        self.state.lock().dir_sync_faults.push(Fault {
+            prefix: dir_prefix.to_path_buf(),
+            remaining: after,
+            kind: errno,
+        });
+    }
+
+    /// Legt fest, was `link_count(path)` meldet (`None` = nicht feststellbar, `D-222` Nr. 6).
+    /// Ohne Vorgabe wird die wirkliche Zahl der Namen gemeldet.
+    pub fn set_link_count(&self, path: &Path, count: Option<u64>) {
+        self.state
+            .lock()
+            .link_counts
+            .insert(path.to_path_buf(), count);
     }
 
     /// Syncs unter `path_prefix` (für alle Pläne samt der Temp-Datei des Ziels) schlagen nach `after` erfolgreichen dauerhaft fehl.
@@ -1092,6 +1142,12 @@ impl State {
                 return Err(io::Error::new(ErrorKind::AlreadyExists, "file exists"))
             }
             Some(ino) => {
+                if writable && self.inode(ino)?.readonly {
+                    return Err(io::Error::new(
+                        ErrorKind::PermissionDenied,
+                        "file is read-only",
+                    ));
+                }
                 if opts.truncate && !self.inode(ino)?.volatile.is_empty() {
                     self.begin()?;
                     Self::fault(&mut self.write_faults, path)?;
@@ -1134,6 +1190,13 @@ impl State {
         });
         // `sync_dir(parent)`: nur die direkten Einträge des Elternverzeichnisses.
         let parent = path.parent();
+        if let Some(dir) = parent {
+            if let Err(e) = Self::fault(&mut self.dir_sync_faults, dir) {
+                // F-03: Das Ziel ist schon ersetzt, nur die Dauerhaftigkeit fehlt.
+                self.finish(OpKind::WriteAtomic, path);
+                return Err(e);
+            }
+        }
         self.commit_names(|name| name.parent() == parent);
         self.finish(OpKind::WriteAtomic, path);
         Ok(())
@@ -1152,6 +1215,7 @@ impl State {
                 return Err(io::Error::new(ErrorKind::AlreadyExists, "file in the way"));
             }
             self.begin()?;
+            Self::exhausted(&self.write_faults, &dir)?;
             self.namespace(NsOp::Mkdir(dir.clone()));
             self.finish(OpKind::Create, &dir);
         }
@@ -1211,8 +1275,32 @@ impl State {
         }
         self.begin()?;
         Self::fault(&mut self.sync_faults, path)?;
+        Self::fault(&mut self.dir_sync_faults, path)?;
         self.sync_names(path);
         self.finish(OpKind::SyncDir, path);
+        Ok(())
+    }
+
+    fn link_count(&self, path: &Path) -> io::Result<Option<u64>> {
+        self.alive()?;
+        if let Some(count) = self.link_counts.get(path) {
+            return Ok(*count);
+        }
+        if self.dir_exists(path) {
+            return Ok(None);
+        }
+        let ino = self.file(path)?;
+        let names = self.volatile.files.values().filter(|i| **i == ino).count();
+        Ok(Some(names as u64))
+    }
+
+    fn set_readonly(&mut self, path: &Path) -> io::Result<()> {
+        self.alive()?;
+        if self.dir_exists(path) {
+            return Ok(());
+        }
+        let ino = self.file(path)?;
+        self.inode(ino)?.readonly = true;
         Ok(())
     }
 
@@ -1293,6 +1381,15 @@ impl Vfs for CrashVfs {
 
     fn list_dir(&self, path: &Path) -> Result<Vec<String>> {
         lift(self.state.lock().list_dir(path))
+    }
+
+    // Wie `RealFs`: auch eine fehlende Datei ist hier `Io`.
+    fn link_count(&self, path: &Path) -> Result<Option<u64>> {
+        lift(self.state.lock().link_count(path))
+    }
+
+    fn set_readonly(&self, path: &Path) -> Result<()> {
+        lift_nf(self.state.lock().set_readonly(path))
     }
 
     fn sync_dir(&self, path: &Path) -> Result<()> {
@@ -1402,11 +1499,19 @@ where
     if policies.is_empty() {
         return Err(reference_failure("no crash policy given".to_string()));
     }
+    if config.max_points == 0 {
+        return Err(reference_failure("max_points is zero".to_string()));
+    }
     let reference = CrashVfs::new(config.seed);
     run_guarded(&setup, &reference)
         .and_then(|r| r)
         .map_err(reference_failure)?;
     let total_ops = reference.op_count();
+    if total_ops == 0 {
+        return Err(reference_failure(
+            "scenario ran no mutating operation".to_string(),
+        ));
+    }
 
     let mut points: Vec<(u64, &CrashPolicy)> = (0..=total_ops)
         .flat_map(|n| policies.iter().map(move |p| (n, p)))

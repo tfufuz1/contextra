@@ -15,6 +15,7 @@
 
 use crate::csg2::{Csg2Kind, Csg2Reader};
 use crate::erasure::gate::scope_contains;
+use crate::erasure::pending::PendingDelete;
 use crate::erasure::purge_lsm::StoreDeps;
 use crate::manifest::SegmentRef;
 use crate::sstable::SstableReader;
@@ -36,6 +37,7 @@ pub(crate) async fn dispose_for_purge(
     deps: &StoreDeps,
     scope: &KeyScope,
     files: &[PathBuf],
+    pending: &PendingDelete,
 ) -> std::result::Result<usize, ErasureError> {
     let mut removed = 0usize;
     for path in files {
@@ -44,6 +46,16 @@ pub(crate) async fn dispose_for_purge(
             Ok(true) => {}
             Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "Quarantäne-Datei nicht prüfbar");
+            }
+        }
+        // `B-579` (`#A8`): Externe Hardlinks vor `remove_file` durabel erfassen.
+        match deps.io.link_count(path).await {
+            Ok(Some(links)) if links > 1 => {
+                pending.record_external_hardlink(1).await?;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                tracing::debug!(path = %path.display(), error = %e, "Quarantäne-Namenszahl nicht lesbar");
             }
         }
         match deps.io.remove_file(path).await {

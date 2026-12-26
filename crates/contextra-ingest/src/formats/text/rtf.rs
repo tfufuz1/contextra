@@ -18,14 +18,17 @@ use crate::canonical::sanitize_text;
 use crate::error::{IngestError, LimitKind};
 use crate::extractor::ExtractContext;
 use crate::format::FormatId;
-use crate::ir::{BlockKind, DocumentIr, Locator, Table};
+use crate::ir::{BlockKind, DocumentIr, ExtractWarning, Locator, Table, WarningCode};
 
 #[derive(Debug, Clone)]
 struct RtfGroupState {
     skip_group: bool,
     is_info: bool,
     is_title: bool,
+    is_author: bool,
     is_hidden: bool,
+    /// Nachverfolgte Streichung (`\deleted`).
+    is_deleted: bool,
     uc_count: usize,
 }
 
@@ -35,7 +38,9 @@ impl Default for RtfGroupState {
             skip_group: false,
             is_info: false,
             is_title: false,
+            is_author: false,
             is_hidden: false,
+            is_deleted: false,
             uc_count: 1,
         }
     }
@@ -81,6 +86,12 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
                     let (clean_title, _) = sanitize_text(&sink.title);
                     ir.meta.title = Some(clean_title);
                 }
+                if closing.is_author && ctx.policy.keep_personal_metadata {
+                    let (author, _) = sanitize_text(&std::mem::take(&mut sink.author));
+                    if !author.trim().is_empty() {
+                        ir.meta.authors.push(author.trim().to_string());
+                    }
+                }
             }
             idx = idx.saturating_add(1);
             continue;
@@ -89,7 +100,11 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
         let state = stack.last().cloned().unwrap_or_default();
 
         if state.skip_group {
-            idx = idx.saturating_add(1);
+            idx = if b == b'\\' {
+                skip_in_destination(input, idx)
+            } else {
+                idx.saturating_add(1)
+            };
             continue;
         }
 
@@ -125,7 +140,7 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
                         _ => "",
                     };
                     if let Ok(byte_val) = u8::from_str_radix(hex_str, 16) {
-                        let ch = decode_cp1252(byte_val, codepage);
+                        let ch = sink.decode_byte(byte_val, codepage);
                         sink.push_char(&state, ctx, ch);
                     }
                     idx = idx.saturating_add(2);
@@ -206,7 +221,7 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
             match word.as_str() {
                 "ansicpg" => {
                     if let Some(cpg) = param {
-                        codepage = cpg as u16;
+                        codepage = u16::try_from(cpg).unwrap_or(0);
                     }
                 }
                 "fonttbl" | "colortbl" | "stylesheet" | "pict" | "object" => {
@@ -217,6 +232,13 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
                 "info" => {
                     if let Some(top) = stack.last_mut() {
                         top.is_info = true;
+                    }
+                }
+                "author" => {
+                    if let Some(top) = stack.last_mut() {
+                        if top.is_info {
+                            top.is_author = true;
+                        }
                     }
                 }
                 "title" => {
@@ -232,6 +254,20 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
                         top.is_hidden = val != 0;
                     }
                 }
+                "deleted" => {
+                    if let Some(top) = stack.last_mut() {
+                        top.is_deleted = param.unwrap_or(1) != 0;
+                    }
+                }
+                // Setzt die Zeichenformatierung zurück.
+                "plain" => {
+                    if let Some(top) = stack.last_mut() {
+                        top.is_hidden = false;
+                        top.is_deleted = false;
+                    }
+                }
+                // Rohdaten: Klammern und Rückstriche darin sind keine Steuerzeichen.
+                "bin" => idx = skip_binary(idx, param),
                 "uc" => {
                     let count = param.unwrap_or(1).max(0) as usize;
                     if let Some(top) = stack.last_mut() {
@@ -264,19 +300,29 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
 
         // Standard Text Zeichen
         if b != b'\r' && b != b'\n' {
-            let ch = if b < 0x80 {
-                b as char
-            } else {
-                decode_cp1252(b, codepage)
-            };
+            let ch = sink.decode_byte(b, codepage);
             sink.push_char(&state, ctx, ch);
         }
         idx = idx.saturating_add(1);
     }
 
+    if stack.len() > 1 {
+        return Err(IngestError::Corrupt {
+            format: Some(FormatId::Rtf),
+            detail: "Datei endet in einer offenen Gruppe".into(),
+        });
+    }
+
     sink.in_table = false;
     sink.paragraph(&mut ir);
     sink.table(&mut ir);
+
+    if sink.unknown_codepage {
+        ir.warnings.push(ExtractWarning {
+            code: WarningCode::EncodingGuessed,
+            detail: format!("Codepage {codepage} nicht unterstützt, als Windows-1252 gelesen"),
+        });
+    }
 
     Ok(ir)
 }
@@ -286,6 +332,8 @@ pub fn parse_rtf(input: &[u8], ctx: &ExtractContext<'_>) -> Result<DocumentIr, I
 struct RtfSink {
     text: String,
     title: String,
+    author: String,
+    unknown_codepage: bool,
     row: Vec<String>,
     rows: Vec<Vec<String>>,
     in_table: bool,
@@ -298,11 +346,45 @@ impl RtfSink {
         if state.is_hidden && !ctx.policy.include_hidden {
             return;
         }
+        if state.is_deleted && !ctx.policy.include_tracked_deletions {
+            return;
+        }
+        // `\info` enthält Metadaten, keinen Dokumenttext.
         if state.is_title {
             self.title.push(ch);
-        } else {
+        } else if state.is_author {
+            self.author.push(ch);
+        } else if !state.is_info {
             self.text.push(ch);
         }
+    }
+
+    /// Ein Byte in der Codepage des Dokuments. Mehrbyte- und DOS-Codepages kennt
+    /// `encoding_rs` nicht byteweise; sie werden gemeldet.
+    fn decode_byte(&mut self, byte: u8, codepage: u16) -> char {
+        if byte.is_ascii() {
+            return char::from(byte);
+        }
+        let encoding = match codepage {
+            874 => encoding_rs::WINDOWS_874,
+            1250 => encoding_rs::WINDOWS_1250,
+            1251 => encoding_rs::WINDOWS_1251,
+            1252 => encoding_rs::WINDOWS_1252,
+            1253 => encoding_rs::WINDOWS_1253,
+            1254 => encoding_rs::WINDOWS_1254,
+            1255 => encoding_rs::WINDOWS_1255,
+            1256 => encoding_rs::WINDOWS_1256,
+            1257 => encoding_rs::WINDOWS_1257,
+            1258 => encoding_rs::WINDOWS_1258,
+            10000 => encoding_rs::MACINTOSH,
+            _ => {
+                self.unknown_codepage = true;
+                encoding_rs::WINDOWS_1252
+            }
+        };
+        let bytes = [byte];
+        let (text, _) = encoding.decode_without_bom_handling(&bytes);
+        text.chars().next().unwrap_or(char::REPLACEMENT_CHARACTER)
     }
 
     /// Eine UTF-16-Einheit; Ersatzpaare ergeben erst zusammen ein Zeichen.
@@ -395,10 +477,29 @@ fn skip_fallback(input: &[u8], mut idx: usize, count: usize) -> usize {
     idx
 }
 
-fn decode_cp1252(byte: u8, _cpg: u16) -> char {
-    let buf = [byte];
-    let (cow, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(&buf);
-    cow.chars().next().unwrap_or('?')
+/// Stelle hinter den `param` Rohbytes eines `\bin`, die bei `idx` beginnen.
+fn skip_binary(idx: usize, param: Option<i32>) -> usize {
+    let length = param.map_or(0, |n| usize::try_from(n).unwrap_or(0));
+    idx.saturating_add(length)
+}
+
+/// Nächste Stelle nach dem `\` bei `idx` in einer übersprungenen Gruppe: `\{` und `\}`
+/// öffnen keine Gruppe, die Rohbytes von `\bin` zählen nicht.
+fn skip_in_destination(input: &[u8], idx: usize) -> usize {
+    let after = idx.saturating_add(1);
+    let rest = input.get(after..).unwrap_or_default();
+    let Some(digits) = rest.strip_prefix(b"bin") else {
+        return idx.saturating_add(2);
+    };
+    let count = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    let param = digits.get(..count).and_then(|d| {
+        d.iter().try_fold(0_i32, |acc, b| {
+            acc.checked_mul(10)?
+                .checked_add(i32::from(b.saturating_sub(b'0')))
+        })
+    });
+    let space = usize::from(digits.get(count) == Some(&b' '));
+    skip_binary(after.saturating_add(3 + count + space), param)
 }
 
 #[cfg(test)]

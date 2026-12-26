@@ -7,7 +7,7 @@ Abstrakte Port-Schnittstellen und Trait-Definitionen für Entkopplung.
 Normativitätsklasse: **Kern `[K]`** (Ring 0, `stable`; §6.1, §6.9, Anhang A, `capabilities.toml`).
 
 ## Rolle & Zweck
-`contextra-ports` ist das Schnittstellen-Fundament des modularen Baukastensystems. Es definiert alle abstrakten Port-Traits (VFS, Storage, Vektor-Index, Volltext, Inferenz, Policy, Bereinigung/Purger), über die die einzelnen Lego-Bausteine miteinander kommunizieren.
+`contextra-ports` ist das Schnittstellen-Fundament des modularen Baukastensystems. Es definiert alle abstrakten Port-Traits (VFS, Storage, Vektor-Index, Volltext, Inferenz, Policy, Löschkette mit `ErasureLayer`, `ErasureKernel`, `ReadGate`), über die die einzelnen Lego-Bausteine miteinander kommunizieren.
 
 Durch die Verwendung von Ports existieren keine direkten Abhängigkeiten zwischen konkreten Speicher- und Index-Engines.
 
@@ -21,11 +21,11 @@ Durch die Verwendung von Ports existieren keine direkten Abhängigkeiten zwische
 ## Modul-Übersicht & Sub-Preludes
 - **`env`:** Injektion der Umgebung (`Clock`, `Rng`, `IdGen`, `MetricsSink`). Sub-Prelude: `contextra_ports::env::prelude::*`.
 - **`fs`:** Virtuelles Dateisystem (`Vfs`, `VfsFile`, `VfsOpenOptions`, `VerifiedVia`). Sub-Prelude: `contextra_ports::fs::prelude::*`.
-- **`storage`:** Key-Value- und LSM-Speicherabstraktionen (`StorageEngine`, `KvPrefixStore`, `BlockCache`). Soll nach `D-207`: synchrone Ports `KvRead`, `CommitSink` und `IndexCache` ersetzen `StorageEngine`.
+- **`storage`:** Key-Value- und LSM-Speicherabstraktionen (`StorageEngine`). Die synchronen Ports `KvRead`, `CommitSink` und `IndexCache` sind angelegt; nach `D-207` ersetzen sie `StorageEngine` (`B-152`, `B-153`).
 - **`index_cache` / `index_cache_format`:** `IndexCache` (ersetzbarer Cache abgeleiteter Indizes), Nutzlastkopf (`seal_index_cache`, `open_index_cache`), Fehlgrund `CacheMiss` und `CacheReader` (`B-43e`). Layout: `docs/SPEC-IMPL-DR2.md` §4.1.
-- **`index`:** Vektor-, Volltext- und Graph-Indizes (`VectorIndex`, `TextIndex`, `GraphIndex`). Sub-Prelude: `contextra_ports::index::prelude::*`.
+- **`index`:** Vektor-, Volltext- und Graph-Indizes (`HybridSearchProvider`, `SyncTextIndex`, `GraphIndex`). Sub-Prelude: `contextra_ports::index::prelude::*`.
 - **`inference`:** Modell-, Embedding- und Reranker-Ports (`TextEmbeddingEngine`, `EmbeddingProvider`, `Reranker`). Sub-Prelude: `contextra_ports::inference::prelude::*`.
-- **`policy`:** Governance- und Autorisierungsports (`LicenseGate`, `EgressPolicy`, `EgressDecision`). Sub-Prelude: `contextra_ports::policy::prelude::*`.
+- **`policy`:** Governance- und Autorisierungsports (`EgressPolicy`, `EgressDecision`). Sub-Prelude: `contextra_ports::policy::prelude::*`.
 
 ## Einbettungsbeispiel
 Ein eigenständiges Beispiel befindet sich unter `examples/standalone.rs`:

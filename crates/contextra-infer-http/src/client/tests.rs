@@ -5,7 +5,6 @@
     reason = "D-93 gilt für Produktionscode; Tests werten Ok/Err gezielt aus"
 )]
 
-#[cfg(test)]
 use super::*;
 use crate::embedding::OllamaEmbedder;
 use crate::OllamaError;
@@ -1808,4 +1807,127 @@ async fn test_try_with_config_constructor() {
     let config = OllamaConfig::default();
     let client_res = OllamaClient::try_with_config(config, audit_sink);
     assert!(client_res.is_ok());
+}
+
+/// Parsed RAG prompt template components.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedPrompt {
+    system: String,
+    instructions: String,
+    context: String,
+    user_query: String,
+}
+
+/// Parses an XML RAG prompt template into system, instructions, context, and user_query parts.
+fn parse_prompt_template(prompt: &str) -> std::result::Result<ParsedPrompt, OllamaError> {
+    use quick_xml::events::Event;
+    use quick_xml::reader::Reader;
+
+    let wrapped = format!("<root>{}</root>", prompt);
+    let mut reader = Reader::from_str(&wrapped);
+    reader.config_mut().trim_text(false);
+
+    let mut buf = Vec::new();
+    let mut depth = 0;
+    let mut child_tags = Vec::new();
+    let mut current_tag = String::new();
+    let mut tag_contents = std::collections::BTreeMap::new();
+    let mut text_buf = String::new();
+    let mut top_level_tag = String::new();
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => {
+                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                depth += 1;
+                if depth == 2 {
+                    child_tags.push(name.clone());
+                    top_level_tag = name.clone();
+                    text_buf.clear();
+                } else if depth > 2 {
+                    if top_level_tag == "instructions" {
+                        text_buf.push('<');
+                        text_buf.push_str(&name);
+                        text_buf.push('>');
+                    } else {
+                        return Err(OllamaError::Internal(format!(
+                            "parse_prompt_template: nested tag '{}' inside '{}' is not allowed",
+                            name, current_tag
+                        )));
+                    }
+                }
+                current_tag = name;
+            }
+            Ok(Event::End(e)) => {
+                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                if depth == 2 {
+                    let unescaped = quick_xml::escape::unescape(&text_buf).map_err(|e| {
+                        OllamaError::Internal(format!(
+                            "parse_prompt_template: unescape failed: {}",
+                            e
+                        ))
+                    })?;
+                    tag_contents.insert(top_level_tag.clone(), unescaped.to_string());
+                } else if depth > 2 && top_level_tag == "instructions" {
+                    text_buf.push_str("</");
+                    text_buf.push_str(&name);
+                    text_buf.push('>');
+                }
+                depth -= 1;
+            }
+            Ok(Event::Eof) => break,
+            Ok(Event::Text(e)) => {
+                if depth >= 2 {
+                    let text = reader.decoder().decode(e.as_ref()).map_err(|e| {
+                        OllamaError::Internal(format!(
+                            "parse_prompt_template: decode text failed: {}",
+                            e
+                        ))
+                    })?;
+                    text_buf.push_str(&text);
+                }
+            }
+            Ok(Event::GeneralRef(e)) => {
+                if depth == 2 {
+                    let text = reader.decoder().decode(e.as_ref()).map_err(|e| {
+                        OllamaError::Internal(format!(
+                            "parse_prompt_template: decode ref failed: {}",
+                            e
+                        ))
+                    })?;
+                    text_buf.push('&');
+                    text_buf.push_str(&text);
+                    text_buf.push(';');
+                }
+            }
+            Ok(_) => {}
+            Err(e) => {
+                return Err(OllamaError::Internal(format!(
+                    "parse_prompt_template: XML parse error at offset {}: {}",
+                    reader.buffer_position(),
+                    e
+                )));
+            }
+        }
+        buf.clear();
+    }
+
+    if child_tags != ["system", "instructions", "context", "user_query"] {
+        return Err(OllamaError::Internal(format!(
+            "parse_prompt_template: expected tags [system, instructions, context, user_query], got {:?}",
+            child_tags
+        )));
+    }
+
+    let system = tag_contents.remove("system").unwrap_or_default();
+    let instructions = tag_contents.remove("instructions").unwrap_or_default();
+    let context = tag_contents.remove("context").unwrap_or_default();
+    let user_query = tag_contents.remove("user_query").unwrap_or_default();
+
+    Ok(ParsedPrompt {
+        system,
+        instructions,
+        context,
+        user_query,
+    })
 }

@@ -23,11 +23,13 @@ pub const USAGE: &str = "\
 Nutzung:
   contextra ingest <ORDNER|DATEI> [--data-dir <PFAD>] [--collection <NAME>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra search <FRAGE> [--data-dir <PFAD>] [--collection <NAME>] [-k <N>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
-  contextra erase <QUELLE>... [--stage purged|retired|crypto-erased] [--reason <GRUND>] [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
+  contextra erase <QUELLE>... [--stage purged|retired|crypto-erased] [--reason <GRUND>] [--cascade|--keep-derived --confirm-keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra erase <QUELLE>... --dry-run [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--json]
   contextra erase --resume [--data-dir <PFAD>] [--json]
+  contextra drop-collection <COLLECTION> [--reason <GRUND>] [--cascade|--keep-derived --confirm-keep-derived] [--data-dir <PFAD>] [--json]
+  contextra erase-tenant [--reason <GRUND>] [--cascade|--keep-derived --confirm-keep-derived] [--data-dir <PFAD>] [--json]
   contextra purge [--data-dir <PFAD>] [--json]
-  contextra delete <QUELLE> [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
+  contextra delete <QUELLE> [--cascade|--keep-derived --confirm-keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
   contextra verify-erased <QUELLE> [--collection <NAME>] [--proof-out <PFAD>] [--data-dir <PFAD>] [--json]
   contextra verify-erased --bytes <BYTEFOLGE> [--data-dir <PFAD>] [--json]
   contextra verify-proof <BELEG-DATEI> --pubkey <PFAD-ODER-HEX> --store-id <HEX> [--json]
@@ -57,17 +59,23 @@ Hinweis zum Löschen:
   (Retired, wie `erase --stage retired`); für physische Entfernung `erase --stage purged`
   oder `purge` verwenden.
   Aus einer Quelle abgeleitete Dokumente halten deren Löschung auf, bis --cascade sie
-  mitlöscht oder --keep-derived sie ausdrücklich behält. GRUND: user_request (Standard),
-  legal_request, retention_expiry, operator_action, tenant_offboarding.
+  mitlöscht oder --keep-derived --confirm-keep-derived sie ausdrücklich behält (B-765: nur
+  zulässig, wenn behaltene Ableitungen anonymisiert sind oder auf eigener Rechtsgrundlage
+  beruhen). GRUND: user_request (Standard), legal_request, retention_expiry,
+  operator_action, tenant_offboarding.
+  drop-collection entfernt eine gesamte Collection (außer \"default\") physisch; erase-tenant
+  entfernt den gesamten Mandanten einschließlich \"default\".
   erase --resume setzt angenommene, noch offene Löschungen fort.
   purge entfernt alle mit delete oder --stage retired ausgeblendeten Quellen und
   überschriebenen Fassungen aller Collections physisch. Ein laufender mcp-Server tut das
   von selbst im Abstand der halben Löschfrist (7 Tage, im Profil regulated 24 Stunden).
   disk_check=sample_clean heißt: Der Plattenscan fand keine Stichprobe der gelöschten Texte.
   verify-erased belegt die Löschung einer Quelle aus Löschjournal und Bestand: 0 belegt
-  gelöscht, 3 unbekannt, 7 nicht (vollständig) gelöscht. --proof-out exportiert den
-  signierten DeletionProofV4 (TLV). --bytes sucht nur eine Bytefolge und belegt keine
-  Löschung: 0 kein Treffer, 7 Treffer oder nicht prüfbar (verschlüsselt).
+  gelöscht, 3 unbekannt, 7 nicht (vollständig) gelöscht, 10 Sperre (LegalHold). --proof-out
+  exportiert den signierten DeletionProofV4 (TLV), nur bei belegter Löschung. --bytes sucht
+  nur eine Bytefolge und belegt keine Löschung: 0 kein Treffer, 7 Treffer oder nicht prüfbar
+  (verschlüsselt, leer oder Kopie unter zweitem Dateinamen).
+  --report und --proof-out müssen außerhalb des Datenverzeichnisses liegen.
   verify-proof prüft eine DeletionProofV4-Datei offline ohne geöffnete Datenbank gegen
   --pubkey (64 Hex-Zeichen oder Pfad zu 32-Byte-/64-Hex-Datei) und --store-id (32 Hex-Zeichen):
   0 gültig, 8 ungültig oder manipuliert.
@@ -148,6 +156,8 @@ pub struct DeleteArgs {
     pub collection: String,
     /// Umgang mit abgeleiteten Dokumenten.
     pub derived: DerivedPolicy,
+    /// Ausdrückliche Bestätigung bei `--keep-derived` (`B-765`).
+    pub confirm_keep_derived: bool,
     /// Optionaler Pfad für den JSON-Löschbericht (ohne Klartext).
     pub report: Option<PathBuf>,
     /// Ausgabe als JSON.
@@ -159,7 +169,7 @@ pub struct DeleteArgs {
 pub enum EraseStageArg {
     /// Nur logisch ausblenden.
     Retired,
-    /// Schlüssel widerrufen; noch nicht umgesetzt, der Befehl lehnt ab.
+    /// Kryptografisches Vernichten des Dokument-/Subject-Schlüssels (nur verschlüsselter Store).
     CryptoErased,
     /// Physisch entfernen.
     Purged,
@@ -180,6 +190,8 @@ pub struct EraseArgs {
     pub reason: ErasureReason,
     /// Umgang mit abgeleiteten Dokumenten.
     pub derived: DerivedPolicy,
+    /// Ausdrückliche Bestätigung bei `--keep-derived` (`B-765`).
+    pub confirm_keep_derived: bool,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
     /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
@@ -188,6 +200,42 @@ pub struct EraseArgs {
     pub collection: String,
     /// Optionaler Pfad für den JSON-Löschbericht (ohne Klartext).
     pub report: Option<PathBuf>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+}
+
+/// Argumente von `contextra drop-collection`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DropCollectionArgs {
+    /// Name der zu löschenden Collection (nicht `"default"`).
+    pub collection: String,
+    /// Löschgrund für das Journal.
+    pub reason: ErasureReason,
+    /// Umgang mit abgeleiteten Dokumenten.
+    pub derived: DerivedPolicy,
+    /// Ausdrückliche Bestätigung bei `--keep-derived` (`B-765`).
+    pub confirm_keep_derived: bool,
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+}
+
+/// Argumente von `contextra erase-tenant`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct EraseTenantArgs {
+    /// Löschgrund für das Journal.
+    pub reason: ErasureReason,
+    /// Umgang mit abgeleiteten Dokumenten.
+    pub derived: DerivedPolicy,
+    /// Ausdrückliche Bestätigung bei `--keep-derived` (`B-765`).
+    pub confirm_keep_derived: bool,
+    /// Datenverzeichnis.
+    pub data_dir: Option<PathBuf>,
+    /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
+    pub profile: Option<String>,
     /// Ausgabe als JSON.
     pub json: bool,
 }
@@ -297,6 +345,10 @@ pub enum Command {
     Delete(DeleteArgs),
     /// `contextra erase`.
     Erase(EraseArgs),
+    /// `contextra drop-collection`.
+    DropCollection(DropCollectionArgs),
+    /// `contextra erase-tenant`.
+    EraseTenant(EraseTenantArgs),
     /// `contextra purge`.
     Purge(PurgeArgs),
     /// `contextra verify-erased`.
@@ -385,6 +437,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, &'static s
         Some("search") => parse_search(args, profile).map(Command::Search),
         Some("delete") => parse_delete(args, profile).map(Command::Delete),
         Some("erase") => parse_erase(args, profile).map(Command::Erase),
+        Some("drop-collection") => {
+            parse_drop_collection(args, profile).map(Command::DropCollection)
+        }
+        Some("erase-tenant") => parse_erase_tenant(args, profile).map(Command::EraseTenant),
         Some("purge") => parse_purge(args, profile).map(Command::Purge),
         Some("verify-erased") => parse_verify_erased(args, profile).map(Command::VerifyErased),
         Some("verify-proof") => parse_verify_proof(args).map(Command::VerifyProof),
@@ -642,6 +698,7 @@ fn parse_delete(
     let mut data_dir: Option<PathBuf> = None;
     let mut collection = DEFAULT_COLLECTION.to_string();
     let mut derived = None;
+    let mut confirm_keep_derived = false;
     let mut report: Option<PathBuf> = None;
     let mut json = false;
 
@@ -652,6 +709,7 @@ fn parse_delete(
             Some("--report") => report = Some(args.next().ok_or(USAGE)?.into()),
             Some("--cascade") => set_derived(&mut derived, DerivedPolicy::Cascade)?,
             Some("--keep-derived") => set_derived(&mut derived, DerivedPolicy::Keep)?,
+            Some("--confirm-keep-derived") => confirm_keep_derived = true,
             Some("--json") => json = true,
             _ if is_flag(&arg) => return Err(USAGE),
             _ => {
@@ -670,6 +728,7 @@ fn parse_delete(
         profile,
         collection,
         derived: derived.unwrap_or_default(),
+        confirm_keep_derived,
         report,
         json,
     })
@@ -683,17 +742,31 @@ fn set_derived(slot: &mut Option<DerivedPolicy>, value: DerivedPolicy) -> Result
     }
 }
 
+fn parse_reason(raw: &str) -> Result<ErasureReason, &'static str> {
+    match raw {
+        "user_request" => Ok(ErasureReason::UserRequest),
+        "legal_request" => Ok(ErasureReason::LegalRequest),
+        "retention_expiry" => Ok(ErasureReason::RetentionExpiry),
+        "operator_action" => Ok(ErasureReason::OperatorAction),
+        "tenant_offboarding" => Ok(ErasureReason::TenantOffboarding),
+        _ => Err(USAGE),
+    }
+}
+
 fn parse_erase(
     mut args: impl Iterator<Item = OsString>,
     profile: Option<String>,
 ) -> Result<EraseArgs, &'static str> {
     let mut derived = None;
+    // Optionen, die `--resume` nicht kennt: Es setzt angenommene Aufträge unverändert fort.
+    let mut new_job_only = false;
     let mut parsed = EraseArgs {
         sources: Vec::new(),
         resume: false,
         dry_run: false,
         reason: ErasureReason::UserRequest,
         derived: DerivedPolicy::Reject,
+        confirm_keep_derived: false,
         stage: EraseStageArg::Purged,
         data_dir: None,
         profile,
@@ -702,6 +775,18 @@ fn parse_erase(
         json: false,
     };
     while let Some(arg) = args.next() {
+        new_job_only |= matches!(
+            arg.to_str(),
+            Some(
+                "--collection"
+                    | "--report"
+                    | "--reason"
+                    | "--stage"
+                    | "--cascade"
+                    | "--keep-derived"
+                    | "--confirm-keep-derived"
+            )
+        );
         match arg.to_str() {
             Some("--data-dir") => parsed.data_dir = Some(args.next().ok_or(USAGE)?.into()),
             Some("--collection") => parsed.collection = next_text(&mut args)?,
@@ -711,16 +796,8 @@ fn parse_erase(
             Some("--dry-run") => parsed.dry_run = true,
             Some("--cascade") => set_derived(&mut derived, DerivedPolicy::Cascade)?,
             Some("--keep-derived") => set_derived(&mut derived, DerivedPolicy::Keep)?,
-            Some("--reason") => {
-                parsed.reason = match next_text(&mut args)?.as_str() {
-                    "user_request" => ErasureReason::UserRequest,
-                    "legal_request" => ErasureReason::LegalRequest,
-                    "retention_expiry" => ErasureReason::RetentionExpiry,
-                    "operator_action" => ErasureReason::OperatorAction,
-                    "tenant_offboarding" => ErasureReason::TenantOffboarding,
-                    _ => return Err(USAGE),
-                }
-            }
+            Some("--confirm-keep-derived") => parsed.confirm_keep_derived = true,
+            Some("--reason") => parsed.reason = parse_reason(&next_text(&mut args)?)?,
             Some("--stage") => {
                 parsed.stage = match next_text(&mut args)?.as_str() {
                     "purged" => EraseStageArg::Purged,
@@ -737,12 +814,87 @@ fn parse_erase(
     if parsed.sources.is_empty() != parsed.resume {
         return Err(USAGE);
     }
+    if parsed.resume && new_job_only {
+        return Err(USAGE);
+    }
     // Eine Vorschau hat weder Bericht noch etwas fortzusetzen.
     if parsed.dry_run && (parsed.resume || parsed.report.is_some()) {
         return Err(USAGE);
     }
     parsed.derived = derived.unwrap_or_default();
     Ok(parsed)
+}
+
+fn parse_drop_collection(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<DropCollectionArgs, &'static str> {
+    let mut collection: Option<String> = None;
+    let mut derived = None;
+    let mut confirm_keep_derived = false;
+    let mut reason = ErasureReason::OperatorAction;
+    let mut data_dir: Option<PathBuf> = None;
+    let mut json = false;
+
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--json") => json = true,
+            Some("--cascade") => set_derived(&mut derived, DerivedPolicy::Cascade)?,
+            Some("--keep-derived") => set_derived(&mut derived, DerivedPolicy::Keep)?,
+            Some("--confirm-keep-derived") => confirm_keep_derived = true,
+            Some("--reason") => reason = parse_reason(&next_text(&mut args)?)?,
+            _ if is_flag(&arg) => return Err(USAGE),
+            _ => {
+                if collection.is_some() {
+                    return Err(USAGE);
+                }
+                collection = Some(arg.into_string().map_err(|_| USAGE)?);
+            }
+        }
+    }
+
+    Ok(DropCollectionArgs {
+        collection: collection.ok_or(USAGE)?,
+        reason,
+        derived: derived.unwrap_or_default(),
+        confirm_keep_derived,
+        data_dir,
+        profile,
+        json,
+    })
+}
+
+fn parse_erase_tenant(
+    mut args: impl Iterator<Item = OsString>,
+    profile: Option<String>,
+) -> Result<EraseTenantArgs, &'static str> {
+    let mut derived = None;
+    let mut confirm_keep_derived = false;
+    let mut reason = ErasureReason::TenantOffboarding;
+    let mut data_dir: Option<PathBuf> = None;
+    let mut json = false;
+
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
+            Some("--json") => json = true,
+            Some("--cascade") => set_derived(&mut derived, DerivedPolicy::Cascade)?,
+            Some("--keep-derived") => set_derived(&mut derived, DerivedPolicy::Keep)?,
+            Some("--confirm-keep-derived") => confirm_keep_derived = true,
+            Some("--reason") => reason = parse_reason(&next_text(&mut args)?)?,
+            _ => return Err(USAGE),
+        }
+    }
+
+    Ok(EraseTenantArgs {
+        reason,
+        derived: derived.unwrap_or_default(),
+        confirm_keep_derived,
+        data_dir,
+        profile,
+        json,
+    })
 }
 
 fn parse_verify_erased(
@@ -973,6 +1125,7 @@ mod tests {
                 profile: None,
                 collection: "notes".to_string(),
                 derived: DerivedPolicy::Reject,
+                confirm_keep_derived: false,
                 report: Some(PathBuf::from("/tmp/r.json")),
                 json: true,
             }))
@@ -985,6 +1138,7 @@ mod tests {
                 profile: None,
                 collection: DEFAULT_COLLECTION.to_string(),
                 derived: DerivedPolicy::Reject,
+                confirm_keep_derived: false,
                 report: None,
                 json: false,
             }))
@@ -1060,6 +1214,18 @@ mod tests {
             Ok(Command::Erase(EraseArgs { resume: true, .. }))
         ));
         assert_eq!(run(&["erase", "a", "--resume"]), Err(USAGE));
+        for ignored in [
+            &["--report", "r.json"][..],
+            &["--stage", "retired"],
+            &["--reason", "legal_request"],
+            &["--collection", "c"],
+            &["--cascade"],
+            &["--keep-derived"],
+            &["--confirm-keep-derived"],
+        ] {
+            let args = [&["erase", "--resume"][..], ignored].concat();
+            assert_eq!(run(&args), Err(USAGE), "{args:?}");
+        }
         assert_eq!(
             run(&["erase", "a", "--cascade", "--keep-derived"]),
             Err(USAGE)
@@ -1080,6 +1246,71 @@ mod tests {
                 ..
             }))
         ));
+        assert!(matches!(
+            run(&["erase", "a", "--keep-derived", "--confirm-keep-derived"]),
+            Ok(Command::Erase(EraseArgs {
+                derived: DerivedPolicy::Keep,
+                confirm_keep_derived: true,
+                ..
+            }))
+        ));
+    }
+
+    #[test]
+    fn parses_drop_collection_and_erase_tenant() {
+        assert_eq!(
+            run(&[
+                "drop-collection",
+                "projekte",
+                "--reason",
+                "legal_request",
+                "--keep-derived",
+                "--confirm-keep-derived",
+                "--data-dir",
+                "/d",
+                "--json",
+            ]),
+            Ok(Command::DropCollection(DropCollectionArgs {
+                collection: "projekte".to_string(),
+                reason: ErasureReason::LegalRequest,
+                derived: DerivedPolicy::Keep,
+                confirm_keep_derived: true,
+                data_dir: Some(PathBuf::from("/d")),
+                profile: None,
+                json: true,
+            }))
+        );
+        assert_eq!(run(&["drop-collection"]), Err(USAGE));
+        assert_eq!(run(&["drop-collection", "a", "b"]), Err(USAGE));
+        assert_eq!(
+            run(&["drop-collection", "a", "--cascade", "--keep-derived"]),
+            Err(USAGE)
+        );
+
+        assert_eq!(
+            run(&[
+                "erase-tenant",
+                "--reason",
+                "tenant_offboarding",
+                "--cascade",
+                "--data-dir",
+                "/d",
+                "--json",
+            ]),
+            Ok(Command::EraseTenant(EraseTenantArgs {
+                reason: ErasureReason::TenantOffboarding,
+                derived: DerivedPolicy::Cascade,
+                confirm_keep_derived: false,
+                data_dir: Some(PathBuf::from("/d")),
+                profile: None,
+                json: true,
+            }))
+        );
+        assert_eq!(run(&["erase-tenant", "extra"]), Err(USAGE));
+        assert_eq!(
+            run(&["erase-tenant", "--cascade", "--keep-derived"]),
+            Err(USAGE)
+        );
     }
 
     #[test]

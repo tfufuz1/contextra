@@ -17,12 +17,13 @@
 pub mod document;
 pub mod notes;
 pub mod numbering;
+mod runs;
 pub mod styles;
 
 use crate::error::IngestError;
 use crate::extractor::{DocumentExtractor, ExtractContext};
 use crate::format::FormatId;
-use crate::ir::{BlockKind, DocMeta, DocumentIr, ExtractWarning, Locator, WarningCode};
+use crate::ir::{BlockKind, DocMeta, DocumentIr, ExtractWarning, Locator, NoteKind, WarningCode};
 use crate::safe::opc::OpcPackage;
 use crate::safe::xml::SafeXmlReader;
 use quick_xml::events::Event;
@@ -96,6 +97,10 @@ impl DocumentExtractor for DocxExtractor {
         let mut footer_parts = Vec::new();
 
         for rel in doc_rels {
+            // Externe Ziele sind Adressen, keine Teile des Pakets.
+            if rel.target_mode.as_deref() == Some("External") {
+                continue;
+            }
             let target = OpcPackage::resolve_target(&main_part, &rel.target);
             if rel.rel_type.ends_with("/styles") {
                 styles_part = Some(target);
@@ -115,28 +120,19 @@ impl DocumentExtractor for DocxExtractor {
         }
 
         // 3. Parse Styles
-        let styles = if let Some(ref path) = styles_part {
-            if package.has_part(path) {
-                let bytes = package.read_part(path, ctx.budget)?;
-                styles::StyleMap::parse(&bytes, ctx.limits.max_xml_depth, ctx.budget)?
-            } else {
-                styles::StyleMap::default()
-            }
-        } else {
-            styles::StyleMap::default()
+        let styles = match read_referenced(&mut package, styles_part.as_deref(), &mut ir, ctx)? {
+            Some(bytes) => styles::StyleMap::parse(&bytes, ctx.limits.max_xml_depth, ctx.budget)?,
+            None => styles::StyleMap::default(),
         };
 
         // 4. Parse Numbering
-        let numbering = if let Some(ref path) = numbering_part {
-            if package.has_part(path) {
-                let bytes = package.read_part(path, ctx.budget)?;
-                numbering::NumMap::parse(&bytes, ctx.limits.max_xml_depth, ctx.budget)?
-            } else {
-                numbering::NumMap::default()
-            }
-        } else {
-            numbering::NumMap::default()
-        };
+        let numbering =
+            match read_referenced(&mut package, numbering_part.as_deref(), &mut ir, ctx)? {
+                Some(bytes) => {
+                    numbering::NumMap::parse(&bytes, ctx.limits.max_xml_depth, ctx.budget)?
+                }
+                None => numbering::NumMap::default(),
+            };
 
         // 5. Parse Main Document
         if !package.has_part(&main_part) {
@@ -147,66 +143,39 @@ impl DocumentExtractor for DocxExtractor {
         }
 
         let main_bytes = package.read_part(&main_part, ctx.budget)?;
-        let parse_res =
+        let mut parse_res =
             document::parse_document_xml(&main_bytes, &styles, &numbering, &mut ir, ctx)?;
 
-        // 6. Parse Footnotes & Endnotes
-        if let Some(ref path) = footnotes_part {
-            if package.has_part(path) {
-                let bytes = package.read_part(path, ctx.budget)?;
-                let fn_notes = notes::parse_footnotes_or_endnotes(
+        // 6. Fußnoten und Endnoten, 7. Kommentare
+        for (path, is_endnote) in [(footnotes_part, false), (endnotes_part, true)] {
+            if let Some(bytes) = read_referenced(&mut package, path.as_deref(), &mut ir, ctx)? {
+                let (tag, kind) = notes::note_tag(is_endnote);
+                let found = notes::collect(
                     &bytes,
-                    false,
+                    Some(tag),
+                    kind,
                     ctx.limits.max_xml_depth,
                     ctx.budget,
+                    ctx.policy,
+                    &mut parse_res.hidden_content_skipped,
                 )?;
-                for note in fn_notes {
-                    ir.push(
-                        BlockKind::Note {
-                            kind: note.kind,
-                            text: note.text,
-                        },
-                        Locator::default(),
-                    );
-                }
+                push_notes(&mut ir, found);
             }
         }
 
-        if let Some(ref path) = endnotes_part {
-            if package.has_part(path) {
-                let bytes = package.read_part(path, ctx.budget)?;
-                let en_notes = notes::parse_footnotes_or_endnotes(
+        if ctx.policy.include_comments {
+            let path = comments_part.as_deref();
+            if let Some(bytes) = read_referenced(&mut package, path, &mut ir, ctx)? {
+                let found = notes::collect(
                     &bytes,
-                    true,
+                    Some(b"comment"),
+                    NoteKind::Comment,
                     ctx.limits.max_xml_depth,
                     ctx.budget,
+                    ctx.policy,
+                    &mut parse_res.hidden_content_skipped,
                 )?;
-                for note in en_notes {
-                    ir.push(
-                        BlockKind::Note {
-                            kind: note.kind,
-                            text: note.text,
-                        },
-                        Locator::default(),
-                    );
-                }
-            }
-        }
-
-        // 7. Parse Comments
-        if let Some(ref path) = comments_part {
-            if package.has_part(path) {
-                let bytes = package.read_part(path, ctx.budget)?;
-                let comm_notes = notes::parse_comments(&bytes, ctx)?;
-                for note in comm_notes {
-                    ir.push(
-                        BlockKind::Note {
-                            kind: note.kind,
-                            text: note.text,
-                        },
-                        Locator::default(),
-                    );
-                }
+                push_notes(&mut ir, found);
             }
         }
 
@@ -217,40 +186,20 @@ impl DocumentExtractor for DocxExtractor {
         footer_parts.sort_unstable();
         footer_parts.dedup();
         let has_parts = !header_parts.is_empty() || !footer_parts.is_empty();
-        if has_parts && !ctx.policy.include_headers_footers {
+        if ctx.policy.include_headers_footers {
+            for (paths, is_footer) in [(header_parts, false), (footer_parts, true)] {
+                for path in paths {
+                    if let Some(bytes) = read_referenced(&mut package, Some(&path), &mut ir, ctx)? {
+                        let found = notes::parse_header_footer(&bytes, is_footer, ctx)?;
+                        push_notes(&mut ir, found);
+                    }
+                }
+            }
+        } else if has_parts {
             ir.warnings.push(ExtractWarning {
                 code: WarningCode::FeatureLimited,
                 detail: "Kopf- und Fußzeilen wurden nicht extrahiert".into(),
             });
-        }
-        for path in header_parts {
-            if package.has_part(&path) {
-                let bytes = package.read_part(&path, ctx.budget)?;
-                if let Some(hf_note) = notes::parse_header_footer(&bytes, false, ctx)? {
-                    ir.push(
-                        BlockKind::Note {
-                            kind: hf_note.kind,
-                            text: hf_note.text,
-                        },
-                        Locator::default(),
-                    );
-                }
-            }
-        }
-
-        for path in footer_parts {
-            if package.has_part(&path) {
-                let bytes = package.read_part(&path, ctx.budget)?;
-                if let Some(hf_note) = notes::parse_header_footer(&bytes, true, ctx)? {
-                    ir.push(
-                        BlockKind::Note {
-                            kind: hf_note.kind,
-                            text: hf_note.text,
-                        },
-                        Locator::default(),
-                    );
-                }
-            }
         }
 
         // 9. Warnings
@@ -276,6 +225,38 @@ impl DocumentExtractor for DocxExtractor {
         }
 
         Ok(ir)
+    }
+}
+
+/// Liest einen referenzierten Teil. Fehlt er, wird das gemeldet statt übergangen.
+fn read_referenced(
+    package: &mut OpcPackage<'_>,
+    path: Option<&str>,
+    ir: &mut DocumentIr,
+    ctx: &ExtractContext<'_>,
+) -> Result<Option<Vec<u8>>, IngestError> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    if !package.has_part(path) {
+        ir.warnings.push(ExtractWarning {
+            code: WarningCode::FeatureLimited,
+            detail: format!("Referenzierter Teil fehlt: {path}"),
+        });
+        return Ok(None);
+    }
+    package.read_part(path, ctx.budget).map(Some)
+}
+
+fn push_notes(ir: &mut DocumentIr, notes: impl IntoIterator<Item = notes::ExtractedNote>) {
+    for note in notes {
+        ir.push(
+            BlockKind::Note {
+                kind: note.kind,
+                text: note.text,
+            },
+            Locator::default(),
+        );
     }
 }
 

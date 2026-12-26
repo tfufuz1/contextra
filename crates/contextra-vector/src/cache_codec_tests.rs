@@ -337,6 +337,35 @@ fn widerspruechliche_verwaltungsfelder_werden_abgewiesen() {
     );
     assert_eq!(check(&|w| w.work.graph_len = MAX_CODEC_NODES + 1), coverage);
     assert_eq!(check(&|w| w.work.retired_in_graph = 13), coverage);
+    // `B-377`: in den Grenzen, aber nicht die Zähler dieses Standes.
+    assert_eq!(check(&|w| w.work.tail_len = 1), coverage);
+    assert_eq!(check(&|w| w.work.graph_len = 11), coverage);
+    assert_eq!(check(&|w| w.work.retired_in_graph = 0), coverage);
+    assert_eq!(
+        check(&|w| w.work.holes = Arc::new(std::iter::once(3).collect())),
+        coverage,
+        "Lücke, die doch im Segment liegt"
+    );
+    let cert = Some(CacheMiss::Corrupt("Zertifikat"));
+    for (ef, target_recall, sample_count) in [
+        (0, 0.98, 8),
+        (usize::MAX, 0.98, 8),
+        (64, f32::NAN, 8),
+        (64, 1.5, 8),
+        (64, 0.98, 201),
+    ] {
+        assert_eq!(
+            check(&|w| {
+                let mut c = w.work.ef_cert.unwrap();
+                c.ef = ef;
+                c.target_recall = target_recall;
+                c.sample_count = sample_count;
+                w.work.ef_cert = Some(c);
+            }),
+            cert,
+            "{ef} {target_recall} {sample_count}"
+        );
+    }
     assert_eq!(
         check(&|w| w.work.segments.push(Arc::clone(&w.work.segments[0]))),
         Some(CacheMiss::Corrupt("Segmentfolge"))
@@ -368,5 +397,101 @@ fn ueberzaehlige_bytes_und_ungueltige_felder_im_rumpf() {
     assert_eq!(
         load_body(&holes),
         CacheMiss::Corrupt("Slotliste nicht aufsteigend")
+    );
+}
+
+/// `B-377`: Ein Stand, dem ein Segment fehlt, ließe dessen Slots unauffindbar.
+#[test]
+fn fehlendes_segment_ist_kein_teilstand() {
+    // Über 4.096 Vektoren, sonst legt der Aufbau beide Läufe zu einem Segment zusammen.
+    let mut writer = sample(4_200, 200, 40);
+    assert!(writer.work.segments.len() >= 2);
+    let removed = writer.work.segments.remove(0);
+    writer.work.graph_len -= removed.len;
+    writer.work.retired_in_graph -= removed.retired_nodes(&writer.retired);
+    assert_eq!(
+        load(&writer.to_cache(&meta()).unwrap()).err(),
+        Some(CacheMiss::Corrupt("Abdeckung"))
+    );
+}
+
+/// `B-377`: Jeder Stand, den der Schreiber selbst erzeugt, besteht die strenge Prüfung.
+#[test]
+fn eigene_staende_bestehen_die_abdeckungspruefung() {
+    let mut writer = sample(4_200, 200, 40);
+    assert_eq!(writer.work.segments.len(), 2);
+    let roundtrip = |writer: &VectorWriter| {
+        let loaded = load(&writer.to_cache(&meta()).unwrap()).unwrap();
+        assert_eq!(writer.stats(), loaded.stats());
+    };
+    for slot in [0, 2, 4_199, 4_300, 4_439] {
+        writer.retire(ChunkSlot(slot)).unwrap();
+        roundtrip(&writer);
+    }
+    build(&mut writer);
+    roundtrip(&writer);
+    // Älteste Daten zuerst: erstes Segment fällt durch, es entstehen Lücken.
+    let new_to_old: Vec<u32> = (0..4_440).filter(|&s| s >= 4_200 || s % 5 != 0).collect();
+    let mut map = vec![u32::MAX; 4_440];
+    for (new, &old) in new_to_old.iter().enumerate() {
+        map[old as usize] = new as u32;
+    }
+    let keep: RoaringBitmap = new_to_old.iter().copied().collect();
+    let mut compacted = writer.compact_into(&map, &keep).unwrap();
+    assert!(!compacted.work.segments.is_empty());
+    assert!(!compacted.work.holes.is_empty(), "der Fall mit Lücken");
+    roundtrip(&compacted);
+    compacted.retire(ChunkSlot(1)).unwrap();
+    roundtrip(&compacted);
+    build(&mut compacted);
+    roundtrip(&compacted);
+}
+
+/// `B-377`: Kalibrierungen, die `quantize_into` nie erzeugt.
+#[test]
+fn flat_decoder_weist_unmoegliche_kalibrierungen_ab() {
+    let frame = |lo: f32, step: f32, csum: f32, norm_sq: f32| {
+        let mut buf = Vec::from(*b"CTXF");
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&4u32.to_le_bytes());
+        buf.push(0);
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        for value in [lo, step, csum, norm_sq] {
+            buf.extend_from_slice(&value.to_le_bytes());
+        }
+        buf.extend_from_slice(&[0, 1, 2, 3]);
+        let hash = blake3::hash(&buf);
+        buf.extend_from_slice(hash.as_bytes());
+        FlatIndex::decode(&buf).is_ok()
+    };
+    assert!(frame(-1.0, 0.01, 6.0, 1.0));
+    assert!(!frame(-1.0, -0.01, 6.0, 1.0), "negative Schrittweite");
+    assert!(!frame(-1.0, 0.01, 7.0, 1.0), "Codesumme passt nicht");
+    assert!(!frame(-1.0, 0.01, 6.0, -1.0), "negatives Normquadrat");
+    assert!(!frame(f32::MAX, 0.01, 6.0, 1.0), "Betrag läuft über");
+    assert!(!frame(0.0, f32::MAX, 6.0, 1.0), "Spanne läuft über");
+}
+
+/// `B-377`: Lauter hohe, leere Ebenen blähten die Arena um das Vielfache der Eingabe auf.
+#[test]
+fn ebenenbombe_wird_abgewiesen() {
+    let (good, flat) = topology();
+    let mut bad = good;
+    bad.max_layer = 31;
+    for layers in &mut bad.node_layers {
+        layers.resize(32, Vec::new());
+        layers[31] = vec![];
+    }
+    assert!(
+        load_segment(&bad, &flat, 1).is_ok(),
+        "leere Ebenen kosten nichts"
+    );
+    for (idx, layers) in bad.node_layers.iter_mut().enumerate() {
+        layers[31] = vec![u32::from(idx == 0)];
+    }
+    assert_eq!(
+        load_segment(&bad, &flat, 1).err(),
+        Some(CacheMiss::Corrupt("Ebenensumme"))
     );
 }

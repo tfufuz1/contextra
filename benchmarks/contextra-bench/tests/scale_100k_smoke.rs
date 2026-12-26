@@ -86,6 +86,18 @@ fn test_scale_100k_smoke() {
         .expect("Szenario upsert_batch fehlt");
     assert_eq!(batch.get("docs").and_then(Value::as_u64), Some(300));
 
+    // AB-6: die Löschphase zählt Bytes und hat eine Positivkontrolle.
+    let erase = json.get("erase").expect("Löschphase fehlt");
+    let number = |name: &str| erase.get(name).and_then(Value::as_u64);
+    assert_eq!(number("docs_erased"), Some(3));
+    assert_eq!(number("found_before"), Some(3));
+    assert_eq!(number("found_after"), Some(0));
+    assert!(number("disk_bytes_before").expect("disk_bytes_before") > 0);
+    assert!(erase
+        .get("written_per_disk_byte")
+        .and_then(Value::as_f64)
+        .is_some_and(|r| r > 0.0));
+
     // 4. Repeat run with same seed yields same interval count
     let temp_file_2 = NamedTempFile::new().expect("Failed to create second temp file");
     let out_path_2 = temp_file_2.path().to_path_buf();

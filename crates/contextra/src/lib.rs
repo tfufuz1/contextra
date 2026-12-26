@@ -31,6 +31,7 @@
 
 pub mod builder;
 mod erase;
+mod health;
 mod ingest;
 pub mod provider;
 mod purge_schedule;
@@ -70,10 +71,12 @@ pub use contextra_types::{
     ErasureReason, ErrorClass, TenantId,
 };
 pub use erase::{
-    deletion_proof, erase_preview, hardlinked_files, proof_verifying_key, scan_bytes, store_id,
-    unix_timestamp_s, verify_deletion_proof, BatchEraseReport, ByteScanReport, DiskCheck,
-    EraseReport, EraseSelection, NotCheckable, SourceEraseOptions, SourceErasure, VerifyReport,
+    deletion_proof, drop_collection, erase_preview, erase_tenant, hardlinked_files,
+    proof_verifying_key, scan_bytes, store_id, unix_timestamp_s, verify_deletion_proof,
+    BatchEraseReport, ByteScanReport, DiskCheck, EraseReport, EraseSelection, NotCheckable,
+    SourceEraseOptions, SourceErasure, VerifyReport,
 };
+pub use health::text_index_incomplete;
 pub use ingest::{chunk_text, FileWarning, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
 pub use purge_schedule::{PurgeDeadline, PurgeSchedule};
@@ -98,6 +101,9 @@ pub struct DoctorReport {
     pub lost_vector_segments: usize,
     /// Dokumente mit Abschnitten ohne Vektor; nur ermittelt, wenn Segmente verloren sind.
     pub documents_without_vector: usize,
+    /// Gescheiterte Nachzüge des Textindex seit dem Öffnen; die betroffene Collection ist bis
+    /// zum nächsten Öffnen unvollständig durchsuchbar.
+    pub text_rebuild_failures: u64,
     /// Rückstand der Löschkette: angenommene, noch nicht abgeschlossene Löschungen.
     pub erasures: ErasureBacklog,
     /// Weich gelöschte und überschriebene Fassungen, die noch physisch vorhanden sind.
@@ -124,6 +130,7 @@ impl DoctorReport {
             && self.open_report.wal_torn_tail_total == 0
             && self.open_report.cleanup_failed_total == 0
             && self.lost_vector_segments == 0
+            && self.text_rebuild_failures == 0
             && self.erasures.is_empty()
     }
 }
@@ -255,7 +262,7 @@ impl Contextra {
         if embedder {
             signals.insert(DegradedSignal::Embedder);
         }
-        if self.engine.health().text_index_rebuilding {
+        if text_index_incomplete(self) {
             signals.insert(DegradedSignal::Text);
         }
     }
@@ -326,9 +333,17 @@ impl Contextra {
         source: &str,
         options: impl Into<SourceEraseOptions>,
     ) -> Result<EraseReport, ContextraError> {
+        let options = options.into();
+        erase::check_keep_derived_confirmation(&options)?;
+        if !options.soft && options.await_level == AwaitLevel::CryptoErased && !self.encrypted {
+            return Err(ContextraError::capability_unsupported(
+                "erase.crypto_erased",
+                "Kryptolöschung erfordert einen verschlüsselten Store",
+            ));
+        }
         let handle = self.collection(collection).await?;
         let scan = self.scan_context().await?;
-        erase::delete_source(&handle, scan, source, options.into()).await
+        erase::delete_source(&handle, scan, source, options).await
     }
 
     async fn scan_context(&self) -> Result<erase::ScanContext<'_>, ContextraError> {
@@ -392,9 +407,17 @@ impl Contextra {
         selection: impl Into<EraseSelection>,
         options: impl Into<SourceEraseOptions>,
     ) -> Result<BatchEraseReport, ContextraError> {
+        let options = options.into();
+        erase::check_keep_derived_confirmation(&options)?;
+        if !options.soft && options.await_level == AwaitLevel::CryptoErased && !self.encrypted {
+            return Err(ContextraError::capability_unsupported(
+                "erase.crypto_erased",
+                "Kryptolöschung erfordert einen verschlüsselten Store",
+            ));
+        }
         let handle = self.collection(collection).await?;
         let scan = self.scan_context().await?;
-        erase::erase_batch(&handle, scan, selection.into(), options.into()).await
+        erase::erase_batch(&handle, scan, selection.into(), options).await
     }
 
     /// Wartet höchstens `timeout` auf Hintergrundarbeit und meldet die Reste (`B-750`).
@@ -418,13 +441,22 @@ impl Contextra {
         Ok(out)
     }
 
+    /// Entfernt abgelaufene Löschbelege und -nachweise aller Collections (`B-764`, `B-779`).
+    pub(crate) async fn purge_expired_receipts(&self) -> Result<(), ContextraError> {
+        for col in self.scan_context().await?.collections {
+            col.purge_expired_receipts().await?;
+        }
+        Ok(())
+    }
+
     /// Betriebsprüfung: Provider, Collections und WAL (rein lesend, `B-32`).
     ///
     /// Befunde stehen im Bericht; Fehler nur, wenn die Prüfung selbst scheitert.
     pub async fn doctor(&self) -> Result<DoctorReport, ContextraError> {
         let names = self.collections().await?;
         let collections = names.len();
-        let lost_vector_segments = self.engine.health().lost_vector_segments;
+        let health = self.engine.health();
+        let lost_vector_segments = health.lost_vector_segments;
         let mut documents_without_vector = 0usize;
         if lost_vector_segments > 0 {
             let principal = Principal::for_tenant(self.tenant);
@@ -455,6 +487,7 @@ impl Contextra {
             open_report: self.engine.open_report().clone(),
             lost_vector_segments,
             documents_without_vector,
+            text_rebuild_failures: health.text_rebuild_failures,
             erasures: self.engine.erasure_backlog().await?,
         })
     }
@@ -576,6 +609,23 @@ mod tests {
         assert_eq!(report.collections, 1);
         assert!(report.healthy(), "{report:?}");
         assert!(wal_inspect(&dir.path().join("fehlt")).is_err());
+        db.close().await.unwrap();
+    }
+
+    /// `B-780`: Ein gescheiterter Textindex-Nachzug ist kein gesunder Zustand.
+    #[test]
+    fn gescheiterter_textnachzug_ist_nicht_gesund() {
+        let mut report = DoctorReport::default();
+        assert!(report.healthy());
+        report.text_rebuild_failures = 1;
+        assert!(!report.healthy());
+    }
+
+    #[tokio::test]
+    async fn frischer_store_hat_vollstaendigen_textindex() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(dir.path()).await.unwrap();
+        assert!(!text_index_incomplete(&db));
         db.close().await.unwrap();
     }
 

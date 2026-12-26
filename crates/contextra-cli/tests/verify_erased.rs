@@ -1,4 +1,4 @@
-//! WP4 & Akzeptanz 4: CLI-Nachweis `contextra delete --report` und `contextra verify-erased`.
+//! WP4 & Akzeptanz 4: CLI-Nachweis `contextra erase --report` und `contextra verify-erased`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::process::Command;
@@ -70,11 +70,11 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         assert_eq!(out.status.code(), Some(code), "{ziel}: {out:?}");
     }
 
-    // 3. delete --report r.json
+    // 3. erase --report r.json (`delete` blendet seit `B-851` nur logisch aus)
     let report_path = report_dir.path().join("r.json");
     let del = Command::new(bin())
         .args([
-            "delete",
+            "erase",
             file_path.to_str().unwrap(),
             "--data-dir",
             data.path().to_str().unwrap(),
@@ -85,7 +85,7 @@ fn delete_report_and_verify_erased_cli_roundtrip() {
         .unwrap();
     assert!(
         del.status.success(),
-        "delete failed: {}",
+        "erase failed: {}",
         String::from_utf8_lossy(&del.stderr)
     );
 

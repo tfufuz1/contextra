@@ -110,10 +110,16 @@ async fn test_crud_create_collection_variants_and_boundaries() {
         };
         let resp = server.handle(req).await;
         let res = resp.result.expect("result present");
-        assert_ne!(res["isError"], true);
         let text = res["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains(&name));
-        assert!(text.contains(ae));
+        // Ohne Wirkung in der Engine: `enabled` wird abgewiesen statt bestätigt.
+        if *ae == "enabled" {
+            assert_eq!(res["isError"], true, "{text}");
+            assert!(text.contains("auto_extraction"), "{text}");
+        } else {
+            assert_ne!(res["isError"], true, "{text}");
+            assert!(text.contains(&name));
+            assert!(text.contains(ae));
+        }
     }
 
     // 3. Error: missing collection name
@@ -241,7 +247,7 @@ async fn test_crud_drop_collection_preflight_and_tenant_origin() {
     };
     let _ = server.handle(req_create).await;
 
-    // 5. Bestätigter Drop mit Server-Tenant: ohne Engine-Gegenstück ehrlich abgewiesen (`FA-01`)
+    // 5. Bestätigter Drop mit Server-Tenant entfernt `col_to_drop` physisch (`AP6`).
     let req_ok = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
         id: Some(json!(34)),
@@ -257,10 +263,32 @@ async fn test_crud_drop_collection_preflight_and_tenant_origin() {
     };
     let resp_ok = server.handle(req_ok).await;
     let res = resp_ok.result.unwrap();
-    assert_eq!(res["isError"], true);
+    assert_ne!(res["isError"], true, "{res}");
     let text = res["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("Capability unsupported: mcp.drop_collection"));
-    assert!(text.contains("col_to_drop"));
+    let payload: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(payload["ok"], true, "{payload}");
+    assert_eq!(payload["collection"], "col_to_drop", "{payload}");
+    assert_eq!(payload["stage"], "purged", "{payload}");
+    assert!(payload["chunks"].is_u64(), "{payload}");
+    assert!(payload["exceptions"].is_array(), "{payload}");
+
+    // Collection ist nach dem Drop nicht mehr gelistet.
+    let cols_resp = server
+        .handle(JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(json!(35)),
+            method: "contextra_collections".to_string(),
+            params: json!({}),
+        })
+        .await;
+    let cols = cols_resp.result.unwrap()["collections"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(
+        !cols.iter().any(|c| c == "col_to_drop"),
+        "col_to_drop muss entfernt sein: {cols:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

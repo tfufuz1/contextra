@@ -29,7 +29,7 @@ use contextra_types::{ContextraError, DocKey, ErrorClass};
 use crate::ProviderStatus;
 
 /// Version der Zerlegung; eine Erhöhung liest alle Quellen neu ein.
-pub const CHUNKER_VERSION: u32 = 3;
+pub const CHUNKER_VERSION: u32 = 4;
 
 /// Zerlegt freien Text (einschließlich Markdown-Überschriften) mit demselben Chunker wie `ingest_path`.
 pub fn chunk_text(text: &str) -> Vec<Section> {
@@ -110,11 +110,11 @@ pub(crate) async fn run(
     let listing = blocking(move || list(&root, &data_dir)).await??;
 
     let principal = Principal::for_tenant(col.tenant());
-    let mut known: BTreeMap<String, DocKey> = col
-        .sources(&principal)?
-        .into_iter()
-        .map(|(key, source)| (source.uri, key))
-        .collect();
+    // Mehrere Dokumente können dieselbe URI tragen (`B-778`).
+    let mut known: BTreeMap<String, Vec<DocKey>> = BTreeMap::new();
+    for (key, source) in col.sources(&principal)? {
+        known.entry(source.uri).or_default().push(key);
+    }
 
     let mut report = IngestReport {
         skipped: listing.unreadable.clone(),
@@ -131,7 +131,17 @@ pub(crate) async fn run(
             continue;
         };
         seen.insert(uri.clone());
-        let previous = known.get(&uri).cloned();
+        // Ersetzt wird der selbst angelegte Schlüssel, sonst das erste Dokument der Quelle.
+        let previous = match known.get(&uri) {
+            Some(keys) => {
+                let own = doc_key_for(col, &uri)?;
+                keys.iter()
+                    .find(|key| **key == own)
+                    .or_else(|| keys.first())
+                    .cloned()
+            }
+            None => None,
+        };
         let read = {
             let path = path.clone();
             blocking(move || read_limited(&path)).await?
@@ -169,7 +179,8 @@ pub(crate) async fn run(
         };
         let extracted = match extracted {
             Ok(extracted) => extracted,
-            Err(reason) => {
+            Err(mut reason) => {
+                note_kept(&mut reason, previous.as_ref(), stale);
                 reject(col, &mut report, &path, reason, stale).await?;
                 continue;
             }
@@ -196,7 +207,8 @@ pub(crate) async fn run(
         };
         let write = match document(col, provider, key, uri, extracted, &hash).await {
             Ok(write) => write,
-            Err(reason) => {
+            Err(mut reason) => {
+                note_kept(&mut reason, previous.as_ref(), stale);
                 report.skipped.push(skipped(&path, &reason));
                 continue;
             }
@@ -207,7 +219,9 @@ pub(crate) async fn run(
             Ok(WriteOutcome::Committed { .. }) => report.added += 1,
             // Zu groß für einen Commit oder sonst ungültig: betrifft nur diese Datei.
             Err(e) if e.class() == ErrorClass::Input => {
-                reject(col, &mut report, &path, e.to_string(), stale).await?;
+                let mut reason = e.to_string();
+                note_kept(&mut reason, previous.as_ref(), stale);
+                reject(col, &mut report, &path, reason, stale).await?;
             }
             Err(e) => return Err(e),
         }
@@ -223,8 +237,10 @@ pub(crate) async fn run(
                 .iter()
                 .any(|dir| path.starts_with(&dir.path))
     });
-    for key in known.into_values() {
-        col.delete(&key, ExpectedVersion::Any).await?;
+    for keys in known.into_values() {
+        for key in keys {
+            col.delete(&key, ExpectedVersion::Any).await?;
+        }
         report.removed += 1;
     }
     Ok(report)
@@ -248,6 +264,14 @@ fn skipped(path: &Path, reason: &str) -> SkippedFile {
 /// Inhaltsanteil des gespeicherten Hashs (ohne die Version der Zerlegung).
 fn content_hash(stored: &str) -> &str {
     stored.split_once(':').map_or(stored, |(_, hash)| hash)
+}
+
+/// Ein Bestand, der nicht ausgeblendet wird (unverändert, aber aus einer früheren Zerlegung),
+/// kann Text enthalten, den die heutige auslässt. Der Bericht sagt das (`B-614`).
+fn note_kept(reason: &mut String, previous: Option<&DocKey>, stale: Option<&DocKey>) {
+    if previous.is_some() && stale.is_none() {
+        reason.push_str("; Stand einer früheren Zerlegung bleibt suchbar");
+    }
 }
 
 /// Meldet eine nicht aufnehmbare Datei und blendet ihren veralteten Stand aus (`B-757`).
@@ -695,6 +719,92 @@ mod tests {
 
         let report = db.ingest_path(&col, docs.path()).await.unwrap();
         assert_eq!((report.updated, report.unchanged), (1, 0), "{report:?}");
+        db.close().await.unwrap();
+    }
+
+    /// Stellt den Bestand der Zerlegung 3 nach: gleicher Dateiinhalt, aber Abschnitte mit Text,
+    /// den die heutige Zerlegung auslässt.
+    async fn schreibe_alten_stand(db: &crate::Contextra, col: &CollectionName, text: &str) {
+        let handle = db.collection(col).await.unwrap();
+        let principal = Principal::for_tenant(db.tenant());
+        let (key, source) = handle.sources(&principal).unwrap().pop().unwrap();
+        let bytes = std::fs::read(&source.uri).unwrap();
+        let alt = format!("3:{}", blake3::hash(&bytes).to_hex());
+        let extracted = Extracted {
+            sections: chunk_text(text),
+            mime: "text/plain",
+            warnings: Vec::new(),
+        };
+        let write = document(&handle, &db.provider, key, source.uri, extracted, &alt)
+            .await
+            .unwrap();
+        handle.upsert(write).await.unwrap();
+    }
+
+    /// `B-614`: Die neue Zerlegung ersetzt alte Abschnitte, und `purge` entfernt ihre Bytes.
+    #[tokio::test]
+    async fn alte_abschnitte_werden_ersetzt_und_physisch_geloescht() {
+        const GEHEIM: &str = "zqxgeloeschterrest7f3a";
+        for passphrase in [None, Some("b614-passphrase")] {
+            let data = tempfile::tempdir().unwrap();
+            let docs = tempfile::tempdir().unwrap();
+            std::fs::write(docs.path().join("a.txt"), "Sichtbarer Inhalt").unwrap();
+            let col = CollectionName::try_new("v3".to_string()).unwrap();
+
+            let mut builder = crate::builder(data.path());
+            if let Some(passphrase) = passphrase {
+                builder = builder.with_encryption_passphrase(passphrase);
+            }
+            let db = builder.build().await.unwrap();
+            db.ingest_path(&col, docs.path()).await.unwrap();
+            let alt = format!("Sichtbarer Inhalt\n\n{GEHEIM}");
+            schreibe_alten_stand(&db, &col, &alt).await;
+            assert_eq!(db.search_text(&col, GEHEIM, 5).await.unwrap().hits.len(), 1);
+            // Positivkontrolle: Im Klartextspeicher findet die Bytesuche den alten Text.
+            if passphrase.is_none() {
+                assert!(crate::scan_bytes(data.path(), GEHEIM).unwrap().hits > 0);
+            }
+
+            let report = db.ingest_path(&col, docs.path()).await.unwrap();
+            assert_eq!((report.updated, report.unchanged), (1, 0), "{report:?}");
+            let hits = db.search_text(&col, GEHEIM, 5).await.unwrap().hits;
+            assert!(hits.is_empty(), "{hits:?}");
+
+            let purged = db.purge().await.unwrap();
+            assert_eq!(purged.stage, Some(crate::EraseStage::Purged), "{purged:?}");
+            assert_eq!(db.doctor().await.unwrap().retired_records, 0);
+            assert_eq!(crate::scan_bytes(data.path(), GEHEIM).unwrap().hits, 0);
+            let again = db.ingest_path(&col, docs.path()).await.unwrap();
+            assert_eq!(again.unchanged, 1, "{again:?}");
+            db.close().await.unwrap();
+        }
+    }
+
+    /// `B-614`: Lässt sich eine unveränderte Datei nicht neu zerlegen, bleibt der alte Stand,
+    /// aber der Bericht verschweigt ihn nicht.
+    #[tokio::test]
+    async fn gescheiterte_neuzerlegung_nennt_den_alten_stand() {
+        let data = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        std::fs::write(docs.path().join("a.txt"), "Alpha").unwrap();
+        let col = CollectionName::try_new("bleibt".to_string()).unwrap();
+
+        let mut db = crate::open(data.path()).await.unwrap();
+        mit_provider(&mut db);
+        db.ingest_path(&col, docs.path()).await.unwrap();
+        schreibe_alten_stand(&db, &col, "altbestandkanarie").await;
+        db.provider = ProviderStatus::Ready {
+            embedder: Arc::new(ShortBatch),
+            fingerprint: b"fest".to_vec(),
+            dim: 4,
+        };
+
+        let report = db.ingest_path(&col, docs.path()).await.unwrap();
+        assert_eq!((report.removed, report.skipped.len()), (0, 1), "{report:?}");
+        assert!(
+            report.skipped[0].reason.contains("früheren Zerlegung"),
+            "{report:?}"
+        );
         db.close().await.unwrap();
     }
 

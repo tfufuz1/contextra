@@ -1,7 +1,7 @@
 use super::config::{Dialect, OllamaConfig, MAX_BATCH_SIZE, MAX_RETRIES};
 use super::errors::is_transient_error;
 use super::policy::{EgressAuditSink, NoopEgressAuditSink, PayloadGate, PermissivePayloadGate};
-use super::transport::Transport;
+use super::transport::{BoundedResponse, Transport};
 use super::validation::{
     build_rag_prompt, validate_batch_size, validate_embeddings, validate_model_name,
     validate_text_length,
@@ -131,6 +131,40 @@ impl OllamaClient {
         self.config.max_retries.clamp(1, MAX_RETRIES)
     }
 
+    /// Wiederholt vorübergehende Fehler mit wachsender Pause, höchstens [`Self::attempts`] mal.
+    async fn with_retry<T, Fut>(&self, operation: &str, mut call: impl FnMut() -> Fut) -> Result<T>
+    where
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let attempts = self.attempts();
+        let mut attempt = 1;
+        loop {
+            match call().await {
+                Err(e) if attempt < attempts && is_transient_error(&e) => {
+                    let base_delay = Duration::from_millis(100 * 2u64.pow(attempt - 1));
+                    let delay =
+                        (base_delay + retry_jitter(self.rng.as_ref())).min(Duration::from_secs(5));
+                    tracing::warn!(
+                        operation,
+                        attempt,
+                        max = attempts,
+                        delay_ms = delay.as_millis(),
+                        error = %e,
+                        "Ollama transient error, retrying"
+                    );
+                    tokio::time::sleep(delay).await;
+                    attempt += 1;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    /// Basis-URL plus Pfad, ohne doppelten Schrägstrich.
+    pub(crate) fn api_url(&self, path: &str) -> String {
+        format!("{}/{path}", self.base_url().trim_end_matches('/'))
+    }
+
     /// Health check verifying Ollama availability via GET /api/tags
     pub async fn is_available(&self) -> bool {
         self.check_availability().await.is_ok()
@@ -139,7 +173,7 @@ impl OllamaClient {
     /// Health check verifying Ollama availability via GET /api/tags
     pub async fn check_availability(&self) -> Result<()> {
         let url = match self.config.dialect {
-            Dialect::Ollama => format!("{}/api/tags", self.base_url()),
+            Dialect::Ollama => self.api_url("api/tags"),
             Dialect::OpenAi => self.openai_url("models"),
         };
         let response = self
@@ -227,7 +261,7 @@ impl OllamaClient {
         if self.config.dialect == Dialect::OpenAi {
             return self.openai_embed(model, texts).await;
         }
-        let url = format!("{}/api/embed", self.base_url());
+        let url = self.api_url("api/embed");
         let request = BatchEmbedRequest {
             model,
             input: texts.to_vec(),
@@ -239,16 +273,7 @@ impl OllamaClient {
             .await?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            if response.reports_missing_model().await {
-                return Err(OllamaError::ModelNotFound(format!(
-                    "Ollama model '{model}' not found. Run: ollama pull {model}"
-                )));
-            }
-            if status == reqwest::StatusCode::BAD_REQUEST {
-                return Err(OllamaError::InvalidInput("Batch embed HTTP 400".into()));
-            }
-            return Err(OllamaError::Internal(format!("Batch embed HTTP {status}")));
+            return Err(status_error(response, "Batch embed", model).await);
         }
 
         let bytes = response.bytes().await?;
@@ -271,7 +296,7 @@ impl OllamaClient {
 
     /// List available models in Ollama via GET /api/tags
     pub async fn list_models(&self) -> Result<Vec<String>> {
-        let url = format!("{}/api/tags", self.base_url());
+        let url = self.api_url("api/tags");
         let response = self.transport.get(&url, "Ollama list_models", None).await?;
 
         if !response.status().is_success() {
@@ -308,10 +333,17 @@ impl OllamaClient {
     async fn has_model(&self, model: &str) -> Result<bool> {
         validate_model_name(model)?;
         let wanted = model.to_lowercase();
-        let wanted_base = wanted.split(':').next();
+        // Ohne Tag passt jedes geladene Tag; ein genanntes Tag muss stimmen, sonst scheitert
+        // erst der eigentliche Aufruf.
+        let tagged = wanted.contains(':');
         Ok(self.list_models().await?.iter().any(|m| {
             let m = m.to_lowercase();
-            m == wanted || m.split(':').next() == wanted_base
+            m == wanted
+                || if tagged {
+                    wanted.strip_suffix(":latest") == Some(m.as_str())
+                } else {
+                    m.split(':').next() == Some(wanted.as_str())
+                }
         }))
     }
 
@@ -319,37 +351,8 @@ impl OllamaClient {
     pub async fn generate_text(&self, model: &str, prompt: &str) -> Result<String> {
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
-        let mut last_err = None;
-        let max_retries = self.attempts();
-
-        for attempt in 0..max_retries {
-            match self.try_generate_text(model, prompt).await {
-                Ok(res) => return Ok(res),
-                Err(e) if is_transient_error(&e) => {
-                    last_err = Some(e);
-                    if attempt + 1 < max_retries {
-                        let base_delay = Duration::from_millis(100 * 2u64.pow(attempt));
-                        let jitter = retry_jitter(self.rng.as_ref());
-                        let delay = (base_delay + jitter).min(Duration::from_secs(5));
-                        tracing::warn!(
-                            attempt = attempt + 1,
-                            max = max_retries,
-                            delay_ms = delay.as_millis(),
-                            "Ollama generate_text transient error, retrying"
-                        );
-                        tokio::time::sleep(delay).await;
-                    }
-                }
-                Err(e) => return Err(e),
-            }
-        }
-
-        match last_err {
-            Some(e) => Err(e),
-            None => Err(OllamaError::Server(
-                "generate_text retries exhausted with no error captured".into(),
-            )),
-        }
+        self.with_retry("generate_text", || self.try_generate_text(model, prompt))
+            .await
     }
 
     /// Streams text completion token by token via POST /api/chat. Non-idempotent (no automatic retries).
@@ -357,7 +360,7 @@ impl OllamaClient {
         &self,
         model: &str,
         prompt: &str,
-        mut on_token: F,
+        on_token: F,
     ) -> Result<String>
     where
         F: FnMut(String) -> Fut + Send,
@@ -377,123 +380,17 @@ impl OllamaClient {
             "stream": true
         });
 
-        let url = format!("{}/api/chat", self.base_url());
-        let mut response = self
+        let url = self.api_url("api/chat");
+        let response = self
             .transport
             .post(&url, "Ollama generate_text_stream", &request, &[prompt])
             .await?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            if response.reports_missing_model().await {
-                return Err(OllamaError::ModelNotFound(format!(
-                    "Ollama model '{model}' not found. Run: ollama pull {model}"
-                )));
-            }
-            if status == reqwest::StatusCode::BAD_REQUEST {
-                return Err(OllamaError::InvalidInput(
-                    "Ollama generate_text_stream HTTP 400".into(),
-                ));
-            }
-            return Err(OllamaError::Internal(format!(
-                "Ollama generate_text_stream failed: HTTP {status}"
-            )));
+            return Err(status_error(response, "Ollama generate_text_stream", model).await);
         }
 
-        let mut full_response = String::new();
-        let mut line_buffer: Vec<u8> = Vec::new();
-
-        'outer: while let Some(bytes) = response.next_chunk().await? {
-            for b in bytes {
-                if b == b'\n' {
-                    let mut start = 0;
-                    let mut end = line_buffer.len();
-                    while start < end
-                        && line_buffer
-                            .get(start)
-                            .is_some_and(|c| c.is_ascii_whitespace())
-                    {
-                        start += 1;
-                    }
-                    while end > start
-                        && line_buffer
-                            .get(end - 1)
-                            .is_some_and(|c| c.is_ascii_whitespace())
-                    {
-                        end -= 1;
-                    }
-                    let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
-
-                    if !trimmed.is_empty() {
-                        let is_done = match parse_json::<ChatStreamChunk>(trimmed) {
-                            Ok(chunk) => {
-                                if let Some(msg) = chunk.message {
-                                    if !msg.content.is_empty() {
-                                        full_response.push_str(&msg.content);
-                                        if !on_token(msg.content).await {
-                                            break 'outer;
-                                        }
-                                    }
-                                }
-                                chunk.done
-                            }
-                            Err(e) => {
-                                return Err(OllamaError::Deserialization(format!(
-                                    "Failed to parse streaming JSON chunk: {e}"
-                                )));
-                            }
-                        };
-                        line_buffer.clear();
-                        if is_done {
-                            break 'outer;
-                        }
-                    } else {
-                        line_buffer.clear();
-                    }
-                } else {
-                    line_buffer.push(b);
-                }
-            }
-        }
-
-        let mut start = 0;
-        let mut end = line_buffer.len();
-        while start < end
-            && line_buffer
-                .get(start)
-                .is_some_and(|c| c.is_ascii_whitespace())
-        {
-            start += 1;
-        }
-        while end > start
-            && line_buffer
-                .get(end - 1)
-                .is_some_and(|c| c.is_ascii_whitespace())
-        {
-            end -= 1;
-        }
-        let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
-
-        if !trimmed.is_empty() {
-            match parse_json::<ChatStreamChunk>(trimmed) {
-                Ok(chunk) => {
-                    if let Some(msg) = chunk.message {
-                        if !msg.content.is_empty() {
-                            full_response.push_str(&msg.content);
-                            let _ = on_token(msg.content).await;
-                        }
-                    }
-                }
-                Err(e) => {
-                    return Err(OllamaError::Deserialization(format!(
-                        "Failed to parse streaming JSON chunk: {e}"
-                    )));
-                }
-            }
-        }
-
-        self.transport.record_success();
-        Ok(full_response)
+        self.read_chat_stream(response, on_token).await
     }
 
     /// Single generate_text attempt via POST /api/chat.
@@ -512,27 +409,14 @@ impl OllamaClient {
             "stream": false
         });
 
-        let url = format!("{}/api/chat", self.base_url());
+        let url = self.api_url("api/chat");
         let response = self
             .transport
             .post(&url, "Ollama generate_text", &request, &[prompt])
             .await?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            if response.reports_missing_model().await {
-                return Err(OllamaError::ModelNotFound(format!(
-                    "Ollama model '{model}' not found. Run: ollama pull {model}"
-                )));
-            }
-            if status == reqwest::StatusCode::BAD_REQUEST {
-                return Err(OllamaError::InvalidInput(
-                    "Ollama generate_text HTTP 400".into(),
-                ));
-            }
-            return Err(OllamaError::Internal(format!(
-                "Ollama generate_text failed: HTTP {status}"
-            )));
+            return Err(status_error(response, "Ollama generate_text", model).await);
         }
 
         let bytes = response.bytes().await?;
@@ -556,44 +440,15 @@ impl OllamaClient {
     pub async fn generate(&self, model: &str, prompt: &str) -> Result<String> {
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
-        let mut last_err = None;
-        let max_retries = self.attempts();
-
-        for attempt in 0..max_retries {
-            match self.try_generate(model, prompt).await {
-                Ok(res) => return Ok(res),
-                Err(e) if is_transient_error(&e) => {
-                    last_err = Some(e);
-                    if attempt + 1 < max_retries {
-                        let base_delay = Duration::from_millis(100 * 2u64.pow(attempt));
-                        let jitter = retry_jitter(self.rng.as_ref());
-                        let delay = (base_delay + jitter).min(Duration::from_secs(5));
-                        tracing::warn!(
-                            attempt = attempt + 1,
-                            max = max_retries,
-                            delay_ms = delay.as_millis(),
-                            "Ollama generate transient error, retrying"
-                        );
-                        tokio::time::sleep(delay).await;
-                    }
-                }
-                Err(e) => return Err(e),
-            }
-        }
-
-        match last_err {
-            Some(e) => Err(e),
-            None => Err(OllamaError::Server(
-                "generate retries exhausted with no error captured".into(),
-            )),
-        }
+        self.with_retry("generate", || self.try_generate(model, prompt))
+            .await
     }
 
     /// Single generate attempt via POST /api/generate (no retry).
     pub async fn try_generate(&self, model: &str, prompt: &str) -> Result<String> {
         validate_model_name(model)?;
         validate_text_length(prompt, "prompt")?;
-        let url = format!("{}/api/generate", self.base_url());
+        let url = self.api_url("api/generate");
         let request = GenerateRequest {
             model,
             prompt,
@@ -606,20 +461,7 @@ impl OllamaClient {
             .await?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            if response.reports_missing_model().await {
-                return Err(OllamaError::ModelNotFound(format!(
-                    "Ollama model '{model}' not found. Run: ollama pull {model}"
-                )));
-            }
-            if status == reqwest::StatusCode::BAD_REQUEST {
-                return Err(OllamaError::InvalidInput(
-                    "Ollama generate request failed: HTTP 400".into(),
-                ));
-            }
-            return Err(OllamaError::Internal(format!(
-                "Ollama generate request failed: HTTP {status}"
-            )));
+            return Err(status_error(response, "Ollama generate request", model).await);
         }
 
         let bytes = response.bytes().await?;
@@ -644,39 +486,8 @@ impl OllamaClient {
     pub async fn embed(&self, model: &str, text: &str) -> Result<Vec<f32>> {
         validate_model_name(model)?;
         validate_text_length(text, "text")?;
-        let mut last_err = None;
-        let max_retries = self.attempts();
-
-        for attempt in 0..max_retries {
-            match self.try_embed(model, text).await {
-                Ok(v) => return Ok(v),
-                Err(e) if is_transient_error(&e) => {
-                    last_err = Some(e);
-                    if attempt + 1 < max_retries {
-                        let base_delay = Duration::from_millis(100 * 2u64.pow(attempt));
-                        let jitter = retry_jitter(self.rng.as_ref());
-                        let delay = (base_delay + jitter).min(Duration::from_secs(5));
-                        if let Some(err) = last_err.as_ref() {
-                            tracing::warn!(
-                                attempt = attempt + 1,
-                                max = max_retries,
-                                delay_ms = delay.as_millis(),
-                                "Ollama embed transient network error, retrying: {err}"
-                            );
-                        }
-                        tokio::time::sleep(delay).await;
-                    }
-                }
-                Err(e) => return Err(e),
-            }
-        }
-
-        match last_err {
-            Some(e) => Err(e),
-            None => Err(OllamaError::Server(
-                "Embed retries exhausted with no error captured".into(),
-            )),
-        }
+        self.with_retry("embed", || self.try_embed(model, text))
+            .await
     }
 
     /// Single embed attempt via POST /api/embeddings (no retry).
@@ -690,7 +501,7 @@ impl OllamaClient {
                 .pop()
                 .ok_or_else(|| OllamaError::Internal("Empty embedding response".into()));
         }
-        let url = format!("{}/api/embeddings", self.base_url());
+        let url = self.api_url("api/embeddings");
         let request = EmbedRequest {
             model,
             prompt: text,
@@ -702,20 +513,7 @@ impl OllamaClient {
             .await?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            if response.reports_missing_model().await {
-                return Err(OllamaError::ModelNotFound(format!(
-                    "Ollama model '{model}' not found. Run: ollama pull {model}"
-                )));
-            }
-            if status == reqwest::StatusCode::BAD_REQUEST {
-                return Err(OllamaError::InvalidInput(
-                    "Ollama embedding request failed: HTTP 400".into(),
-                ));
-            }
-            return Err(OllamaError::Internal(format!(
-                "Ollama embedding request failed: HTTP {status}"
-            )));
+            return Err(status_error(response, "Ollama embedding request", model).await);
         }
 
         let bytes = response.bytes().await?;
@@ -748,20 +546,8 @@ impl OllamaClient {
             .post(&url, "Embedding request", &request, texts)
             .await?;
 
-        let status = response.status();
-        if !status.is_success() {
-            if status.is_server_error() {
-                return Err(OllamaError::Server(format!("Embedding HTTP {status}")));
-            }
-            return Err(match status {
-                reqwest::StatusCode::NOT_FOUND => {
-                    OllamaError::ModelNotFound(format!("Model '{model}' not found"))
-                }
-                reqwest::StatusCode::BAD_REQUEST => {
-                    OllamaError::InvalidInput("Embedding HTTP 400".into())
-                }
-                _ => OllamaError::Internal(format!("Embedding HTTP {status}")),
-            });
+        if !response.status().is_success() {
+            return Err(status_error(response, "Embedding", model).await);
         }
 
         let bytes = response.bytes().await?;
@@ -818,8 +604,8 @@ impl OllamaClient {
             stream: true,
         };
 
-        let url = format!("{}/api/chat", self.base_url());
-        let mut response = self
+        let url = self.api_url("api/chat");
+        let response = self
             .transport
             .post(
                 &url,
@@ -830,236 +616,102 @@ impl OllamaClient {
             .await?;
 
         if !response.status().is_success() {
-            let status = response.status();
-            if response.reports_missing_model().await {
-                return Err(OllamaError::ModelNotFound(format!(
-                    "Ollama model '{model}' not found. Run: ollama pull {model}"
-                )));
+            return Err(status_error(response, "Ollama chat request", model).await);
+        }
+
+        self.read_chat_stream(response, |token| {
+            on_token(token);
+            std::future::ready(true)
+        })
+        .await
+    }
+
+    /// Liest den NDJSON-Strom von `/api/chat`. Erfolg nur nach `done: true` oder wenn
+    /// `on_token` mit `false` abbricht; ein früher beendeter Strom ist ein Fehler.
+    async fn read_chat_stream<F, Fut>(
+        &self,
+        mut response: BoundedResponse,
+        mut on_token: F,
+    ) -> Result<String>
+    where
+        F: FnMut(String) -> Fut + Send,
+        Fut: std::future::Future<Output = bool> + Send,
+    {
+        let mut full_response = String::new();
+        let mut line: Vec<u8> = Vec::new();
+        loop {
+            // Am Ende schließt ein Zeilenumbruch die letzte Zeile ab.
+            let (bytes, ended) = match response.next_chunk().await? {
+                Some(bytes) => (bytes, false),
+                None => (vec![b'\n'], true),
+            };
+            for b in bytes {
+                if b != b'\n' {
+                    line.push(b);
+                    continue;
+                }
+                let trimmed = line.trim_ascii();
+                if !trimmed.is_empty() {
+                    let chunk: ChatStreamChunk = parse_json(trimmed).map_err(|e| {
+                        OllamaError::Deserialization(format!(
+                            "Failed to parse streaming JSON chunk: {e}"
+                        ))
+                    })?;
+                    // Der Fehlertext des Servers kann Eingaben wiederholen.
+                    if chunk.error.is_some() {
+                        return Err(OllamaError::Server(
+                            "Ollama reported an error during streaming".into(),
+                        ));
+                    }
+                    let mut proceed = true;
+                    if let Some(message) = chunk.message {
+                        if !message.content.is_empty() {
+                            full_response.push_str(&message.content);
+                            proceed = on_token(message.content).await;
+                        }
+                    }
+                    if chunk.done || !proceed {
+                        self.transport.record_success();
+                        return Ok(full_response);
+                    }
+                }
+                line.clear();
             }
-            if status == reqwest::StatusCode::BAD_REQUEST {
-                return Err(OllamaError::InvalidInput(
-                    "Ollama chat_with_rag_streaming HTTP 400".into(),
+            if ended {
+                return Err(OllamaError::Server(
+                    "Ollama stream ended before completion".into(),
                 ));
             }
-            return Err(OllamaError::Internal(format!(
-                "Ollama chat request failed: HTTP {status}"
-            )));
         }
-
-        let mut full_response = String::new();
-        let mut line_buffer: Vec<u8> = Vec::new();
-
-        'outer: while let Some(bytes) = response.next_chunk().await? {
-            for b in bytes {
-                if b == b'\n' {
-                    let mut start = 0;
-                    let mut end = line_buffer.len();
-                    while start < end
-                        && line_buffer
-                            .get(start)
-                            .is_some_and(|c| c.is_ascii_whitespace())
-                    {
-                        start += 1;
-                    }
-                    while end > start
-                        && line_buffer
-                            .get(end - 1)
-                            .is_some_and(|c| c.is_ascii_whitespace())
-                    {
-                        end -= 1;
-                    }
-                    let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
-
-                    if !trimmed.is_empty() {
-                        let is_done = match parse_json::<ChatStreamChunk>(trimmed) {
-                            Ok(chunk) => {
-                                if let Some(msg) = chunk.message {
-                                    on_token(msg.content.clone());
-                                    full_response.push_str(&msg.content);
-                                }
-                                chunk.done
-                            }
-                            Err(e) => {
-                                return Err(OllamaError::Deserialization(format!(
-                                    "Failed to parse streaming JSON chunk: {e}"
-                                )));
-                            }
-                        };
-                        line_buffer.clear();
-                        if is_done {
-                            break 'outer;
-                        }
-                    } else {
-                        line_buffer.clear();
-                    }
-                } else {
-                    line_buffer.push(b);
-                }
-            }
-        }
-
-        let mut start = 0;
-        let mut end = line_buffer.len();
-        while start < end
-            && line_buffer
-                .get(start)
-                .is_some_and(|c| c.is_ascii_whitespace())
-        {
-            start += 1;
-        }
-        while end > start
-            && line_buffer
-                .get(end - 1)
-                .is_some_and(|c| c.is_ascii_whitespace())
-        {
-            end -= 1;
-        }
-        let trimmed = line_buffer.get(start..end).unwrap_or(&[]);
-
-        if !trimmed.is_empty() {
-            match parse_json::<ChatStreamChunk>(trimmed) {
-                Ok(chunk) => {
-                    if let Some(msg) = chunk.message {
-                        on_token(msg.content.clone());
-                        full_response.push_str(&msg.content);
-                    }
-                }
-                Err(e) => {
-                    return Err(OllamaError::Deserialization(format!(
-                        "Failed to parse streaming JSON chunk: {e}"
-                    )));
-                }
-            }
-        }
-
-        self.transport.record_success();
-        Ok(full_response)
     }
 }
 
-/// Parsed RAG prompt template components.
-#[cfg(test)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ParsedPrompt {
-    pub system: String,
-    pub instructions: String,
-    pub context: String,
-    pub user_query: String,
-}
+/// Übersetzt eine Fehlerantwort. Der Antworttext wird nie weitergegeben. Vorübergehende
+/// Zustände werden `Server`, damit Aufrufer später nachholen (`B-09`).
+async fn status_error(response: BoundedResponse, operation: &str, model: &str) -> OllamaError {
+    use reqwest::StatusCode;
 
-/// Parses an XML RAG prompt template into system, instructions, context, and user_query parts.
-#[cfg(test)]
-pub(crate) fn parse_prompt_template(
-    prompt: &str,
-) -> std::result::Result<ParsedPrompt, OllamaError> {
-    use quick_xml::events::Event;
-    use quick_xml::reader::Reader;
-
-    let wrapped = format!("<root>{}</root>", prompt);
-    let mut reader = Reader::from_str(&wrapped);
-    reader.config_mut().trim_text(false);
-
-    let mut buf = Vec::new();
-    let mut depth = 0;
-    let mut child_tags = Vec::new();
-    let mut current_tag = String::new();
-    let mut tag_contents = std::collections::BTreeMap::new();
-    let mut text_buf = String::new();
-    let mut top_level_tag = String::new();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                depth += 1;
-                if depth == 2 {
-                    child_tags.push(name.clone());
-                    top_level_tag = name.clone();
-                    text_buf.clear();
-                } else if depth > 2 {
-                    if top_level_tag == "instructions" {
-                        text_buf.push('<');
-                        text_buf.push_str(&name);
-                        text_buf.push('>');
-                    } else {
-                        return Err(OllamaError::Internal(format!(
-                            "parse_prompt_template: nested tag '{}' inside '{}' is not allowed",
-                            name, current_tag
-                        )));
-                    }
-                }
-                current_tag = name;
-            }
-            Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                if depth == 2 {
-                    let unescaped = quick_xml::escape::unescape(&text_buf).map_err(|e| {
-                        OllamaError::Internal(format!(
-                            "parse_prompt_template: unescape failed: {}",
-                            e
-                        ))
-                    })?;
-                    tag_contents.insert(top_level_tag.clone(), unescaped.to_string());
-                } else if depth > 2 && top_level_tag == "instructions" {
-                    text_buf.push_str("</");
-                    text_buf.push_str(&name);
-                    text_buf.push('>');
-                }
-                depth -= 1;
-            }
-            Ok(Event::Eof) => break,
-            Ok(Event::Text(e)) => {
-                if depth >= 2 {
-                    let text = reader.decoder().decode(e.as_ref()).map_err(|e| {
-                        OllamaError::Internal(format!(
-                            "parse_prompt_template: decode text failed: {}",
-                            e
-                        ))
-                    })?;
-                    text_buf.push_str(&text);
-                }
-            }
-            Ok(Event::GeneralRef(e)) => {
-                if depth == 2 {
-                    let text = reader.decoder().decode(e.as_ref()).map_err(|e| {
-                        OllamaError::Internal(format!(
-                            "parse_prompt_template: decode ref failed: {}",
-                            e
-                        ))
-                    })?;
-                    text_buf.push('&');
-                    text_buf.push_str(&text);
-                    text_buf.push(';');
-                }
-            }
-            Ok(_) => {}
-            Err(e) => {
-                return Err(OllamaError::Internal(format!(
-                    "parse_prompt_template: XML parse error at offset {}: {}",
-                    reader.buffer_position(),
-                    e
-                )));
-            }
-        }
-        buf.clear();
+    let status = response.status();
+    if response.reports_missing_model().await {
+        return OllamaError::ModelNotFound(format!(
+            "Ollama model '{model}' not found. Run: ollama pull {model}"
+        ));
     }
-
-    if child_tags != ["system", "instructions", "context", "user_query"] {
-        return Err(OllamaError::Internal(format!(
-            "parse_prompt_template: expected tags [system, instructions, context, user_query], got {:?}",
-            child_tags
-        )));
+    if status == StatusCode::BAD_REQUEST {
+        return OllamaError::InvalidInput(format!("{operation} failed: HTTP 400"));
     }
-
-    let system = tag_contents.remove("system").unwrap_or_default();
-    let instructions = tag_contents.remove("instructions").unwrap_or_default();
-    let context = tag_contents.remove("context").unwrap_or_default();
-    let user_query = tag_contents.remove("user_query").unwrap_or_default();
-
-    Ok(ParsedPrompt {
-        system,
-        instructions,
-        context,
-        user_query,
-    })
+    let temporary = matches!(
+        status,
+        StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+    ) || (status.is_server_error()
+        && !matches!(
+            status,
+            StatusCode::NOT_IMPLEMENTED | StatusCode::HTTP_VERSION_NOT_SUPPORTED
+        ));
+    let message = format!("{operation} failed: HTTP {status}");
+    if temporary {
+        OllamaError::Server(message)
+    } else {
+        OllamaError::Internal(message)
+    }
 }

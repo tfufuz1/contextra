@@ -413,3 +413,101 @@ fn older_pending_rename_never_overrides_newer_atomic_write() {
     assert_eq!(r.read(p("/d/f")).unwrap(), b"newer");
     assert!(!r.exists(p("/e/x")).unwrap());
 }
+
+#[test]
+fn link_count_counts_names_and_can_be_overridden() {
+    let v = fresh(1);
+    v.write_atomic(p("/d/a"), b"x").unwrap();
+    assert_eq!(v.link_count(p("/d/a")).unwrap(), Some(1));
+    v.link(p("/d/a"), p("/d/b")).unwrap();
+    assert_eq!(v.link_count(p("/d/b")).unwrap(), Some(2));
+    v.set_link_count(p("/d/a"), None);
+    assert_eq!(v.link_count(p("/d/a")).unwrap(), None);
+    v.sync_dir(p("/d")).unwrap();
+    let r = v.restart(CrashPolicy::DropUnsynced);
+    assert_eq!(r.link_count(p("/d/a")).unwrap(), None);
+    assert_eq!(r.link_count(p("/d/b")).unwrap(), Some(2));
+    assert_eq!(kind(v.link_count(p("/d/none"))), ErrorKind::NotFound);
+}
+
+#[test]
+fn readonly_survives_restart_without_counting() {
+    let v = fresh(1);
+    v.write_atomic(p("/d/a"), b"x").unwrap();
+    let ops = v.op_count();
+    v.set_readonly(p("/d/a")).unwrap();
+    assert_eq!(v.op_count(), ops);
+    let r = v.restart(CrashPolicy::KeepAll);
+    assert_eq!(
+        kind(r.open(p("/d/a"), &rw()).map(drop)),
+        ErrorKind::PermissionDenied
+    );
+    assert!(matches!(
+        v.set_readonly(p("/d/none")),
+        Err(ContextraError::NotFound(_))
+    ));
+}
+
+/// F-03: Nur der Verzeichnis-Sync scheitert. Neu ist sichtbar, nach dem Neustart steht alt da.
+#[test]
+fn dir_sync_failure_after_replace_is_ambiguous() {
+    let v = fresh(1);
+    v.write_atomic(p("/d/f"), b"old").unwrap();
+    v.fail_dir_sync(p("/d"), 0, ErrKind::Io);
+    assert!(v.write_atomic(p("/d/f"), b"new").is_err());
+    assert_eq!(v.read(p("/d/f")).unwrap(), b"new");
+    assert_eq!(
+        v.restart(CrashPolicy::DropUnsynced)
+            .read(p("/d/f"))
+            .unwrap(),
+        b"old"
+    );
+    assert!(v.sync_dir(p("/d")).is_err());
+    // Datei-Syncs bleiben unberührt.
+    let f = v.open(p("/d/f"), &rw()).unwrap();
+    f.sync_data().unwrap();
+}
+
+/// Ein erschöpfter Schreibplan trifft auch `mkdir`, das selbst nicht mitzählt.
+#[test]
+fn exhausted_write_plan_blocks_mkdir_without_consuming_it() {
+    let v = fresh(1);
+    v.fail_write(p("/d"), 1, ErrKind::NoSpace);
+    v.create_dir_all(p("/d/sub")).unwrap();
+    v.write_atomic(p("/d/a"), b"1").unwrap();
+    assert_eq!(
+        kind(v.create_dir_all(p("/d/other"))),
+        ErrorKind::StorageFull
+    );
+}
+
+#[test]
+fn vacuous_crash_loops_are_rejected() {
+    let none = CrashLoopConfig {
+        seed: CrashSeed(1),
+        max_points: 0,
+    };
+    let failure = for_each_crash_point_with(
+        &none,
+        |v| commit_protocol(v, true),
+        &[CrashPolicy::KeepAll],
+        |_, _| Ok(()),
+    )
+    .unwrap_err();
+    assert!(failure.message.contains("max_points"), "{failure}");
+
+    let failure = for_each_crash_point(
+        |_| Scenario::new(|| Ok(())),
+        &[CrashPolicy::KeepAll],
+        |_, _| Ok(()),
+    )
+    .unwrap_err();
+    assert!(
+        failure.message.contains("no mutating operation"),
+        "{failure}"
+    );
+
+    let failure =
+        for_each_crash_point(|v| commit_protocol(v, true), &[], |_, _| Ok(())).unwrap_err();
+    assert!(failure.message.contains("no crash policy"), "{failure}");
+}

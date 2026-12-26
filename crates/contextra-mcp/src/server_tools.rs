@@ -4,16 +4,56 @@ use crate::server::McpServer;
 use crate::store_access::{
     chunked_write, collection_name, doc_key, document_to_json, hit_to_json, metadata_from_json,
 };
-use crate::validation::validate_collection_name;
-use contextra::SearchQuery;
+use crate::validation::{collection_arg, id_arg};
+use contextra::{DegradedSignal, SearchQuery};
 use contextra_types::MAX_SEARCH_K;
 use serde_json::{json, Value};
+
+fn signal_label(signal: DegradedSignal) -> &'static str {
+    match signal {
+        DegradedSignal::AdmissionQueue => "admission_queue",
+        DegradedSignal::Scope => "scope",
+        DegradedSignal::Text => "text",
+        DegradedSignal::Vector => "vector_search",
+        DegradedSignal::Graph => "graph",
+        DegradedSignal::Embedder => "embedder",
+        DegradedSignal::Hydration => "hydration",
+        DegradedSignal::IndexCatchingUp => "index_catching_up",
+        _ => "other",
+    }
+}
+
+/// Ohne Einschränkung ist die Antwort eine Liste; sonst nennt sie, warum Treffer fehlen
+/// können (`INV-SEARCH-2`): Leer heißt dann „unbekannt“, nicht „nichts vorhanden“.
+fn search_payload(
+    results: Vec<Value>,
+    signals: Vec<&str>,
+    degraded: bool,
+    security_index_rebuilding: bool,
+    deadline_hit: bool,
+) -> Value {
+    if signals.is_empty() && !degraded && !security_index_rebuilding && !deadline_hit {
+        return Value::Array(results);
+    }
+    json!({
+        "results": results,
+        "degraded": signals,
+        "security_index_rebuilding": security_index_rebuilding,
+        "deadline_hit": deadline_hit
+    })
+}
 
 impl McpServer {
     pub(crate) async fn call_tool(&self, name: &str, args: &Value) -> Result<Value, McpError> {
         self.sandbox
             .validate_tool_call(name, args)
             .map_err(McpError::from)?;
+        // Sonst läse jedes `args.get` `None` und das Werkzeug liefe mit Vorgabewerten.
+        if !(args.is_object() || args.is_null()) {
+            return Err(McpError::invalid_params(
+                "Invalid params: 'arguments' must be an object",
+            ));
+        }
         match name {
             "contextra_search" => {
                 let query = match args.get("query") {
@@ -38,19 +78,7 @@ impl McpServer {
                     }
                 };
 
-                let col_name = if let Some(col_val) = args.get("collection") {
-                    let s = col_val.as_str().ok_or_else(|| {
-                        McpError::invalid_params("Invalid params: 'collection' must be a string")
-                    })?;
-                    if s.trim().is_empty() {
-                        "default"
-                    } else {
-                        validate_collection_name(s)?;
-                        s
-                    }
-                } else {
-                    "default"
-                };
+                let col_name = collection_arg(args)?;
 
                 let k_val = args.get("k").or_else(|| args.get("limit"));
                 let k_raw = match k_val {
@@ -95,50 +123,26 @@ impl McpServer {
                     enriched_results.push(Value::Object(obj));
                 }
 
-                Ok(match vector {
-                    Some(_) => json!(enriched_results),
-                    None => json!({ "results": enriched_results, "degraded": ["vector"] }),
-                })
+                let mut signals: Vec<&str> = response
+                    .degraded_signals
+                    .iter()
+                    .map(|s| signal_label(*s))
+                    .collect();
+                if vector.is_none() {
+                    signals.push("vector");
+                }
+                Ok(search_payload(
+                    enriched_results,
+                    signals,
+                    response.degraded,
+                    response.security_index_rebuilding,
+                    response.deadline_hit,
+                ))
             }
 
             "contextra_insert" | "contextra_upsert" => {
-                // Validate collection parameter if present
-                let col_name = if let Some(col_val) = args.get("collection") {
-                    let s = col_val.as_str().ok_or_else(|| {
-                        McpError::invalid_params("Invalid params: 'collection' must be a string")
-                    })?;
-                    if s.trim().is_empty() {
-                        "default"
-                    } else {
-                        validate_collection_name(s)?;
-                        s
-                    }
-                } else {
-                    "default"
-                };
-
-                // Validate id parameter
-                let id = match args.get("id") {
-                    Some(v) => {
-                        let s = v.as_str().ok_or_else(|| {
-                            McpError::invalid_params("Invalid params: 'id' must be a string")
-                        })?;
-                        if s.trim().is_empty() {
-                            return Err(McpError::invalid_params("id cannot be empty"));
-                        }
-                        if s.len() > 256 {
-                            return Err(McpError::invalid_params(
-                                "id length exceeds limit: max 256 chars",
-                            ));
-                        }
-                        s
-                    }
-                    None => {
-                        return Err(McpError::invalid_params(
-                            "id fehlt: missing required field 'id'",
-                        ));
-                    }
-                };
+                let col_name = collection_arg(args)?;
+                let id = id_arg(args)?;
 
                 // Validate vector / text parameters
                 let vec_val = args.get("vector");
@@ -200,11 +204,15 @@ impl McpServer {
                     ));
                 }
 
-                let base_metadata = args
-                    .get("metadata")
-                    .and_then(|v| v.as_object())
-                    .cloned()
-                    .unwrap_or_default();
+                let base_metadata = match args.get("metadata") {
+                    None | Some(Value::Null) => serde_json::Map::new(),
+                    Some(Value::Object(map)) => map.clone(),
+                    Some(_) => {
+                        return Err(McpError::invalid_params(
+                            "Invalid params: 'metadata' must be an object",
+                        ))
+                    }
+                };
 
                 if vector_opt.is_some() && !self.has_embedder() {
                     return Err(McpError::invalid_params(
@@ -260,41 +268,8 @@ impl McpServer {
             }
 
             "contextra_get" => {
-                let id = match args.get("id") {
-                    Some(v) => {
-                        let s = v.as_str().ok_or_else(|| {
-                            McpError::invalid_params("Invalid params: 'id' must be a string")
-                        })?;
-                        if s.trim().is_empty() {
-                            return Err(McpError::invalid_params("id cannot be empty"));
-                        }
-                        if s.len() > 256 {
-                            return Err(McpError::invalid_params(
-                                "id length exceeds limit: max 256 chars",
-                            ));
-                        }
-                        s
-                    }
-                    None => {
-                        return Err(McpError::invalid_params(
-                            "id fehlt: missing required field 'id'",
-                        ));
-                    }
-                };
-
-                let col_name = if let Some(col_val) = args.get("collection") {
-                    let s = col_val.as_str().ok_or_else(|| {
-                        McpError::invalid_params("Invalid params: 'collection' must be a string")
-                    })?;
-                    if s.trim().is_empty() {
-                        "default"
-                    } else {
-                        validate_collection_name(s)?;
-                        s
-                    }
-                } else {
-                    "default"
-                };
+                let id = id_arg(args)?;
+                let col_name = collection_arg(args)?;
 
                 let Some(col) = self.find_collection(col_name).await? else {
                     return Ok(json!(null));
@@ -322,6 +297,7 @@ impl McpServer {
             }
 
             "contextra_delete" => self.handle_delete(args).await,
+            "contextra_explain" => self.handle_explain(args).await,
 
             "contextra_collections" => {
                 let names: Vec<String> = self
@@ -337,6 +313,7 @@ impl McpServer {
             "contextra_create_collection" => self.handle_create_collection(args).await,
             "contextra_drop_collection" => self.handle_drop_collection(args).await,
             "contextra_erase" => self.handle_erase(args).await,
+            "contextra_purge" => self.handle_purge(args).await,
             "contextra_erase_status" => self.handle_erase_status(args).await,
             "contextra_erase_dry_run" => self.handle_erase_dry_run(args).await,
             "contextra_recall" => self.handle_recall(args).await,
@@ -346,5 +323,30 @@ impl McpServer {
                 "Unbekanntes Tool: {other}"
             ))),
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b816_leere_treffer_nennen_den_neuaufbau_und_die_frist() {
+        let rebuilding = search_payload(Vec::new(), Vec::new(), false, true, false);
+        assert_eq!(
+            rebuilding["security_index_rebuilding"], true,
+            "{rebuilding}"
+        );
+        let cut_off = search_payload(
+            Vec::new(),
+            vec![signal_label(DegradedSignal::Scope)],
+            true,
+            false,
+            true,
+        );
+        assert_eq!(cut_off["deadline_hit"], true, "{cut_off}");
+        assert_eq!(cut_off["degraded"], json!(["scope"]));
+        assert!(search_payload(Vec::new(), Vec::new(), false, false, false).is_array());
     }
 }

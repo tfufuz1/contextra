@@ -10,7 +10,7 @@ use crate::Result;
 use serde::{Deserialize, Serialize};
 
 /// Result of a post-hoc grounding / attribution validation check.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroundingAssessment {
     /// Raw or calibrated confidence score in [0.0, 1.0] indicating attribution quality.
     pub score: f32,
@@ -18,6 +18,17 @@ pub struct GroundingAssessment {
     pub is_grounded: bool,
     /// Optional detail explanation or ungrounded claims identified.
     pub reason: Option<String>,
+}
+
+// `reason` zitiert unbelegte Aussagen aus der Antwort, also Inhalt (`SPEC §9.2.1`, `B-156`).
+impl std::fmt::Debug for GroundingAssessment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GroundingAssessment")
+            .field("score", &self.score)
+            .field("is_grounded", &self.is_grounded)
+            .field("reason_len", &self.reason.as_ref().map(String::len))
+            .finish()
+    }
 }
 
 /// Abstract contract for post-hoc hallucination / grounding validation.

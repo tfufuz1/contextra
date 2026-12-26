@@ -175,7 +175,7 @@ BUDGETS = {
     "harness_scale": dict(timeout_min=120, mem_limit_gib=6),
 }
 # Crate-Kurznamen laut Workspace (Stand: default-members plus Nicht-default-Crates). contextra-checkpoint ist seit B-27
-# nicht mehr default-member und wird nur noch mit --only checkpoint getestet; mvcc/db existieren nicht mehr.
+# nicht mehr default-member und wird nur noch mit --only checkpoint getestet; mvcc/db/graph existieren nicht mehr.
 STRESS_PRIORITY = ["store", "engine", "vector", "simd", "sys", "text", "types", "ports", "crypto", "ingest",
                    "mcp", "cli", "testkit", "infer-http", "contextra"]  # Kern-Crates zuerst
 CORE_STRESS = {"store", "engine", "vector", "simd", "sys", "text", "types", "ports", "crypto", "ingest", "mcp"}
@@ -1024,6 +1024,7 @@ class Step:
         self.post, self.dep, self.cargo, self.info = post, dep, cargo, info
         self.crit_base, self.note, self.crate, self.mem_mb = crit_base, note, crate, mem_mb
         self.adaptive, self.criterion = adaptive, criterion
+        self.skip_grund = ""  # gesetzt: Schritt wird als SKIPPED mit diesem Grund protokolliert (z. B. --only)
         self.status, self.rc, self.seconds, self.detail, self.log = "PENDING", None, 0.0, "", ""
         self.cpu_user = self.cpu_sys = self.rss_mb = 0.0
         self.metrics: dict = {}
@@ -1371,49 +1372,69 @@ def step_messumgebung(ctx: Ctx, step: Step):
     return "INFO", msg
 
 
+def _sysfs_setzen(ctx: Ctx, wert_cmd: str, undo: str) -> Optional[str]:
+    """Setzt einen Systemwert. None bei Erfolg, sonst der Grund; der Rueckgabecode wird ausgewertet, nie verschluckt."""
+    cmd = privileged(["sh", "-c", wert_cmd])
+    if cmd is None:
+        return "kein root/sudo ohne Passwort"
+    rc = subprocess.run(cmd, capture_output=True).returncode
+    if rc != 0:
+        return f"Schreiben fehlgeschlagen (rc={rc})"
+    ctx.tuned.append(("sh", undo))
+    return None
+
+
 def tune_system(ctx: Ctx) -> list:
-    """Optional: Governor, Turbo, Swap; beim Ende zuruecksetzen. Braucht root/sudo ohne Passwort."""
+    """Optional: Governor, Turbo, Swap; beim Ende zuruecksetzen. Braucht root/sudo ohne Passwort. Fehlschlaege stehen in der Rueckgabe."""
     msgs = []
     gov_files = sorted(Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_governor"))
+    gov_fehler = []
     for f in gov_files:
         old = read(f).strip()
-        cmd = privileged(["sh", "-c", f"echo performance > {f}"])
-        if cmd and old and old != "performance" and subprocess.run(cmd, capture_output=True).returncode == 0:
-            ctx.tuned.append(("sh", f"echo {old} > {f}"))
+        if not old or old == "performance":
+            continue
+        err = _sysfs_setzen(ctx, f"echo performance > {f}", f"echo {old} > {f}")
+        if err:
+            gov_fehler.append(f"{f.parent.parent.name}: {err}")
+    if gov_fehler:
+        msgs.append(f"Governor nicht auf performance ({len(gov_fehler)} CPUs), erste Meldung: {gov_fehler[0]}")
     nt = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")
     if nt.exists() and read(nt).strip() == "0":
-        cmd = privileged(["sh", "-c", f"echo 1 > {nt}"])
-        if cmd and subprocess.run(cmd, capture_output=True).returncode == 0:
-            ctx.tuned.append(("sh", f"echo 0 > {nt}"))
+        err = _sysfs_setzen(ctx, f"echo 1 > {nt}", f"echo 0 > {nt}")
+        if err:
+            msgs.append(f"Intel-Turbo bleibt aktiv ({err})")
     boost = Path("/sys/devices/system/cpu/cpufreq/boost")
     if boost.exists() and read(boost).strip() == "1":
-        cmd = privileged(["sh", "-c", f"echo 0 > {boost}"])
-        if cmd and subprocess.run(cmd, capture_output=True).returncode == 0:
-            ctx.tuned.append(("sh", f"echo 1 > {boost}"))
-        else:
-            msgs.append("AMD-Boost bleibt aktiv (kein Schreibrecht): Messung DEGRADED (B-1071)")
+        err = _sysfs_setzen(ctx, f"echo 0 > {boost}", f"echo 1 > {boost}")
+        if err:
+            msgs.append(f"AMD-Boost bleibt aktiv ({err}): Messung DEGRADED (B-1071)")
     sw = swap_used_mb()
     if sw > 1:
         avail = mem_available_mb()
         if avail > sw * 1.3 + 1024:
-            cmd = privileged(["swapoff", "-a"])
-            if cmd and subprocess.run(cmd, capture_output=True).returncode == 0:
-                ctx.tuned.append(("sh", "swapon -a"))
-            else:
-                msgs.append("swapoff fehlgeschlagen (kein root/sudo ohne Passwort)")
+            err = _sysfs_setzen(ctx, "swapoff -a", "swapon -a")
+            if err:
+                msgs.append(f"swapoff fehlgeschlagen ({err})")
         else:
             msgs.append(f"Swap {sw:.0f} MiB belegt, MemAvailable {avail:.0f} MiB reicht fuer swapoff nicht")
     if not ctx.tuned and gov_files and not msgs:
-        msgs.append("--tune ohne Wirkung (kein root/sudo ohne Passwort oder schon performance)")
+        msgs.append("--tune ohne Wirkung (schon performance)")
     return msgs
 
 
-def untune(ctx: Ctx) -> None:
+def untune(ctx: Ctx) -> list:
+    """Setzt alle getunten Werte zurueck. Liefert die Fehlschlaege; leer heisst: alles zurueckgesetzt."""
+    fehler = []
     for _, c in reversed(ctx.tuned):
         cmd = privileged(["sh", "-c", c])
-        if cmd:
-            subprocess.run(cmd, capture_output=True)
+        if cmd is None:
+            fehler.append(f"{c}: kein root/sudo ohne Passwort")
+            continue
+        rc = subprocess.run(cmd, capture_output=True).returncode
+        if rc != 0:
+            fehler.append(f"{c} (rc={rc})")
     ctx.tuned = []
+    return fehler
 
 
 def probe_rustc_vv(cwd: Optional[Path] = None, toolchain: Optional[str] = None, timeout: int = 30) -> str:
@@ -1741,7 +1762,7 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
     if bs:  # fsync_count ist dort nur angenommen (= Dokumentzahl, B-1103) und wird nicht uebernommen
         step.metrics["build_commits_per_sec"] = round(float(bs.get("commits_per_sec", 0.0)), 1)
     missing = []
-    for key in ("cold_start_total_ms", "search_1t_p50_ms", "write_docs_per_sec", "erasure_hits"):
+    for key in ("cold_start_total_ms", "search_1t_p50_ms", "write_docs_per_sec"):
         m = c.get(key) or {}
         median = (m.get("data") or {}).get("median") if m.get("status") == "ok" else None
         if median is not None:
@@ -1749,6 +1770,15 @@ def post_storebench(step: Step, text: str, ctx: Ctx, run: int) -> None:
         else:
             ev = m.get("evidence_dir")
             missing.append(f"{key}: {m.get('reason') or 'fehlt im Bericht'}" + (f" [Beweis: {ev}]" if ev else ""))
+    # Loeschnachweis: zaehlt das Maximum ueber alle Wiederholungen (wie storebench report.rs max_of).
+    # Ein Median kaschiert einzelne Treffer; ein Treffer in einem Lauf ist FAIL.
+    em = c.get("erasure_hits") or {}
+    erasure_max = (em.get("data") or {}).get("max") if em.get("status") == "ok" else None
+    if erasure_max is not None:
+        step.metrics["erasure_hits"] = round(float(erasure_max), 3)
+    else:
+        ev = em.get("evidence_dir")
+        missing.append(f"erasure_hits: {em.get('reason') or 'Maximum fehlt im Bericht'}" + (f" [Beweis: {ev}]" if ev else ""))
     need = {"search_under_load": (), "crash": ("lost_acked_writes", "partial_states", "open_failures",
                                                "total_acked_writes")}
     for key, fields in need.items():
@@ -1828,6 +1858,21 @@ def post_r1_measure(step: Step, text: str, ctx: Ctx, run: int) -> None:
         step.force_fail = True
         step.detail = "--mit-wal-rest hatte wal_rest_bytes=0"
         return
+    # Ungueltige Laeufe (gedrosselt, swappend, Positivkontrolle verfehlt) duerfen nie PASS werden.
+    if "invalid_reasons" not in d or not isinstance(d.get("invalid_reasons"), list):
+        step.force_fail = True
+        step.detail = "r1_measure: invalid_reasons fehlt im Bericht, Gueltigkeit nicht pruefbar"
+        return
+    gruende = [str(g) for g in d["invalid_reasons"]]
+    if gruende:
+        step.force_fail = True
+        step.detail = "UNGUELTIG (r1_measure): " + "; ".join(gruende)
+        return
+    if not isinstance(d.get("r1_confirmed"), bool):
+        step.force_fail = True
+        step.detail = "r1_measure: r1_confirmed fehlt im Bericht, Bestaetigungsstatus nicht pruefbar"
+        return
+    step.metrics["r1_confirmed"] = int(d["r1_confirmed"])
     for m in d.get("metrics") or []:
         if isinstance(m, dict) and "name" in m and "value" in m:
             step.metrics[str(m["name"])] = round(float(m["value"]), 3)
@@ -1835,8 +1880,9 @@ def post_r1_measure(step: Step, text: str, ctx: Ctx, run: int) -> None:
         step.force_fail = True
         step.detail = "r1_measure lieferte keine Metriken"
         return
+    status_r1 = "R1-bestaetigt" if d["r1_confirmed"] else "NICHT R1-bestaetigt (kein R1-Referenzwert)"
     step.detail = (
-        f"r1 docs={d.get('docs', 0)} wal_rest={d.get('wal_rest_bytes', 0)}B "
+        f"r1 {status_r1} docs={d.get('docs', 0)} wal_rest={d.get('wal_rest_bytes', 0)}B "
         f"cold={step.metrics.get('kaltstart_bis_erste_suche', '?')}s "
         f"(open={step.metrics.get('oeffnen_ms', '?')}ms) "
         f"wa={step.metrics.get('write_amplification', '?')}x "
@@ -1882,6 +1928,7 @@ def validate_retrieval(step: Step, ctx: Ctx, docs: list) -> list:
                 n = int(n)
                 if n == 0:
                     skipped.append(path or f.name)
+                    probs.append(f"{f.name}:{path or '.'} total_queries=0: Szenario nicht ausgefuehrt")
                     rows.append(dict(datei=f.name, pfad=path, n=0, notiz="SZENARIO NIE AUSGEFUEHRT (kein Messwert, nicht 0 %)"))
                     continue
                 if n < ctx.args.min_queries:
@@ -1927,9 +1974,10 @@ def post_synthetic(step: Step, text: str, ctx: Ctx, run: int) -> None:
         step.detail = f"keine lesbare JSON-Ergebnisdatei ({n} Dateien)"
         return
     if probs:
-        hard = [p for p in probs if "kein total_queries" not in p]
-        if hard:
-            step.validity = "; ".join(hard)
+        # total_queries == 0 oder fehlend: Stichprobe nicht pruefbar bzw. Szenario nie ausgefuehrt = FAIL.
+        if any("total_queries" in p for p in probs):
+            step.force_fail = True
+        step.validity = "; ".join(probs)
         step.detail += " | " + "; ".join(probs)[:300]
 
 
@@ -1982,8 +2030,9 @@ def post_fuzz(step: Step, text: str, ctx: Ctx, run: int) -> None:
 # Stress: Tests im Release-Modus mit Flake-, Hang- und Crash-Erkennung
 # ---------------------------------------------------------------------------------------------
 
-# Crates, deren Tests nur mit allen Features sinnvoll sind (B-1152: adapt hat 0 Default-Tests).
-ALL_FEATURES_CRATES = ("contextra-adapt",)
+# Crates, deren Tests nur mit allen Features sinnvoll sind (B-1152). Leer: kein Workspace-Crate hat diesen Fall mehr
+# (contextra-adapt existiert nicht). Test tools/tests/test_bench_crate_listen.py prueft jede Liste gegen den Workspace.
+ALL_FEATURES_CRATES: tuple = ()
 
 
 def test_features(pkg: dict) -> list:
@@ -2646,6 +2695,21 @@ def _discover_criterion_units(
     return [("ALL", [user_filter] if user_filter else [])], total_found, True
 
 
+def _nur_mit_only(S: list, group: str, names: list, grund: str, crate: str = "") -> None:
+    """Haengt Schritte an, die wegen --only nicht gewaehlt sind: sie erscheinen als SKIPPED mit Grund, nicht still als fehlend."""
+    for nm in names:
+        s = Step(group, nm, cargo=False, crate=crate)
+        s.skip_grund = grund
+        S.append(s)
+
+
+def ohne_metrik(ctx: Ctx, msg: str) -> tuple:
+    """Bench-Lauf ohne auswertbare Metrik ist FAIL (kein Messnachweis). INFO nur, wenn der Nutzer --filter ausdruecklich setzt."""
+    if getattr(ctx.args, "filter", None):
+        return "INFO", f"{msg} (Nutzerfilter --filter {ctx.args.filter!r} gesetzt)"
+    return "FAIL", f"{msg}: kein Messnachweis (kein --filter gesetzt)"
+
+
 def make_custom_bench(crate: str, bench_name: str, base_cmd: list, req_features: list,
                       timeout: int, mem_mb: Optional[float]) -> Callable:
     """Fuehrt Nicht-Criterion-Bench-Targets (custom/libtest) direkt ueber das gebaute Binary mit Guards aus."""
@@ -2691,7 +2755,7 @@ def make_custom_bench(crate: str, bench_name: str, base_cmd: list, req_features:
             return "FAIL", step.detail.strip(" |")
         if step.metrics or step.recall_rows:
             return "PASS", step.detail or f"{len(step.metrics)} Metriken gemessen"
-        return "INFO", "ohne Criterion; Rohausgabe im Log"
+        return ohne_metrik(ctx, "ohne Criterion; keine Metrik aus der Ausgabe (Rohausgabe im Log)")
     return fn
 
 
@@ -2709,7 +2773,9 @@ def make_fine_bench(crate: str, bench_name: str, base_cmd: list, crit_flags: lis
             gran = "group" if getattr(ctx, "fine_grained", False) else "target"
         units, total_found, py_filtered = _discover_criterion_units(ctx, exec_prefix, is_exe, gran, user_filter)
         if not units:
-            return "INFO", f"0/{total_found} Benchmarks passen zu --filter {user_filter!r}"
+            if user_filter:
+                return "INFO", f"0/{total_found} Benchmarks passen zu --filter {user_filter!r}"
+            return "FAIL", f"0 Benchmarks gefunden ({total_found} gelistet) ohne --filter: kein Messnachweis"
         base_flags = list(crit_flags)
         if py_filtered and user_filter and user_filter in base_flags:
             base_flags = [f for f in base_flags if f != user_filter]
@@ -3422,15 +3488,20 @@ def make_fsync_check(crate: str, bench: str) -> Callable:
 def step_harness_probe(ctx: Ctx, step: Step):
     rel = ctx.target_dir / "release"
     need = {"scale-100k": ["--docs", "--step", "--dim", "--seed", "--out"], "contextra-bench": ["--ann", "--de-mini"]}
-    miss, log = [], []
+    miss, fehlt, log = [], [], []
     for b, flags in need.items():
         rc, o, e = capture([str(rel / b), "--help"], ctx.root, ctx.env, 60)
         txt = o + e
         log.append(f"$ {b} --help (rc={rc})\n{txt[:3000]}")
+        if rc == 127:  # capture liefert 127 bei OSError: Binary nicht vorhanden
+            fehlt.append(b)
+            continue
         lost = [f for f in flags if f not in txt]
         if lost:
             miss.append(f"{b}: Hilfe nennt {lost} nicht")
     Path(step.log).write_text("\n\n".join(log))
+    if fehlt:
+        return "FAIL", f"Binary fehlt (rc 127) unter {rel}: {', '.join(fehlt)}"
     return ("INFO", "CLI-Abgleich unsicher: " + "; ".join(miss)) if miss else ("PASS", "CLI-Flags laut --help vorhanden")
 
 
@@ -3613,6 +3684,12 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                       cwd=ctx.root, timeout=7200, dep="harness_cli_probe", cargo=False, post=post_r1_measure,
                       env={"_R1_OUT": str(r1_wal_json), "_R1_EXPECT_WAL_REST": "1"}, crate="bench",
                       note=f"r1-measure (--mit-wal-rest, docs={r1_docs})"))
+    else:
+        _nur_mit_only(S, "harness", ["harness_build", "harness_cli_probe", "harness_synthetisch",
+                                     "harness_bm25_de_mini", "harness_ann_synthetisch"]
+                      + [f"harness_scale__{docs}" + ("" if dim == 128 else f"x{dim}") for docs, _stp, dim in prof["ladder"]]
+                      + ["harness_r1_measure", "harness_r1_measure_wal_rest"],
+                      "--only ohne contextra-bench: Harness-Schritt nicht gemessen", crate="bench")
     if "storebench" in crates or not a.only:
         hroot = O / "harness"
         sb_count = 1_000 if ctx.smoke else (10_000 if getattr(ctx, "profile_name", "") in ("laptop", "eco") else 50_000)
@@ -3633,6 +3710,9 @@ def expand_plan(ctx: Ctx, groups: set, apply: bool = True) -> list:
                       cwd=ctx.root, timeout=7200, dep="storebench_build", cargo=False, post=post_storebench,
                       env={"_STOREBENCH_OUT": str(sb_json)}, crate="storebench",
                       note=f"storebench (SQLite-Vergleich, search_under_load, count={sb_count})"))
+    else:
+        _nur_mit_only(S, "harness", ["storebench_build", "harness_storebench"],
+                      "--only ohne storebench: Storebench-Schritt nicht gemessen", crate="storebench")
 
     # ---- stress: Kern-Crates zuerst (feingranular oder monolithisch) ----
     def prio(c: str) -> tuple:
@@ -3889,6 +3969,8 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
         d = by_name.get(step.dep)
         if d is not None and d.status not in ("PASS", "INFO"):
             skip = f"Voraussetzung `{step.dep}` ist {d.status}" + (f" ({d.detail[:100]})" if d.detail else "")
+    if not skip and step.skip_grund:
+        skip = step.skip_grund
     if step.cargo and ctx.cargo_ok is False:
         skip = "Toolchain nicht verfuegbar"
     if not skip and step.group in ("bench", "harness") and ctx.gate_blocked:
@@ -4052,7 +4134,7 @@ def run_step(step: Step, idx: int, ctx: Ctx, by_name: dict) -> None:
     if step.name.startswith("bench__") and step.acc:
         step.detail = f"{len({r['benchmark'] for r in step.acc})} Benchmarks x {run} Lauf/Laeufe " + step.detail
     if step.name.startswith("bench__") and step.status == "PASS" and not step.acc and not step.criterion:
-        step.status, step.detail = "INFO", "ohne Criterion; Rohausgabe im Log"
+        step.status, step.detail = ohne_metrik(ctx, "ohne Criterion; keine Metrik aus der Ausgabe (Rohausgabe im Log)")
     if hint and step.status in ("FAIL", "PARTIAL", "TIMEOUT"):
         step.detail += " | " + hint
     step.detail = step.detail.strip()
@@ -4983,7 +5065,10 @@ def main() -> int:
                 signal.signal(sig, old_handler)
             except (ValueError, OSError):
                 pass
-        untune(ctx)
+        untune_fehler = untune(ctx)
+        if untune_fehler:
+            print("WARNUNG: Systemwerte NICHT zurueckgesetzt: " + "; ".join(untune_fehler), file=sys.stderr)
+            write_atomic(outdir / "untune_fehler.txt", "\n".join(untune_fehler) + "\n")
         if ctx.manifest_orig:
             write_atomic(outdir / "manifest.patch", manifest_patch_text(ctx, ctx.manifest_orig))
         restore_manifests(ctx)

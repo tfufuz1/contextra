@@ -2,8 +2,12 @@
 // STAND: 2026-09-30
 // ZWECK: Skalierungs-Benchmark fuer 100.000 Dokumente zur Messung von Einfügerat, Suchlatenz und RSS-Speicher
 
+#![forbid(unsafe_code)]
+
 use contextra_bench::engine_harness::BenchStore;
-use contextra_bench::r1::{percentile, proc_smaps_rollup, HostInfo};
+use contextra_bench::r1::{
+    dir_total_bytes, percentile, proc_smaps_rollup, proc_status_bytes, HostGuard, HostInfo,
+};
 use contextra_bench::write_counters::WriteCounters;
 use contextra_engine::MAX_BATCH_DOCS;
 use contextra_types::AwaitLevel;
@@ -87,6 +91,22 @@ pub struct EraseResult {
     pub total_ms: f64,
     pub per_doc_p50_ms: f64,
     pub per_doc_p99_ms: f64,
+    /// Größe des Datenverzeichnisses unmittelbar vor der ersten Löschung.
+    #[serde(default)]
+    pub disk_bytes_before: u64,
+    /// `AB-6`: während der Löschungen geschriebene Bytes je Byte `disk_bytes_before`.
+    #[serde(default)]
+    pub written_per_disk_byte: f64,
+    #[serde(default)]
+    pub written_per_disk_byte_device: Option<f64>,
+    #[serde(default)]
+    pub written_per_disk_byte_cgroup: Option<f64>,
+    /// Positivkontrolle: zu löschende Dokumente, die die Suche vorher fand.
+    #[serde(default)]
+    pub found_before: u64,
+    /// Gelöschte Dokumente, die die Suche danach noch liefert (muss 0 sein).
+    #[serde(default)]
+    pub found_after: u64,
 }
 
 /// Szenario `upsert_batch`: derselbe Bestand in gebündelten Commits, eigener Store.
@@ -122,6 +142,9 @@ pub struct ScaleBenchmarkOutput {
     pub reopen: Option<ReopenResult>,
     #[serde(default)]
     pub erase: Option<EraseResult>,
+    /// Gründe, aus denen Zeit- und Speicherwerte nicht belastbar sind (leer: kein Einwand).
+    #[serde(default)]
+    pub invalid_reasons: Vec<String>,
 }
 
 struct SimplePrng {
@@ -247,18 +270,19 @@ async fn run_upsert_batch(
     })
 }
 
-fn read_rss_bytes() -> u64 {
-    if let Ok(status) = fs::read_to_string("/proc/self/status") {
-        for line in status.lines() {
-            if line.starts_with("VmRSS:") {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if let Some(Ok(kb)) = parts.get(1).map(|p| p.parse::<u64>()) {
-                    return kb * 1024;
-                }
-            }
-        }
+/// Zahl der Dokumente `doc_1..=doc_{n}`, die eine Suche mit ihrem Text und Vektor liefert.
+async fn count_found(
+    col: &BenchStore,
+    all_vecs: &[Vec<f32>],
+    n: u64,
+) -> Result<u64, Box<dyn std::error::Error>> {
+    let mut found = 0u64;
+    for (i, vector) in (1..=n).zip(all_vecs) {
+        let text = format!("document number {i}");
+        let hits = col.search(Some(&text), Some(vector), 10).await?;
+        found += u64::from(hits.contains(&format!("doc_{i}")));
     }
-    0
+    Ok(found)
 }
 
 /// Liest den Zahlenwert hinter `flag`; ein fehlender oder ungültiger Wert ist ein Fehler.
@@ -506,13 +530,13 @@ async fn run_distribution(
         intervals: Vec::new(),
         reopen: None,
         erase: None,
+        invalid_reasons: Vec::new(),
     };
 
+    let guard = HostGuard::start()?;
     let mut prng = SimplePrng::new(seed);
     let temp_dir = create_bench_tempdir()?;
-    if let Ok(host) = HostInfo::detect(&temp_dir.path().to_string_lossy()) {
-        output.data_fs_type = host.data_fs_type;
-    }
+    output.data_fs_type = HostInfo::detect(&temp_dir.path().to_string_lossy())?.data_fs_type;
     let written_start = WriteCounters::read(temp_dir.path())?;
     let mut logical_payload_bytes = 0u64;
     let vec_bytes = u64::try_from(dim)?.saturating_mul(4);
@@ -624,11 +648,13 @@ async fn run_distribution(
         let p50_ns = percentile(&query_latencies_ns, 500);
         let p95_ns = percentile(&query_latencies_ns, 950);
         let p99_ns = percentile(&query_latencies_ns, 990);
-        let rss = read_rss_bytes();
-        let pss_anon_bytes = match proc_smaps_rollup() {
-            Ok(sm) => sm.pss_anon_bytes,
-            Err(_) => 0,
-        };
+        let rss = proc_status_bytes("VmRSS")?;
+        let pss_anon_bytes = proc_smaps_rollup()?.pss_anon_bytes;
+        if !settled {
+            output.invalid_reasons.push(format!(
+                "{current_docs} Dokumente: Index nicht eingeschwungen"
+            ));
+        }
         let wa = WriteCounters::read(temp_dir.path())?
             .amplification_since(&written_start, logical_payload_bytes);
 
@@ -688,7 +714,15 @@ async fn run_distribution(
 
     // Lösch-Phase: bis zu 100 Dokumente physisch löschen (Purged), RSS-Spitze und Dauer je Aufruf.
     let erase_n = (current_docs / 100).clamp(1, 100);
-    let rss_before_bytes = read_rss_bytes();
+    let found_before = count_found(&col, &all_vecs, erase_n).await?;
+    if found_before < erase_n {
+        output.invalid_reasons.push(format!(
+            "Loeschphase: Positivkontrolle fand nur {found_before} von {erase_n} Dokumenten"
+        ));
+    }
+    let disk_bytes_before = dir_total_bytes(temp_dir.path())?;
+    let erase_counters = WriteCounters::read(temp_dir.path())?;
+    let rss_before_bytes = proc_status_bytes("VmRSS")?;
     let mut rss_peak_bytes = rss_before_bytes;
     let mut erase_ms: Vec<f64> = Vec::new();
     #[allow(clippy::disallowed_methods)] // Benchmark misst Wandzeit
@@ -698,7 +732,7 @@ async fn run_distribution(
         let t = Instant::now();
         col.erase(&format!("doc_{n}"), AwaitLevel::Purged).await?;
         erase_ms.push(t.elapsed().as_secs_f64() * 1000.0);
-        rss_peak_bytes = rss_peak_bytes.max(read_rss_bytes());
+        rss_peak_bytes = rss_peak_bytes.max(proc_status_bytes("VmRSS")?);
     }
     let total_ms = erase_start.elapsed().as_secs_f64() * 1000.0;
     erase_ms.sort_by(|a, b| a.total_cmp(b));
@@ -707,7 +741,14 @@ async fn run_distribution(
         let rank = (erase_ms.len() * per_mille).div_ceil(1000).max(1);
         erase_ms.get(rank - 1).copied().unwrap_or(0.0)
     };
-    let rss_after_bytes = read_rss_bytes();
+    let written = WriteCounters::read(temp_dir.path())?
+        .amplification_since(&erase_counters, disk_bytes_before);
+    let rss_after_bytes = proc_status_bytes("VmRSS")?;
+    let found_after = count_found(&col, &all_vecs, erase_n).await?;
+    println!(
+        "Erase AB-6: geschrieben je Bestandsbyte proc {:.2}, Geraet {:?} | auffindbar vorher {found_before}, nachher {found_after}",
+        written.proc, written.device
+    );
     println!(
         "Erase: {erase_n} Dokumente | gesamt {total_ms:.0} ms | p50 {:.1} ms | p99 {:.1} ms | RSS {} -> Spitze {} -> {} MiB",
         pct(500),
@@ -724,7 +765,19 @@ async fn run_distribution(
         total_ms,
         per_doc_p50_ms: pct(500),
         per_doc_p99_ms: pct(990),
+        disk_bytes_before,
+        written_per_disk_byte: written.proc,
+        written_per_disk_byte_device: written.device,
+        written_per_disk_byte_cgroup: written.cgroup,
+        found_before,
+        found_after,
     });
+    if found_after > 0 {
+        let error = format!("{found_after} geloeschte Dokumente sind noch auffindbar");
+        output.error = Some(error.clone());
+        write_output(&output, &out_path)?;
+        return Err(error.into());
+    }
 
     // Schließen und Wiederöffnen: Öffnungszeit, erste Anfrage, Treffer und Recall.
     col.close().await?;
@@ -764,6 +817,10 @@ async fn run_distribution(
         output.upsert_batch = Some(result);
     }
 
+    output.invalid_reasons.extend(guard.invalid_reasons()?);
+    for reason in &output.invalid_reasons {
+        println!("UNGUELTIG: {reason}");
+    }
     write_output(&output, &out_path)?;
     println!(
         "Benchmark completed successfully. Output written to `{}`.",

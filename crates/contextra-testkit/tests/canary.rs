@@ -108,3 +108,26 @@ fn unreadable_file_passes_only_when_empty() {
             .unwrap_err();
     }
 }
+
+#[test]
+fn classify_ordnet_jede_dateiart_zu() {
+    for (path, kind) in [
+        ("quarantine/000001.sst", FileKind::Quarantine),
+        ("MANIFEST", FileKind::Manifest),
+        ("MANIFEST.old", FileKind::Manifest),
+        (".MANIFEST.1.2.tmp", FileKind::Manifest),
+        ("000001.sst", FileKind::Sst),
+        ("000001.sst.tmp", FileKind::Sst),
+        ("a.wal.sealed.3", FileKind::SealedWal),
+        ("a.wal.sealed", FileKind::SealedWal),
+        ("a.wal", FileKind::Wal),
+        ("wal-0001.log", FileKind::Wal),
+        ("pending-delete.list", FileKind::PendingDelete),
+        ("erasure.journal", FileKind::Journal),
+        ("x.tmp", FileKind::Temp),
+        (".tmpAbc", FileKind::Temp),
+        ("keys/subjects.kdb", FileKind::Other),
+    ] {
+        assert_eq!(classify(std::path::Path::new(path)), kind, "{path}");
+    }
+}

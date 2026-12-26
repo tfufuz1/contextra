@@ -1,8 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+#[cfg(any(test, feature = "adaptive-ef"))]
 use std::sync::atomic::Ordering;
-
-use roaring::RoaringTreemap;
 
 use super::acorn_filtered::EpochVisitedSet;
 #[cfg(any(test, feature = "adaptive-ef"))]
@@ -49,14 +48,7 @@ impl HnswIndexCore {
         let mut ctx = view.ctx();
         ctx.prior_prepared = batch.prior_prepared;
         ctx.backlink_map = batch.backlink_map;
-        self.traverse_with_scratch(
-            &ctx,
-            view.deleted(),
-            query,
-            entry_points,
-            (ef, layer),
-            scratch,
-        )
+        self.traverse_with_scratch(&ctx, query, entry_points, (ef, layer), scratch)
     }
 
     /// Best-first search on one layer using default scratch. Takes no graph lock itself (V-04).
@@ -64,21 +56,19 @@ impl HnswIndexCore {
     pub(super) fn traverse(
         &self,
         ctx: &SearchContext<'_>,
-        deleted: &RoaringTreemap,
         query: &[f32],
         entry_points: &[usize],
         ef: usize,
         layer: usize,
     ) -> Result<Vec<Candidate>> {
         let mut scratch = TraverseScratch::default();
-        self.traverse_with_scratch(ctx, deleted, query, entry_points, (ef, layer), &mut scratch)
+        self.traverse_with_scratch(ctx, query, entry_points, (ef, layer), &mut scratch)
     }
 
     /// Best-first search on one layer with reusable scratch. Takes no graph lock itself (V-04).
     pub(super) fn traverse_with_scratch(
         &self,
         ctx: &SearchContext<'_>,
-        deleted: &RoaringTreemap,
         query: &[f32],
         entry_points: &[usize],
         (ef, layer): (usize, usize),
@@ -117,9 +107,6 @@ impl HnswIndexCore {
 
             for &neighbor_u32 in connections.iter() {
                 let neighbor = neighbor_u32 as usize;
-                if deleted.contains(neighbor as u64) {
-                    self.cold.visited_dead_nodes.fetch_add(1, Ordering::Relaxed);
-                }
                 if visited.insert(neighbor) {
                     let dist = self.resolve_dist(neighbor, query, ctx)?;
                     let is_better = match results.peek() {
@@ -226,7 +213,7 @@ impl HnswIndex {
 
         let mut filter_eps = Vec::new();
         if let Some(f) = filter {
-            let max_filter_eps = policy.max_ef.max(k) * 2;
+            let max_filter_eps = policy.max_ef.max(k).saturating_mul(2);
 
             for i in (0..view.total_nodes()).rev() {
                 if !ep.contains(&(i as _)) {
@@ -261,7 +248,7 @@ impl HnswIndex {
             crate::casting::u64_to_usize(self.inner.hot.max_layer.load(Ordering::SeqCst))?;
 
         for layer in (1..=max_layer).rev() {
-            let best = self.inner.traverse(&ctx, deleted, query, &ep, 1, layer)?;
+            let best = self.inner.traverse(&ctx, query, &ep, 1, layer)?;
             if let Some(closest) = best.first() {
                 ep = vec![closest.index];
             }
@@ -284,7 +271,7 @@ impl HnswIndex {
         let final_results = loop {
             let ef = state_machine.current_ef().max(k);
 
-            let candidates = self.inner.traverse(&ctx, deleted, query, &ep, ef, 0)?;
+            let candidates = self.inner.traverse(&ctx, query, &ep, ef, 0)?;
 
             let mut results = Vec::with_capacity(k);
 

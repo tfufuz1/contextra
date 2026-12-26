@@ -12,6 +12,7 @@ use contextra_types::{ContextraError, Result};
 struct MemVfs {
     dateien: Mutex<BTreeMap<PathBuf, Vec<u8>>>,
     schreibfehler: Mutex<bool>,
+    lesezugriffe: Mutex<usize>,
 }
 
 fn io(kind: std::io::ErrorKind) -> ContextraError {
@@ -20,6 +21,7 @@ fn io(kind: std::io::ErrorKind) -> ContextraError {
 
 impl Vfs for MemVfs {
     fn read(&self, path: &Path) -> Result<Vec<u8>> {
+        *self.lesezugriffe.lock().expect("lock") += 1;
         let d = self.dateien.lock().expect("lock");
         d.get(path)
             .cloned()
@@ -49,7 +51,10 @@ impl Vfs for MemVfs {
         Ok(self.dateien.lock().expect("lock").contains_key(path))
     }
     fn len(&self, path: &Path) -> Result<u64> {
-        Ok(self.read(path)?.len() as u64)
+        let d = self.dateien.lock().expect("lock");
+        d.get(path)
+            .map(|b| b.len() as u64)
+            .ok_or_else(|| io(std::io::ErrorKind::NotFound))
     }
     fn list_dir(&self, _path: &Path) -> Result<Vec<String>> {
         Ok(Vec::new())
@@ -102,6 +107,16 @@ fn beschaedigte_datei_wird_nicht_still_ersetzt() {
         vfs.read(&dir.join("install.key")).expect("Datei"),
         b"zu kurz"
     );
+}
+
+#[test]
+fn zu_grosse_datei_wird_vor_dem_lesen_abgelehnt() {
+    let vfs = MemVfs::default();
+    let dir = Path::new("/store");
+    vfs.write_atomic_private(&dir.join("install.key"), &[7; 4096])
+        .expect("setup");
+    assert!(InstallKey::load_or_create(&vfs, dir).is_err());
+    assert_eq!(*vfs.lesezugriffe.lock().expect("lock"), 0);
 }
 
 #[test]

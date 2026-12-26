@@ -16,6 +16,7 @@
 
 use crate::error::{IngestError, LimitKind};
 use crate::extractor::ResourceBudget;
+use std::collections::BTreeMap;
 use std::io::Cursor;
 use zip::ZipArchive;
 
@@ -27,6 +28,9 @@ const RATIO_FLOOR_BYTES: u64 = 6 << 20;
 #[derive(Debug)]
 pub struct SafeArchive<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
+    /// Normierter Name auf den ersten Eintrag dieses Namens. Aus dem Verzeichnis, ohne den
+    /// Eintrag zu öffnen: Ein verschlüsselter Eintrag ist vorhanden, nicht fehlend.
+    entries: BTreeMap<String, usize>,
 }
 
 impl<'a> SafeArchive<'a> {
@@ -48,7 +52,14 @@ impl<'a> SafeArchive<'a> {
             });
         }
 
-        Ok(Self { archive })
+        let mut entries = BTreeMap::new();
+        for index in 0..archive.len() {
+            if let Some(Ok(name)) = archive.name_for_index(index) {
+                entries.entry(entry_key(&name)).or_insert(index);
+            }
+        }
+
+        Ok(Self { archive, entries })
     }
 
     /// Reads raw bytes for a file entry matching `name` (case-insensitive / path normalized).
@@ -65,30 +76,13 @@ impl<'a> SafeArchive<'a> {
             });
         }
 
-        let normalized_target = name.replace('\\', "/");
-        let mut target_index = None;
-
-        for idx in 0..self.archive.len() {
-            if let Ok(Ok(entry_name)) = self
-                .archive
-                .by_index(idx)
-                .map(|f| f.name().map(|n| n.replace('\\', "/")))
-            {
-                if entry_name.eq_ignore_ascii_case(&normalized_target)
-                    || entry_name
-                        .trim_start_matches('/')
-                        .eq_ignore_ascii_case(&normalized_target)
-                {
-                    target_index = Some(idx);
-                    break;
-                }
-            }
-        }
-
-        let index = target_index.ok_or_else(|| IngestError::Corrupt {
-            format: None,
-            detail: format!("Archiv-Eintrag nicht gefunden: {name}"),
-        })?;
+        let index = *self
+            .entries
+            .get(&entry_key(name))
+            .ok_or_else(|| IngestError::Corrupt {
+                format: None,
+                detail: format!("Archiv-Eintrag nicht gefunden: {name}"),
+            })?;
 
         let mut file = self
             .archive
@@ -132,24 +126,15 @@ impl<'a> SafeArchive<'a> {
 
     /// Checks if an entry exists in the archive.
     pub fn has_entry(&mut self, name: &str) -> bool {
-        let normalized_target = name.replace('\\', "/");
-        for idx in 0..self.archive.len() {
-            if let Ok(Ok(entry_name)) = self
-                .archive
-                .by_index(idx)
-                .map(|f| f.name().map(|n| n.replace('\\', "/")))
-            {
-                if entry_name.eq_ignore_ascii_case(&normalized_target)
-                    || entry_name
-                        .trim_start_matches('/')
-                        .eq_ignore_ascii_case(&normalized_target)
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        self.entries.contains_key(&entry_key(name))
     }
+}
+
+/// OPC-Namen sind unabhängig von Groß-/Kleinschreibung, Trennzeichen und führendem `/`.
+fn entry_key(name: &str) -> String {
+    name.replace('\\', "/")
+        .trim_start_matches('/')
+        .to_ascii_lowercase()
 }
 
 /// `zip` bricht ab, sobald ein Eintrag mehr liefert, als sein Kopf angibt. Das ist eine

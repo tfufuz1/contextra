@@ -14,6 +14,9 @@ import zipfile
 from pathlib import Path
 from typing import Tuple
 
+# Ohne Grenze hinge der MCP-Client an einer stummen Verbindung.
+NETWORK_TIMEOUT_SECONDS = 60
+
 def get_target_triple() -> Tuple[str, str]:
     """
     Detect system and machine architecture to return (target_triple, archive_extension).
@@ -116,7 +119,7 @@ def download_release_binary(version: str) -> Path:
     sys.stderr.flush()
 
     req = urllib.request.Request(checksums_url, headers=headers)
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=NETWORK_TIMEOUT_SECONDS) as resp:
         if not resp.geturl().startswith("https://"):
             raise ValueError("Insecure HTTP redirect detected during SHA256SUMS download.")
         checksum_content = resp.read().decode("utf-8")
@@ -148,7 +151,7 @@ def download_release_binary(version: str) -> Path:
     with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tmp_file:
         tmp_path = Path(tmp_file.name)
         try:
-            with urllib.request.urlopen(req) as resp:
+            with urllib.request.urlopen(req, timeout=NETWORK_TIMEOUT_SECONDS) as resp:
                 if not resp.geturl().startswith("https://"):
                     raise ValueError("Insecure HTTP redirect detected during archive download.")
                 while True:
@@ -186,8 +189,7 @@ def download_release_binary(version: str) -> Path:
                         f = tar.extractfile(member)
                         if f is None:
                             raise RuntimeError(f"Could not read member {member.name} from tar archive.")
-                        with open(target_bin_path, "wb") as out_f:
-                            shutil_copyfile(f, out_f)
+                        install_binary(f, target_bin_path)
                         extracted = True
                         break
         elif ext == "zip":
@@ -196,8 +198,8 @@ def download_release_binary(version: str) -> Path:
                     validate_archive_member(info.filename)
                     info_basename = os.path.basename(info.filename)
                     if info_basename == target_bin_name:
-                        with zf.open(info) as f, open(target_bin_path, "wb") as out_f:
-                            shutil_copyfile(f, out_f)
+                        with zf.open(info) as f:
+                            install_binary(f, target_bin_path)
                         extracted = True
                         break
 
@@ -206,9 +208,6 @@ def download_release_binary(version: str) -> Path:
                 f"Binary '{target_bin_name}' was not found inside downloaded archive '{archive_filename}'."
             )
 
-        if platform.system() != "Windows":
-            os.chmod(target_bin_path, 0o755)
-
         sys.stderr.write(f"[contextra-mcp] Successfully installed binary to {target_bin_path}\n")
         sys.stderr.flush()
         return target_bin_path
@@ -216,6 +215,23 @@ def download_release_binary(version: str) -> Path:
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
+
+def install_binary(src, target: Path) -> None:
+    """
+    Write the binary next to the target and rename it into place, so that a
+    concurrent or interrupted run never sees a truncated executable.
+    """
+    fd, part_name = tempfile.mkstemp(dir=target.parent, suffix=".part")
+    part = Path(part_name)
+    try:
+        with os.fdopen(fd, "wb") as out_f:
+            shutil_copyfile(src, out_f)
+        if platform.system() != "Windows":
+            os.chmod(part, 0o755)
+        os.replace(part, target)
+    finally:
+        if part.exists():
+            part.unlink()
 
 def shutil_copyfile(src, dst):
     """Helper to copy byte stream from src file-like object to dst file-like object."""
