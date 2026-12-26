@@ -14,6 +14,12 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | `B-103` | P2 | Rest der Store-Kern-Typen: `SegmentId`, `SourceId`, `ByteLen`, `Lsn` erst mit benanntem Aufrufer anlegen; `ExpectedVersion`/`EraseStage` in `contextra-engine` durch die Typen hier ersetzen (`B-105`). | `B-105` | `D-207`, `D-209`, `D-211` | Soll |
 | `B-105` | P2 | Engine übernimmt `contextra_types::{EraseStage, ExpectedVersion}` und streicht die eigenen: `erasure/mod.rs` (`EraseStage`, JSON bleibt gleich; `match` braucht `CryptoErased`), `commit/mod.rs` (`ExpectedVersion::Exactly(u64)` wird `Exactly(KeyVersion)`, `0` an der Eingabe als `InvalidInput` ablehnen). | — | `D-101`, `D-201` | Statisch geprüft |
 | `B-108` | P3 | `src/budget.rs` an `D-186` Nr. 1 angleichen: `DegradedSignal` ist nicht `#[non_exhaustive]`, `Graph` und `IndexCatchingUp` fehlen; `SearchBudget` hat weder `signal_expired` noch `cancel()`. Die Engine rechnet die Signalgrenze deshalb selbst (`search/deadline.rs`). | — | `D-186` | Statisch geprüft |
+| `B-109` | P2 | `From<ErasureError>` (`src/erasure.rs`) macht jeden `Layer`-Fehler zu `Internal("erasure layer failed")`: Layer-Name und `LayerErrorKind` gehen verloren, ein Scope-Verstoß zählt nicht als `PolicyViolation`. | — | `D-208`, `R-6` | Statisch geprüft |
+| `B-110` | P2 | `Debug` von `FilterExpr`, `Embedding`, `Entity` und `Edge` druckt Vergleichswerte, Vektoren, Namen und Attribute in Protokolle und Panikmeldungen. | — | `D-119` | Statisch geprüft |
+| `B-111` | P2 | `ProfileId` leitet `Deserialize` ungeprüft ab: `99` wird angenommen und von `DeploymentProfile::from` still als `Regulated` gelesen (`src/profile.rs`). | — | `D-192` | Statisch geprüft |
+| `B-112` | P3 | Grenzwerte: `ContextChunk::combined_token_count` kann überlaufen (Panic im Debug-Bau); `TokenBudget::effective_limit` und `ResourceTracker::has_memory_capacity` rechnen mit sättigender Multiplikation falsch; `ResourceTracker::consume_memory` nimmt bei Limit `u64::MAX` einen Überlauf an; `TokenBudget::reserve` meldet ein erschöpftes Budget als `Internal`. | — | `R-9` | Statisch geprüft |
+| `B-113` | P3 | `WorkflowState::graph_hash`: die Hex-Deserialisierung nimmt `+5` als Byte an (`u8::from_str_radix` erlaubt ein Vorzeichen). | — | — | Statisch geprüft |
+| `B-114` | P3 | Ohne Bench: `DistanceMetric::compute`, `Embedding::normalize`, `DetMap`-Zugriff, `EraseTarget::target_hash`, `TokenBudget::reserve`. | — | — | Statisch geprüft |
 
 ## Spezifikationen
 
