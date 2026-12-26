@@ -19,7 +19,8 @@ use std::io::{Seek, SeekFrom, Write};
 use contextra_sys::write_all_durable;
 #[cfg(unix)]
 use contextra_sys::{
-    fadvise_dontneed, open_direct_readonly, pread_aligned, AlignedBuffer, IO_ALIGN,
+    fadvise_dontneed, open_direct_readonly, pread_aligned, pread_aligned_slice, AlignedBuffer,
+    IO_ALIGN,
 };
 
 fn validated_data_dir() -> std::path::PathBuf {
@@ -149,8 +150,28 @@ fn bench_direct_io_vs_buffered(c: &mut Criterion) {
             })
         });
 
+        // Lesepfad versiegelter SSTables (`B-217`): je Block ein neuer Puffer und ein Lesen.
+        const BLOCK: usize = 16 * IO_ALIGN;
+        group.bench_function("aligned_alloc_zeroed_64k", |b| {
+            b.iter(|| AlignedBuffer::new_zeroed(black_box(BLOCK)).expect("aligned 64k buffer"))
+        });
+
         // 2. O_DIRECT + AlignedBuffer (nur wenn das Dateisystem O_DIRECT unterstützt)
-        if let Ok(direct_file) = open_direct_readonly(&file_path) {
+        let direct = open_direct_readonly(&file_path);
+        if let Err(e) = &direct {
+            eprintln!("direct_io_m5: O_DIRECT nicht verfügbar, o_direct_* nicht gemessen: {e}");
+        }
+        if let Ok(direct_file) = direct {
+            group.bench_function("o_direct_alloc_slice_read_64k", |b| {
+                b.iter(|| {
+                    let mut block = AlignedBuffer::new_zeroed(BLOCK).expect("aligned 64k buffer");
+                    let n = pread_aligned_slice(&direct_file, 0, &mut block, 0, BLOCK)
+                        .expect("o_direct pread_aligned_slice");
+                    assert_eq!(n, BLOCK);
+                    black_box(block[0]);
+                })
+            });
+
             let mut aligned = AlignedBuffer::new_zeroed(IO_ALIGN).expect("aligned 4k buffer");
 
             group.bench_function("o_direct_point_read_4k", |b| {
