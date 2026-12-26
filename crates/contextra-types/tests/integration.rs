@@ -2,6 +2,8 @@
 #![cfg(not(loom))]
 #![allow(dead_code, unused_imports)]
 
+#[path = "abdeckung_suite.rs"]
+mod abdeckung_suite;
 #[path = "campaign_r4_r10_oracle.rs"]
 mod campaign_r4_r10_oracle;
 #[path = "codec_suite.rs"]
@@ -20,6 +22,8 @@ mod error_dto_and_schema_suite;
 mod filter_expressions_suite;
 #[path = "golden_bytes_suite.rs"]
 mod golden_bytes_suite;
+#[path = "grenzen_und_redaktion_suite.rs"]
+mod grenzen_und_redaktion_suite;
 #[path = "importance_decay_suite.rs"]
 mod importance_decay_suite;
 #[path = "invariants_b17_b19_suite.rs"]

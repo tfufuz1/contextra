@@ -20,7 +20,7 @@ python3 tools/ctx.py kontext --crate contextra-types --ebene voll --tests --out 
 - **Klasse:** Klasse B (Fundament des Storage-Bundles)
 - **Sicherheits-Invariante:** `#![forbid(unsafe_code)]`
 - **Abhängigkeiten:** Keine internen Workspace-Abhängigkeiten (`may_depend_on = []`).
-  - Externe Dependencies: `thiserror`, `serde`, `serde_json`, `bincode`, `ahash`, `blake3`, `sha2`, `bytes` (dev: `proptest`, `criterion`).
+  - Externe Dependencies: `thiserror`, `serde`, `serde_json`, `twox-hash`, `crc32fast`, `blake3` (dev: `proptest`, `criterion`).
 - **Features:** keine (`default = []`). `DocId` ist `u64` (`D-206`).
 - **Determinismus:** Keine Systemzeit (`SystemTime::now`), kein Thread-Zufall (`thread_rng`), keine I/O-Operationen.
 - **Zero-Panic:** Panics und unvollständige Fehlerbehandlung in Konstruktoren und Konvertierungen sind eliminiert.
