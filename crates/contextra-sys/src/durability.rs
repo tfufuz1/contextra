@@ -10,8 +10,6 @@
 use std::fs::File;
 use std::io::{Result as IoResult, Write};
 
-use crate::error::Error;
-
 /// Fehlerinjektion je Thread (F-7): parallel laufende Tests sehen nichts davon.
 #[cfg(test)]
 pub(crate) mod fault_injection {
@@ -43,22 +41,17 @@ pub(crate) mod fault_injection {
 }
 
 /// Synchronisiert `file`; mit `metadata_changed` auch die Metadaten (`sync_all`), sonst nur das
-/// zum Lesen Nötige (`sync_data`). Ein Fehler mit Betriebssystem-Code wird zu
-/// [`Error::SyncFailed`].
+/// zum Lesen Nötige (`sync_data`). Der Fehler trägt den Code des Betriebssystems.
 pub(crate) fn durable_flush_file(file: &File, metadata_changed: bool) -> IoResult<()> {
     #[cfg(test)]
     if let Some(errno) = fault_injection::should_fail_fsync() {
-        return Err(Error::SyncFailed(errno).into());
+        return Err(std::io::Error::from_raw_os_error(errno));
     }
-    let ergebnis = if metadata_changed {
+    if metadata_changed {
         file.sync_all()
     } else {
         file.sync_data()
-    };
-    ergebnis.map_err(|e| match e.raw_os_error() {
-        Some(errno) => Error::SyncFailed(errno).into(),
-        None => e,
-    })
+    }
 }
 
 /// Schreibt `buf` vollständig in `file` und macht Inhalt und Länge mit `fdatasync` (bzw. der
@@ -77,97 +70,30 @@ pub fn write_all_durable(file: &mut File, buf: &[u8]) -> IoResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs::OpenOptions;
-    use std::io::Read;
 
     #[test]
     #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
-    fn test_write_all_durable_and_flush_file() -> IoResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let file_path = temp_dir.join(format!(
-            "contextra_sys_durability_test_{}.bin",
-            std::process::id()
-        ));
-
-        {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&file_path)?;
-
-            write_all_durable(&mut file, b"contextra durability payload")?;
-            durable_flush_file(&file, false)?;
-            durable_flush_file(&file, true)?;
-        }
-
-        {
-            let mut file = File::open(&file_path)?;
-            let mut content = Vec::new();
-            file.read_to_end(&mut content)?;
-            assert_eq!(&content[..], b"contextra durability payload");
-        }
-
-        let _ = std::fs::remove_file(file_path);
-        Ok(())
+    fn write_all_durable_schreibt_vollstaendig() {
+        let dir = tempfile::tempdir().unwrap();
+        let pfad = dir.path().join("daten");
+        let mut file = File::create(&pfad).unwrap();
+        let daten = vec![0x37u8; 64 * 1024];
+        write_all_durable(&mut file, &daten).unwrap();
+        write_all_durable(&mut file, &[]).unwrap();
+        durable_flush_file(&file, true).unwrap();
+        assert_eq!(std::fs::read(&pfad).unwrap(), daten);
     }
 
+    /// Scheitert schon das Schreiben, meldet die Funktion diesen Fehler.
     #[test]
-    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
-    fn test_durable_flush_file_metadata_variations() -> IoResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let file_path = temp_dir.join(format!(
-            "contextra_sys_durability_meta_{}.bin",
-            std::process::id()
-        ));
-
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&file_path)?;
-
-        write_all_durable(&mut file, b"metadata variation test")?;
-        durable_flush_file(&file, false)?;
-        durable_flush_file(&file, true)?;
-
-        let _ = std::fs::remove_file(file_path);
-        Ok(())
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
-    fn test_write_all_durable_empty_buffer() -> IoResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let file_path = temp_dir.join(format!(
-            "contextra_sys_empty_test_{}.bin",
-            std::process::id()
-        ));
-
-        let mut file = File::create(&file_path)?;
-        write_all_durable(&mut file, &[])?;
-        durable_flush_file(&file, false)?;
-
-        let _ = std::fs::remove_file(file_path);
-        Ok(())
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
-    fn test_write_all_durable_chunked() -> IoResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let file_path = temp_dir.join(format!(
-            "contextra_sys_chunk_test_{}.bin",
-            std::process::id()
-        ));
-
-        let mut file = File::create(&file_path)?;
-        let data = vec![0x37u8; 64 * 1024];
-        write_all_durable(&mut file, &data)?;
-        durable_flush_file(&file, true)?;
-
-        let _ = std::fs::remove_file(file_path);
-        Ok(())
+    #[cfg_attr(miri, ignore = "Dateisystemzugriff")]
+    fn schreibfehler_wird_gemeldet() {
+        let dir = tempfile::tempdir().unwrap();
+        let pfad = dir.path().join("nur_lesen");
+        std::fs::write(&pfad, b"alt").unwrap();
+        let mut file = File::open(&pfad).unwrap();
+        assert!(write_all_durable(&mut file, b"neu").is_err());
+        assert_eq!(std::fs::read(&pfad).unwrap(), b"alt");
     }
 
     /// F-7: Eine Injektion darf parallel laufende Tests nicht treffen.

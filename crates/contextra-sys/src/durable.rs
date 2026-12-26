@@ -121,6 +121,20 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(miri, ignore = "requires OS fsync/fdatasync")]
+    fn datei_sync_reicht_fehler_des_systems_weiter() {
+        let datei = tempfile::tempfile().unwrap();
+        sync_file_all(&datei).unwrap();
+        sync_file_data(&datei).unwrap();
+        // Eine Pipe lässt sich nicht synchronisieren.
+        let (leser, _schreiber) = io::pipe().unwrap();
+        let pipe = File::from(std::os::fd::OwnedFd::from(leser));
+        for fehler in [sync_file_all(&pipe), sync_file_data(&pipe)] {
+            assert_eq!(fehler.unwrap_err().raw_os_error(), Some(libc::EINVAL));
+        }
+    }
+
+    #[test]
     #[cfg_attr(miri, ignore = "requires OS syncfs")]
     fn syncfs_nur_auf_verzeichnissen() {
         let d = tempfile::tempdir().unwrap();

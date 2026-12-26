@@ -165,6 +165,9 @@ mod tests {
         assert!(parse_boot_id_uuid("").is_err());
         assert!(parse_boot_id_uuid("550e8400-e29b-41d4-a716-44665544000z").is_err());
         assert!(parse_boot_id_uuid("550e8400xe29b-41d4-a716-446655440000").is_err());
+        // Ungültige erste Ziffer eines Paars und überzählige Bindestriche.
+        assert!(parse_boot_id_uuid("z50e8400-e29b-41d4-a716-446655440000").is_err());
+        assert!(parse_boot_id_uuid("550e8400-e29b-41d4-a716-4466554400--").is_err());
     }
 
     #[test]

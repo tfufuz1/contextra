@@ -64,3 +64,31 @@ impl From<Error> for std::io::Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::ErrorKind;
+
+    #[test]
+    fn jede_variante_behaelt_ihre_fehlerklasse_als_io_fehler() {
+        let als_io = std::io::Error::from;
+        for (fehler, art) in [
+            (
+                Error::PermissionDenied("x".into()),
+                ErrorKind::PermissionDenied,
+            ),
+            (Error::InvalidInput("x".into()), ErrorKind::InvalidInput),
+            (Error::Unsupported("x"), ErrorKind::Unsupported),
+            (
+                Error::AlreadyLocked { path: "p".into() },
+                ErrorKind::WouldBlock,
+            ),
+            (Error::Io(ErrorKind::NotFound.into()), ErrorKind::NotFound),
+        ] {
+            let text = fehler.to_string();
+            assert_eq!(als_io(fehler).kind(), art, "{text}");
+        }
+        assert_eq!(als_io(Error::SyncFailed(5)).raw_os_error(), Some(5));
+    }
+}

@@ -267,6 +267,54 @@ mod tests {
         assert_eq!(a.snapshot().peak, 0);
     }
 
+    /// Lehnt jede Anforderung ab.
+    struct Voll;
+
+    // SAFETY: Liefert nur Nullzeiger, was `GlobalAlloc` als Ablehnung vorsieht; `dealloc` wird
+    // deshalb nie mit einem eigenen Zeiger aufgerufen und tut nichts.
+    unsafe impl GlobalAlloc for Voll {
+        // SAFETY: Ohne Vorbedingungen.
+        unsafe fn alloc(&self, _: Layout) -> *mut u8 {
+            std::ptr::null_mut()
+        }
+        // SAFETY: Ohne Vorbedingungen.
+        unsafe fn dealloc(&self, _: *mut u8, _: Layout) {}
+    }
+
+    #[test]
+    fn abgelehnte_anforderungen_zaehlen_nicht() {
+        let a = CountingAlloc::new(Voll);
+        let t = ThreadCountingAlloc::new(Voll);
+        let l = Layout::new::<u64>();
+        let vorher = thread_snapshot();
+        // SAFETY: Layout mit Größe > 0; `Voll` liefert null, es gibt nichts freizugeben.
+        unsafe {
+            assert!(a.alloc(l).is_null() && a.alloc_zeroed(l).is_null());
+            assert!(t.alloc(l).is_null() && t.alloc_zeroed(l).is_null());
+        }
+        let s = a.snapshot();
+        assert_eq!((s.live, s.peak, s.allocs), (0, 0, 0));
+        assert_eq!(thread_snapshot(), vorher);
+    }
+
+    #[test]
+    fn verkleinern_senkt_die_lebenden_bytes() {
+        let a = CountingAlloc::new(System);
+        let gross = Layout::new::<[u64; 64]>();
+        let klein = Layout::new::<[u64; 8]>();
+        // SAFETY: Layout mit Größe > 0; der Zeiger geht unten an denselben Allokator.
+        let p = unsafe { a.alloc_zeroed(gross) };
+        assert!(!p.is_null());
+        // SAFETY: `p` stammt aus `a` mit Layout `gross`, neue Größe > 0.
+        let p = unsafe { a.realloc(p, gross, klein.size()) };
+        assert!(!p.is_null());
+        let s = a.snapshot();
+        assert_eq!((s.live, s.peak, s.allocs), (64, 512, 2));
+        // SAFETY: `p` stammt aus `a.realloc` und hat jetzt das Layout `klein`.
+        unsafe { a.dealloc(p, klein) };
+        assert_eq!(a.snapshot().live, 0);
+    }
+
     #[test]
     fn zaehlt_je_thread_anforderungen_freigaben_und_bytes() {
         let a = ThreadCountingAlloc::new(System);
