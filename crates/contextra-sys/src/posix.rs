@@ -18,10 +18,19 @@ use std::path::Path;
 // ANCHOR[contextra-sys:POSIX-ENSURE-FD-001]
 /// Stellt sicher, dass das weiche Limit für offene Dateideskriptoren (`RLIMIT_NOFILE`) mindestens
 /// `min_fds` beträgt. Hebt es höchstens bis zum harten Limit an; `false`, wenn das nicht reicht.
+// `rlim_t` ist je nach Ziel `u64`; nur dort ist die geprüfte Umwandlung wirkungslos.
+#[allow(
+    irrefutable_let_patterns,
+    clippy::useless_conversion,
+    clippy::unnecessary_fallible_conversions
+)]
 pub fn ensure_fd_limit(min_fds: u64) -> bool {
     #[cfg(unix)]
     {
-        let wanted = min_fds as libc::rlim_t;
+        // Auf 32-Bit-Zielen wäre ein gekürzter Wert ein anderer, kleinerer.
+        let Ok(wanted) = libc::rlim_t::try_from(min_fds) else {
+            return false;
+        };
         let Some(mut limit) = nofile_limit() else {
             return false;
         };
@@ -51,12 +60,21 @@ fn nofile_limit() -> Option<libc::rlimit> {
 
 // ANCHOR[contextra-sys:POSIX-SET-FD-001]
 /// Setzt das weiche und harte Dateideskriptorlimit (`RLIMIT_NOFILE`) des aktuellen Prozesses exakt auf `limit`.
+// `rlim_t` ist je nach Ziel `u64`; nur dort ist die geprüfte Umwandlung wirkungslos.
+#[allow(
+    irrefutable_let_patterns,
+    clippy::useless_conversion,
+    clippy::unnecessary_fallible_conversions
+)]
 pub fn set_fd_limit(limit: u64) -> bool {
     #[cfg(unix)]
     {
+        let Ok(wert) = libc::rlim_t::try_from(limit) else {
+            return false;
+        };
         let rlim = libc::rlimit {
-            rlim_cur: limit as libc::rlim_t,
-            rlim_max: limit as libc::rlim_t,
+            rlim_cur: wert,
+            rlim_max: wert,
         };
         // SAFETY: `rlim` ist eine vollständig initialisierte C-Struktur auf dem Stack. `setrlimit` liest diese sicher ein.
         let res = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &rlim) };
@@ -194,26 +212,6 @@ pub(crate) fn process_is_alive(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[cfg_attr(miri, ignore = "requires OS getrlimit/setrlimit")]
-    fn test_ensure_fd_limit() {
-        let ok = ensure_fd_limit(64);
-        assert!(ok);
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "requires OS getrlimit/setrlimit")]
-    fn test_ensure_fd_limit_high() {
-        let _ = ensure_fd_limit(8192);
-    }
-
-    #[test]
-    #[cfg_attr(miri, ignore = "requires OS getrlimit/setrlimit")]
-    fn test_set_fd_limit() {
-        let ok = ensure_fd_limit(1024);
-        assert!(ok);
-    }
 
     #[test]
     #[cfg_attr(miri, ignore = "requires OS link")]

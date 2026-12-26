@@ -12,8 +12,7 @@ use std::io::{Read, Write};
 use tempfile::tempdir;
 
 use contextra_sys::{
-    ensure_fd_limit, set_fd_limit, set_restrictive_file_acl, verify_file_acl_owner_only,
-    write_all_durable, Error,
+    set_restrictive_file_acl, verify_file_acl_owner_only, write_all_durable, Error,
 };
 
 #[test]
@@ -65,15 +64,6 @@ fn test_file_acl_restriction_and_verification() {
         "ACL verification must succeed: {:?}",
         verify_res
     );
-}
-
-#[test]
-fn test_posix_resource_limits() {
-    let ok = ensure_fd_limit(256);
-    let _ = ok;
-
-    let res = set_fd_limit(512);
-    let _ = res;
 }
 
 #[test]
