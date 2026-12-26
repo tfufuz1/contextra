@@ -49,12 +49,14 @@ pub use contextra_engine::{
 };
 pub use contextra_engine::{
     BulkOutcome, CallbackKeyProvider, ChunkRecord, CollectionHandle, CredentialFileProvider,
-    DegradePolicy, DegradedSignal, DocumentManifest, DocumentWrite, DurabilityMode, EraseOutcome,
-    EraseStage, EraseTarget, ErasureConfig, ExpectedVersion, ExplainResponse, HydratedHit,
-    IngestChunk, KeyProvider, KeyResolveContext, KeyVersion, LoadedDocument, ManifestSource,
-    MetadataScalar, PassphraseProvider, Principal, RecallContext, RecallEvidence, RecallOptions,
-    RecordFlags, SameDevicePolicy, ScopeOpts, SearchQuery, SearchResponse, SecretString,
-    WriteOutcome,
+    DegradePolicy, DegradedSignal, DeletionProofInput, DeletionProofV4, DocumentManifest,
+    DocumentWrite, DurabilityMode, EraseOutcome, EraseStage, EraseTarget, ErasureConfig,
+    ExpectedVersion, ExplainResponse, HydratedHit, IngestChunk, KeyProvider, KeyResolveContext,
+    KeyVersion, LoadedDocument, ManifestSource, MetadataScalar, PassphraseProvider, Principal,
+    ProofException, RecallContext, RecallEvidence, RecallOptions, RecordFlags, SameDevicePolicy,
+    ScopeOpts, SearchQuery, SearchResponse, SecretString, WriteOutcome, DELETION_PROOF_VERSION,
+    GUARANTEE_CRYPTO_ERASED, GUARANTEE_GATED, GUARANTEE_HW_ROOT_BACKED, GUARANTEE_PURGED,
+    GUARANTEE_RESTRICTED_LEGAL_HOLD,
 };
 pub use contextra_engine::{
     CascadeOutcome, ChunkRelations, PathQuery, Relation, RelationHit, RelationPath, RelationScope,
@@ -68,9 +70,9 @@ pub use contextra_types::{
     ErasureReason, ErrorClass, TenantId,
 };
 pub use erase::{
-    erase_preview, hardlinked_files, scan_bytes, unix_timestamp_s, BatchEraseReport,
-    ByteScanReport, DiskCheck, EraseReport, EraseSelection, NotCheckable, SourceEraseOptions,
-    SourceErasure, VerifyReport,
+    deletion_proof, erase_preview, hardlinked_files, proof_verifying_key, scan_bytes, store_id,
+    unix_timestamp_s, verify_deletion_proof, BatchEraseReport, ByteScanReport, DiskCheck,
+    EraseReport, EraseSelection, NotCheckable, SourceEraseOptions, SourceErasure, VerifyReport,
 };
 pub use ingest::{chunk_text, FileWarning, IngestReport, SkippedFile, CHUNKER_VERSION};
 pub use provider::ProviderStatus;
@@ -104,6 +106,11 @@ pub struct DoctorReport {
     pub oldest_retired_at_ms: Option<u64>,
     /// Davon ohne bekanntes Alter; sie gelten als fällig.
     pub retired_age_unknown: u64,
+    /// Eindeutige 16-Byte-Kennung des Stores aus dem `MANIFEST` (`AP5`).
+    pub store_id: [u8; 16],
+    /// Öffentlicher Ed25519-Prüfschlüssel für [`DeletionProofV4`] bei verschlüsseltem
+    /// v2-Store (`None` bei unverschlüsseltem Store oder `keys.hdr` v1).
+    pub proof_verifying_key: Option<[u8; 32]>,
 }
 
 impl DoctorReport {
@@ -123,7 +130,7 @@ impl DoctorReport {
 
 /// Geöffnete Contextra-Instanz.
 pub struct Contextra {
-    engine: Engine,
+    pub(crate) engine: Engine,
     tenant: TenantId,
     provider: ProviderStatus,
     data_dir: PathBuf,
@@ -429,10 +436,18 @@ impl Contextra {
         }
         let wal = wal_inspect(&self.data_dir)?;
         let retired = self.retired_backlog().await?;
+        let store_id = self.engine.store_id();
+        let proof_verifying_key = match self.engine.proof_verifying_key().await {
+            Ok(vk) => Some(vk),
+            Err(ContextraError::CapabilityUnsupported(_)) => None,
+            Err(e) => return Err(e),
+        };
         Ok(DoctorReport {
             retired_records: retired.records,
             oldest_retired_at_ms: retired.oldest_unix_ms,
             retired_age_unknown: retired.unknown_age,
+            store_id,
+            proof_verifying_key,
             collections,
             provider_ready: self.provider.ready().is_some(),
             provider_unreachable: matches!(self.provider, ProviderStatus::Unreachable(_)),

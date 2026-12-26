@@ -1389,6 +1389,7 @@ impl CollectionHandle {
             exceptions: Vec::new(),
             exceptions_unknown: false,
             derived_kept: 0,
+            crypto_erased: false,
         })
     }
 

@@ -10,7 +10,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-851` | P2 | Rest von CLI-Löschbefehl und Nachweis (`SPEC §9.3`): `verify-proof <datei> --pubkey <datei>` (1.0, nutzt `EXIT_PROOF_INVALID = 8`) und `export`/`import` (HPKE, 1.0). Erledigt (`AP7`): `delete` = logisches Retire (`Retired`), `--stage crypto-erased` (+ `crypto_erased`), `EXIT_PROOF_INVALID = 8`, `erase_exit` = `EXIT_POLICY` (`10`) bei `Restricted`, globales `--profile` / `CONTEXTRA_PROFILE`. | `B-301`, `B-302` | `D-203` | Teilweise verifiziert |
+| `B-851` | P2 | Rest von CLI-Löschbefehl und Nachweis (`SPEC §9.3`): `export`/`import` (HPKE, 1.0). Erledigt (`AP5`/`AP7`): `verify-proof <datei> --pubkey <pfad-oder-hex> --store-id <hex> [--json]` (`EXIT_PROOF_INVALID = 8`), `--proof-out` bei `verify-erased`, `store_id`/`proof_verifying_key` in `doctor`, `delete` = logisches Retire (`Retired`), `--stage crypto-erased` (+ `crypto_erased`), `erase_exit` = `EXIT_POLICY` (`10`) bei `Restricted`, globales `--profile` / `CONTEXTRA_PROFILE`. | `B-301`, `B-302` | `D-203` | Soll |
 | `B-852` | P2 | `contextra doctor` um Linux-Hardware-Prüfungen (`/proc/mounts` `barrier=1`/`data=ordered`, `/sys/block/<dev>/queue/fua`, NVMe-VWC, `fsync`-Latenzprobe `< 20 µs`, RTC-/NTS-Prüfung in `Regulated`) erweitern. | `B-203` | `D-201`, `D-203` | Soll |
 | `B-857` | P3 | Schlüssel auf unverschlüsseltem Bestand meldet der Store als `UnsupportedStoreVersion` „verschlüsselter Store ohne keys.hdr“ (`contextra-store/src/lsm/recovery.rs:preflight`), was in die Irre führt. CLI/MCP ergänzen nur einen Hinweis (`contextra-mcp/src/key_source.rs:explain_open_error`). | `store` | Audit F4 | Statisch geprüft |
 | `B-39c` | P4 | Unterkommando `wal repair`. | — | `D-171` | Soll |
@@ -21,7 +21,7 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ### `B-851`: Eindeutige CLI-Semantik & Exit-Codes (`SPEC §9.3`)
 
 - **Zieldateien:** `src/lib.rs`, `src/commands.rs`, `src/error.rs`.
-- **Verbindliche Exit-Codes:** Tabelle in `SPEC §9.3` und `README.md` (`D-230`, `B-861` erledigt 2026-12-24; `EXIT_PROOF_INVALID = 8` und `Restricted` → `EXIT_POLICY = 10` erledigt in `AP7`); offen sind `verify-proof` und `export`/`import`.
+- **Verbindliche Exit-Codes:** Tabelle in `SPEC §9.3` und `README.md` (`D-230`, `B-861` erledigt 2026-12-24; `EXIT_PROOF_INVALID = 8`, `verify-proof`, `--proof-out`, `Restricted` → `EXIT_POLICY = 10` erledigt in `AP5`/`AP7`); offen ist `export`/`import`.
 - **Erledigt (`AP7`):** `delete` löscht nur noch logisch (`Retired`), `--stage` akzeptiert `crypto-erased` und `crypto_erased`, globales `--profile micro|edge|standard|regulated` + `CONTEXTRA_PROFILE` steuert `builder.with_profile`, `enforce_deadline`, `doctor_exit` (24 h in `Regulated`) und `McpServer::with_purge_deadline`.
 
 ### `B-39c`: `wal repair`

@@ -1090,3 +1090,120 @@ async fn verschluesselter_store_fuehrt_die_quelle_unter_einem_mac() {
     assert_eq!(verify.stage, Some(EraseStage::Purged), "{verify:?}");
     db.close().await.unwrap();
 }
+
+/// `AP5`: Die freien Fassadenfunktionen `store_id`, `proof_verifying_key`, `deletion_proof`
+/// und `verify_deletion_proof` liefern und prüfen den signierten `DeletionProofV4` auch
+/// extern ohne geöffnete Datenbank (`I-FAS-2`-konform).
+#[tokio::test]
+async fn ap5_fassade_beleg_und_externes_verify_deletion_proof() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("beleg_quelle.txt");
+    std::fs::write(&datei, format!("Vertraulicher Inhalt mit {CANARY}")).unwrap();
+    let quelle = datei.to_str().unwrap();
+
+    let db = contextra::builder(data.path())
+        .with_encryption_passphrase("ap5-fassade-passphrase")
+        .build()
+        .await
+        .unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+
+    let sid = contextra::store_id(&db);
+    let vk = contextra::proof_verifying_key(&db).await.unwrap();
+    let doctor = db.doctor().await.unwrap();
+    assert_eq!(doctor.store_id, sid);
+    assert_eq!(doctor.proof_verifying_key, Some(vk));
+
+    let report = db.delete_source(&name(), quelle, false).await.unwrap();
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
+
+    let proof_bytes = contextra::deletion_proof(&db, &name(), quelle)
+        .await
+        .unwrap()
+        .expect("verschlüsselter v2-Store muss DeletionProofV4 liefern");
+    assert!(proof_bytes.len() >= 271, "len={}", proof_bytes.len());
+    db.close().await.unwrap();
+
+    // Externe Prüfung ohne geöffnete Datenbank.
+    let verified = contextra::verify_deletion_proof(&proof_bytes, &vk, &sid).unwrap();
+    let claim = verified.claim();
+    assert_eq!(claim.store_id, sid);
+    assert_ne!(claim.guarantee_flags & contextra::GUARANTEE_GATED, 0);
+    assert_ne!(claim.guarantee_flags & contextra::GUARANTEE_PURGED, 0);
+    assert_ne!(
+        claim.guarantee_flags & contextra::GUARANTEE_CRYPTO_ERASED,
+        0
+    );
+
+    // Negative Prüfungen: Manipulation, fremder Schlüssel, fremde store_id.
+    let mut tampered = proof_bytes.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0x01;
+    assert!(contextra::verify_deletion_proof(&tampered, &vk, &sid).is_err());
+
+    let mut wrong_vk = vk;
+    wrong_vk[0] ^= 0xFF;
+    assert!(contextra::verify_deletion_proof(&proof_bytes, &wrong_vk, &sid).is_err());
+
+    let mut wrong_sid = sid;
+    wrong_sid[0] ^= 0xFF;
+    assert!(contextra::verify_deletion_proof(&proof_bytes, &vk, &wrong_sid).is_err());
+}
+
+/// `B-764`: `Contextra::purge()` entfernt abgelaufene Löschbelege (`erase-receipt:`) und
+/// Löschnachweise (`erase-proof:`) physisch; danach meldet `verify_erased` ehrlich `Unknown`.
+#[tokio::test]
+async fn b764_purge_entfernt_abgelaufene_belege() {
+    let data = tempfile::tempdir().unwrap();
+    let docs = tempfile::tempdir().unwrap();
+    let datei = docs.path().join("ttl_quelle.txt");
+    std::fs::write(&datei, format!("Vertrauliche Akte {CANARY}")).unwrap();
+    let quelle = datei.to_str().unwrap();
+
+    let uhr = Arc::new(Uhr::default());
+    uhr.stelle(T0, 0);
+    let erasure_cfg = contextra::ErasureConfig {
+        receipt_retention: Some(Duration::from_secs(60)),
+        ..contextra::ErasureConfig::default()
+    };
+
+    let db = contextra::builder(data.path())
+        .with_encryption_passphrase("b764-fassade-passphrase")
+        .with_clock(uhr.clone())
+        .with_erasure_config(erasure_cfg)
+        .build()
+        .await
+        .unwrap();
+    db.ingest_path(&name(), docs.path()).await.unwrap();
+    let report = db.delete_source(&name(), quelle, false).await.unwrap();
+    assert_eq!(report.stage, Some(EraseStage::Purged), "{report:?}");
+
+    // Vor Fristablauf (+30 s) bleiben Beleg und Proof erhalten.
+    uhr.stelle(T0 + 30, 30);
+    db.purge().await.unwrap();
+    let vor = db.verify_erased(Some(&name()), quelle).await.unwrap();
+    assert_eq!(vor.stage, Some(EraseStage::Purged), "{vor:?}");
+    assert!(
+        contextra::deletion_proof(&db, &name(), quelle)
+            .await
+            .unwrap()
+            .is_some(),
+        "Proof darf vor Fristablauf nicht entfernt werden"
+    );
+
+    // Nach Fristablauf (+120 s) entfernt `purge()` Beleg und Proof physisch.
+    uhr.stelle(T0 + 120, 120);
+    db.purge().await.unwrap();
+    let nach = db.verify_erased(Some(&name()), quelle).await.unwrap();
+    assert_eq!(nach.evidence, ErasureEvidence::Unknown, "{nach:?}");
+    assert_eq!(nach.stage, None, "{nach:?}");
+    assert!(
+        contextra::deletion_proof(&db, &name(), quelle)
+            .await
+            .unwrap()
+            .is_none(),
+        "Proof muss nach Fristablauf entfernt sein"
+    );
+    db.close().await.unwrap();
+}

@@ -67,8 +67,6 @@
 //!
 //! # Offene Lücken
 //!
-//! - **Kein Widerruf** (`B-308`, `B-573`): Kein Löschweg widerruft einen Schlüssel,
-//!   `crypto_erased` wird nie erreicht.
 //! - **Kein Legal Hold** (`D-222` Nr. 12): Er lässt sich weder setzen noch aufheben.
 //! - **Kein Löschweg für Collection oder Mandant**, auch kein `drop_collection`;
 //!   [`EraseTarget::Slots`] reicht höchstens bis `Gated`.
@@ -312,6 +310,10 @@ pub struct EraseOutcome {
     /// Ableitungen, die wegen [`DerivedPolicy::Keep`] bestehen bleiben.
     #[serde(default)]
     pub derived_kept: usize,
+    /// `true`, wenn der Store `G2` (`INCOMPAT_SEALED_SINCE_GENESIS` + `keys.hdr` v2) trägt
+    /// und der Auftrag den Dokument-DEK über `destroy_keys` widerrufen hat (`B-573`, `AP5`).
+    #[serde(default)]
+    pub crypto_erased: bool,
 }
 
 /// Ergebnis eines Dokuments in einem Stapel-Löschauftrag

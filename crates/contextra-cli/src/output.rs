@@ -1,9 +1,9 @@
 //! Ausgabeformatierung (JSON und Text) für `ingest`, `search` und `delete`.
 
 use contextra::{
-    BatchEraseReport, ByteScanReport, DiskCheck, ErasePreview, EraseReport, EraseStage,
-    ErasureBacklog, ErasureEvidence, ErasureException, IngestReport, NotCheckable, PurgeBasis,
-    SearchResponse, VerifyReport,
+    BatchEraseReport, ByteScanReport, DeletionProofV4, DiskCheck, ErasePreview, EraseReport,
+    EraseStage, ErasureBacklog, ErasureEvidence, ErasureException, IngestReport, NotCheckable,
+    PurgeBasis, SearchResponse, VerifyReport, DELETION_PROOF_VERSION,
 };
 use contextra::{DoctorReport, WalSegment};
 use serde::Serialize;
@@ -486,6 +486,68 @@ pub fn format_verify_erased(report: &VerifyReport, json: bool) -> Result<String,
     Ok(out)
 }
 
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().saturating_mul(2));
+    for &b in bytes {
+        for nibble in [b >> 4, b & 0x0f] {
+            out.push(char::from_digit(u32::from(nibble), 16).unwrap_or('0'));
+        }
+    }
+    out
+}
+
+/// Formatiert einen geprüften [`DeletionProofV4`] für `contextra verify-proof` (`B-851`).
+///
+/// # Errors
+/// Bei einem Serialisierungsfehler.
+pub fn format_verify_proof(proof: &DeletionProofV4, json: bool) -> Result<String, CliError> {
+    let claim = proof.claim();
+    let store_id = encode_hex(&claim.store_id);
+    if json {
+        let exceptions: Vec<_> = claim
+            .exceptions
+            .iter()
+            .map(|e| {
+                serde_json::json!({
+                    "code": e.code,
+                    "detail_hash": encode_hex(&e.detail_hash),
+                })
+            })
+            .collect();
+        return to_json(&serde_json::json!({
+            "valid": true,
+            "version": DELETION_PROOF_VERSION,
+            "erasure_id": encode_hex(&claim.erasure_id),
+            "store_id": store_id,
+            "key_epoch": claim.key_epoch,
+            "gated_seq": claim.gated_seq,
+            "purged_seq": claim.purged_seq,
+            "guarantee_flags": claim.guarantee_flags,
+            "timestamp_utc_ms": claim.timestamp_utc_ms,
+            "exceptions": exceptions,
+        }));
+    }
+    let exceptions = if claim.exceptions.is_empty() {
+        "none".to_string()
+    } else {
+        claim
+            .exceptions
+            .iter()
+            .map(|e| format!("{}:{}", e.code, encode_hex(&e.detail_hash)))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    Ok(format!(
+        "valid=true version={} store_id={} key_epoch={} gated_seq={} purged_seq={} guarantee_flags=0x{:02x} exceptions={exceptions}",
+        DELETION_PROOF_VERSION,
+        store_id,
+        claim.key_epoch,
+        claim.gated_seq,
+        claim.purged_seq,
+        claim.guarantee_flags
+    ))
+}
+
 /// Formatiert die Bytesuche von `verify-erased --bytes`. Nennt bewusst keine Löschstufe.
 ///
 /// # Errors
@@ -666,7 +728,7 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
         "deaktiviert"
     };
     if json {
-        return to_json(&serde_json::json!({
+        let mut payload = serde_json::json!({
             "healthy": report.healthy(),
             "store_open": "ok",
             "collections": report.collections,
@@ -680,7 +742,20 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
             "retired_records": report.retired_records,
             "oldest_retired_at_ms": report.oldest_retired_at_ms,
             "retired_age_unknown": report.retired_age_unknown,
-        }));
+        });
+        if let Some(vk) = report.proof_verifying_key {
+            if let Some(map) = payload.as_object_mut() {
+                map.insert(
+                    "store_id".to_string(),
+                    serde_json::json!(encode_hex(&report.store_id)),
+                );
+                map.insert(
+                    "proof_verifying_key".to_string(),
+                    serde_json::json!(encode_hex(&vk)),
+                );
+            }
+        }
+        return to_json(&payload);
     }
     let mut lines = vec![
         format!("healthy={}", report.healthy()),
@@ -698,6 +773,10 @@ pub fn format_doctor(report: &DoctorReport, json: bool) -> Result<String, CliErr
             report.retired_age_unknown
         ),
     ];
+    if let Some(vk) = report.proof_verifying_key {
+        lines.push(format!("store_id={}", encode_hex(&report.store_id)));
+        lines.push(format!("proof_verifying_key={}", encode_hex(&vk)));
+    }
     if report.lost_vector_segments > 0 {
         lines.push(format!(
             "lost_vector_segments={} documents_without_vector={} (Quellen neu einlesen)",

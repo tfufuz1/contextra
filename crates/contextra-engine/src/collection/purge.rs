@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bytes::Bytes;
-use contextra_ports::erasure::ErasureError;
+use contextra_ports::erasure::{ErasureError, KeyRevocationTarget};
 use contextra_ports::{CommitRequest, StagedOp, StorageEngine};
 use contextra_store::record::{
     decode_manifest_key, decode_vector_key, manifest_key, record_key, record_prefix, vector_key,
@@ -1045,6 +1045,23 @@ impl CollectionHandle {
                     Some(slots) => Some(*slots),
                     None => receipt.as_ref().filter(|r| r.resumed || residue).map(|_| 0),
                 };
+                let crypto_erased =
+                    if earlier.is_some() && !residue && self.storage.supports_crypto_erased() {
+                        if let Some(raw) = self.deletion_proof(&doc_key).await? {
+                            let vk = self.storage.proof_verifying_key().await?;
+                            let store_id = self.storage.store_id();
+                            let verified = contextra_crypto::DeletionProofV4::decode_and_verify(
+                                &raw, &vk, &store_id,
+                            )?;
+                            verified.claim().guarantee_flags
+                                & contextra_crypto::GUARANTEE_CRYPTO_ERASED
+                                != 0
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
                 items.push(BatchEraseItem {
                     outcome: match earlier {
                         // Der Aufrufer wiederholt eine Löschung, die inzwischen beendet ist.
@@ -1066,6 +1083,7 @@ impl CollectionHandle {
                                 .and_then(|r| r.derived_kept)
                                 .and_then(|n| usize::try_from(n).into_iter().next())
                                 .unwrap_or(0),
+                            crypto_erased,
                         }),
                         None => Err(ContextraError::NotFound("document not found".into())),
                     },
@@ -1115,6 +1133,7 @@ impl CollectionHandle {
                     exceptions: Vec::new(),
                     exceptions_unknown: false,
                     derived_kept: 0,
+                    crypto_erased: false,
                 }),
             });
         }
@@ -1123,10 +1142,12 @@ impl CollectionHandle {
             if control {
                 marks = self.confirm_marks(marks).await?;
             }
-            let exceptions = self.purge_documents(to_purge, options, false).await?;
+            let (exceptions, crypto_erased) =
+                self.purge_documents(to_purge, options, false).await?;
             for index in purged_items {
                 if let Some(Ok(outcome)) = items.get_mut(index).map(|i| &mut i.outcome) {
                     outcome.exceptions.clone_from(&exceptions);
+                    outcome.crypto_erased = crypto_erased;
                 }
             }
         }
@@ -1382,7 +1403,7 @@ impl CollectionHandle {
         docs: Vec<(DocKey, DocRecords)>,
         options: &EraseOptions,
         resumed: bool,
-    ) -> Result<Vec<ErasureException>> {
+    ) -> Result<(Vec<ErasureException>, bool)> {
         let target_key = match docs.as_slice() {
             [(only, _)] => hex_key(only),
             many => format!("batch:{}", many.len()),
@@ -1515,8 +1536,10 @@ impl CollectionHandle {
             exceptions: Vec::new(),
             exceptions_unknown: false,
             derived_kept: 0,
+            crypto_erased: false,
         };
         let keys: Vec<DocKey> = documents.keys().cloned().collect();
+        let mut all_crypto_erased = !documents.is_empty();
         let mut documents = documents.into_iter().peekable();
         while documents.peek().is_some() {
             let mut chunk: Vec<(DocKey, DocRecords)> =
@@ -1545,12 +1568,16 @@ impl CollectionHandle {
                 recs.absorb(self.retired_records(doc_key).await?);
                 outcome.affected_slots = outcome.affected_slots.saturating_add(recs.keys.len());
             }
-            for exception in self.purge_documents(chunk, &options, false).await? {
+            let (chunk_exceptions, chunk_crypto_erased) =
+                self.purge_documents(chunk, &options, false).await?;
+            all_crypto_erased &= chunk_crypto_erased;
+            for exception in chunk_exceptions {
                 if !outcome.exceptions.contains(&exception) {
                     outcome.exceptions.push(exception);
                 }
             }
         }
+        outcome.crypto_erased = all_crypto_erased;
         // Abgelöste Generationen sind jetzt leer; der Index wird beim nächsten Bedarf neu gebaut.
         self.erasure
             .old_generations
@@ -1805,7 +1832,7 @@ impl CollectionHandle {
         exact_keys: Vec<Bytes>,
         options: &EraseOptions,
         resumed: bool,
-    ) -> Result<Vec<ErasureException>> {
+    ) -> Result<(Vec<ErasureException>, bool)> {
         // Der Löschpfad darf nicht von der Bereinigungsschwelle des Normalbetriebs abhängen.
         if let Some(view) = self.applier.view(self.tenant, self.col) {
             view.purge_text_now();
@@ -1815,6 +1842,20 @@ impl CollectionHandle {
             .iter()
             .filter_map(|key| decode_manifest_key(key).map(|(_, _, doc_key)| doc_key))
             .collect();
+        let key_targets: Vec<KeyRevocationTarget> = if self.storage.uses_document_keys() {
+            let mut targets = Vec::with_capacity(documents.len());
+            for doc_key in &documents {
+                targets.push(KeyRevocationTarget {
+                    kind: KeyRevocationTarget::KIND_DOCUMENT,
+                    id_hash: self
+                        .storage
+                        .document_key_hash(self.tenant, self.col, doc_key)?,
+                });
+            }
+            targets
+        } else {
+            Vec::new()
+        };
         let patterns = kernel::scope_patterns(&record_keys, exact_keys);
         #[allow(unused_mut)]
         let mut parts = kernel::split_patterns(patterns);
@@ -1836,7 +1877,14 @@ impl CollectionHandle {
             }
             self.commit_kv(ops).await?;
         }
-        for patterns in parts {
+        let total_parts = parts.len();
+        let mut crypto_erased = false;
+        for (part_idx, patterns) in parts.into_iter().enumerate() {
+            // Split-Plan-Schutz (`AP5`): DEK-Widerrufsziele hängen ausschließlich am letzten
+            // Teilauftrag (mit `dm:` und `erase-intent:`), damit frühere Teilaufträge alle
+            // Slots noch vollständig erfassen können.
+            let is_last = part_idx.saturating_add(1) == total_parts;
+            let part_key_targets: &[KeyRevocationTarget] = if is_last { &key_targets } else { &[] };
             // Code-Beweis (`INV-CUTOVER-1`, B-R2-1): `pin` liefert hier ausschließlich
             // `pin.seq_no()` als eindeutige Eingabe für `erasure_id` und wird sofort gedroppt.
             // An dieser Stelle werden weder Generation noch View noch Datensätze unter `pin` gelesen.
@@ -1856,16 +1904,24 @@ impl CollectionHandle {
             #[cfg(test)]
             self.purge_jobs
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            match kernel::accept_job(&self.storage, job()).await {
+            match kernel::accept_job_with_keys(&self.storage, job(), part_key_targets).await {
                 Err(ErasureError::Busy { .. }) => {
                     // Alle Plätze belegt: erst Altaufträge beenden, dann einmal neu versuchen.
                     self.drive_open_jobs(None).await?;
-                    kernel::accept_job(&self.storage, job()).await?;
+                    kernel::accept_job_with_keys(&self.storage, job(), part_key_targets).await?;
                 }
                 other => other?,
             }
             let more = kernel::drive_job(&self.storage, id, &self.erasure).await?;
             union_exceptions(&mut exceptions, &more);
+            if is_last && self.storage.supports_crypto_erased() {
+                crypto_erased = self
+                    .storage
+                    .completed_erasures()
+                    .await
+                    .iter()
+                    .any(|done| done.id == id && done.guarantee.crypto_erased);
+            }
             #[cfg(test)]
             if let Some(hook) = self.erasure.crash_after_part.lock().take() {
                 hook();
@@ -1894,7 +1950,7 @@ impl CollectionHandle {
             }
             self.commit_kv(ops).await?;
         }
-        Ok(exceptions)
+        Ok((exceptions, crypto_erased))
     }
 }
 

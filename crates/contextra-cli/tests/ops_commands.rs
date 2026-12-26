@@ -28,6 +28,8 @@ fn help_lists_new_commands() {
     for needle in [
         "contextra doctor",
         "contextra purge",
+        "contextra verify-proof",
+        "--proof-out",
         "--key-file",
         "--profile",
         "contextra wal inspect",
@@ -322,4 +324,203 @@ async fn b598_b812_cli_profile_regulated_enforces_24h_deadline() {
         "none",
     ]);
     assert_eq!(bad.status.code(), Some(2), "{bad:?}");
+}
+
+/// `T-10` / `B-851` (`AP5`): Verschlüsselter Store: `ingest` -> `erase --stage purged` ->
+/// `doctor --json` liefert `store_id` + `proof_verifying_key` -> `verify-erased --proof-out`
+/// -> `verify-proof` besteht (Exit `0`, sowohl mit Hex als auch mit Schlüsseldatei) und lehnt
+/// 1-Bit-Manipulation, falschen Schlüssel und falsche `store_id` jeweils mit Exit `8` ab.
+#[cfg(unix)]
+#[test]
+fn t10_cli_verify_proof_besteht_und_lehnt_manipulation_mit_exit_8_ab() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let base = tempfile::tempdir().unwrap();
+    let data = base.path().join("data");
+    let key = base.path().join("key");
+    let proof_file = base.path().join("beleg.tlv");
+    let pubkey_hex_file = base.path().join("pubkey.hex");
+    let pubkey_raw_file = base.path().join("pubkey.bin");
+    let docs = tempfile::tempdir().unwrap();
+    let file = docs.path().join("t10_geheim.txt");
+    std::fs::write(&file, "Vertraulicher T10 Inhalt kanarie-t10-verify-proof").unwrap();
+    std::fs::write(&key, "t10-cli-verify-proof-geheimnis-mindestens-32-bytes").unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let d = data.to_str().unwrap();
+    let k = key.to_str().unwrap();
+    let s = docs.path().to_str().unwrap();
+    let p = proof_file.to_str().unwrap();
+
+    let ing = run(&[
+        "ingest",
+        s,
+        "--data-dir",
+        d,
+        "--key-file",
+        k,
+        "--embedder",
+        "none",
+    ]);
+    assert!(ing.status.success(), "{ing:?}");
+
+    let source = std::fs::canonicalize(&file).unwrap();
+    let source = source.to_str().unwrap();
+
+    let erase = run(&[
+        "erase",
+        source,
+        "--stage",
+        "purged",
+        "--data-dir",
+        d,
+        "--key-file",
+        k,
+        "--json",
+    ]);
+    assert_eq!(erase.status.code(), Some(0), "{erase:?}");
+
+    let doctor = run(&[
+        "doctor",
+        "--data-dir",
+        d,
+        "--key-file",
+        k,
+        "--embedder",
+        "none",
+        "--json",
+    ]);
+    assert_eq!(doctor.status.code(), Some(0), "{doctor:?}");
+    let doc_json: Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    let store_id = doc_json["store_id"]
+        .as_str()
+        .expect("doctor --json muss store_id liefern");
+    let pubkey_hex = doc_json["proof_verifying_key"]
+        .as_str()
+        .expect("doctor --json muss proof_verifying_key liefern");
+    assert_eq!(store_id.len(), 32, "{store_id}");
+    assert_eq!(pubkey_hex.len(), 64, "{pubkey_hex}");
+
+    let verify_erased = run(&[
+        "verify-erased",
+        source,
+        "--proof-out",
+        p,
+        "--data-dir",
+        d,
+        "--key-file",
+        k,
+        "--json",
+    ]);
+    assert_eq!(verify_erased.status.code(), Some(0), "{verify_erased:?}");
+    let proof_bytes = std::fs::read(&proof_file).unwrap();
+    assert!(proof_bytes.len() >= 271, "len={}", proof_bytes.len());
+
+    // 1. Offline-Prüfung mit --pubkey als 64-Hex-String -> Exit 0.
+    let ok_json = run(&[
+        "verify-proof",
+        p,
+        "--pubkey",
+        pubkey_hex,
+        "--store-id",
+        store_id,
+        "--json",
+    ]);
+    assert_eq!(ok_json.status.code(), Some(0), "{ok_json:?}");
+    let proof_json: Value = serde_json::from_slice(&ok_json.stdout).unwrap();
+    assert_eq!(proof_json["valid"], true, "{proof_json}");
+    assert_eq!(proof_json["version"], 4, "{proof_json}");
+    assert_eq!(proof_json["store_id"], store_id, "{proof_json}");
+    assert!(
+        proof_json["key_epoch"].as_u64().unwrap() >= 1,
+        "{proof_json}"
+    );
+    assert!(
+        proof_json["gated_seq"].as_u64().unwrap() <= proof_json["purged_seq"].as_u64().unwrap(),
+        "{proof_json}"
+    );
+    let flags = u32::try_from(proof_json["guarantee_flags"].as_u64().unwrap()).unwrap();
+    assert_ne!(flags & contextra::GUARANTEE_GATED, 0, "{proof_json}");
+    assert_ne!(flags & contextra::GUARANTEE_PURGED, 0, "{proof_json}");
+    assert_ne!(
+        flags & contextra::GUARANTEE_CRYPTO_ERASED,
+        0,
+        "{proof_json}"
+    );
+    assert!(proof_json["exceptions"].is_array(), "{proof_json}");
+
+    // 1b. Offline-Prüfung mit --pubkey als 64-Hex-Datei und als 32-Rohbyte-Datei -> Exit 0.
+    std::fs::write(&pubkey_hex_file, format!("{pubkey_hex}\n")).unwrap();
+    let ok_hex_file = run(&[
+        "verify-proof",
+        p,
+        "--pubkey",
+        pubkey_hex_file.to_str().unwrap(),
+        "--store-id",
+        store_id,
+    ]);
+    assert_eq!(ok_hex_file.status.code(), Some(0), "{ok_hex_file:?}");
+    let ok_text = String::from_utf8_lossy(&ok_hex_file.stdout);
+    assert!(ok_text.contains("valid=true"), "{ok_text}");
+    assert!(ok_text.contains("version=4"), "{ok_text}");
+
+    let raw_key: Vec<u8> = (0..32)
+        .map(|i| u8::from_str_radix(&pubkey_hex[i * 2..i * 2 + 2], 16).unwrap())
+        .collect();
+    std::fs::write(&pubkey_raw_file, &raw_key).unwrap();
+    let ok_raw_file = run(&[
+        "verify-proof",
+        p,
+        "--pubkey",
+        pubkey_raw_file.to_str().unwrap(),
+        "--store-id",
+        store_id,
+    ]);
+    assert_eq!(ok_raw_file.status.code(), Some(0), "{ok_raw_file:?}");
+
+    // 2. 1 Bit im Beleg kippen -> Exit 8 (EXIT_PROOF_INVALID).
+    let tampered_file = base.path().join("beleg_manipuliert.tlv");
+    let mut tampered = proof_bytes.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0x01;
+    std::fs::write(&tampered_file, &tampered).unwrap();
+    let bad_bit = run(&[
+        "verify-proof",
+        tampered_file.to_str().unwrap(),
+        "--pubkey",
+        pubkey_hex,
+        "--store-id",
+        store_id,
+    ]);
+    assert_eq!(bad_bit.status.code(), Some(8), "{bad_bit:?}");
+
+    // 3. Falscher Prüfschlüssel -> Exit 8.
+    let flipped_first = if pubkey_hex.starts_with('0') {
+        '1'
+    } else {
+        '0'
+    };
+    let wrong_pubkey = format!("{flipped_first}{}", &pubkey_hex[1..]);
+    let bad_key = run(&[
+        "verify-proof",
+        p,
+        "--pubkey",
+        &wrong_pubkey,
+        "--store-id",
+        store_id,
+    ]);
+    assert_eq!(bad_key.status.code(), Some(8), "{bad_key:?}");
+
+    // 4. Falsche store_id -> Exit 8.
+    let flipped_sid = if store_id.starts_with('0') { '1' } else { '0' };
+    let wrong_sid = format!("{flipped_sid}{}", &store_id[1..]);
+    let bad_sid = run(&[
+        "verify-proof",
+        p,
+        "--pubkey",
+        pubkey_hex,
+        "--store-id",
+        &wrong_sid,
+    ]);
+    assert_eq!(bad_sid.status.code(), Some(8), "{bad_sid:?}");
 }

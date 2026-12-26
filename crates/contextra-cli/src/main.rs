@@ -147,6 +147,11 @@ fn run_command(cmd: Command, env: &BTreeMap<String, String>) -> Result<(), CliEr
                     .into(),
             ))
         }
+        Command::VerifyProof(args) => {
+            let out = commands::verify_proof(&args)?;
+            println!("{out}");
+            Ok(())
+        }
         Command::Doctor(args) => {
             let dir = resolve_and_ensure_data_dir(args.data_dir.clone(), env)?;
             let (out, code) = build_runtime()?.block_on(commands::doctor(&dir, args, env))?;

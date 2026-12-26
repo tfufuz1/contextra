@@ -15,11 +15,12 @@ use contextra::{
 use contextra_mcp::key_source;
 
 use crate::config;
-use crate::error::{exit_code, exit_code_for, CliError, EXIT_POLICY};
+use crate::error::{exit_code, exit_code_for, CliError, EXIT_POLICY, EXIT_PROOF_INVALID};
 use crate::output;
 use crate::{
     DeleteArgs, DoctorArgs, EmbedderArgs, EraseArgs, EraseStageArg, IngestArgs, PurgeArgs,
-    ReembedArgs, SearchArgs, VerifyErasedArgs, VerifyTarget, WalInspectArgs, WalRepairArgs,
+    ReembedArgs, SearchArgs, VerifyErasedArgs, VerifyProofArgs, VerifyTarget, WalInspectArgs,
+    WalRepairArgs,
 };
 
 async fn open_db(
@@ -447,8 +448,57 @@ pub async fn verify_erased(
         .map(collection_name)
         .transpose()?;
     let db = open_db(data_dir, None, profile, env).await?;
-    let result = db.verify_erased(collection.as_ref(), &source).await;
-    let (report, close_err) = finish_db_preserving(db, result).await?;
+    let want_proof = args.proof_out.is_some();
+    let result = async {
+        let report = db.verify_erased(collection.as_ref(), &source).await?;
+        let proof_bytes = if want_proof {
+            let cols = match &collection {
+                Some(name) => vec![name.clone()],
+                None => db.collections().await?,
+            };
+            let mut found = None;
+            for name in cols {
+                if let Some(bytes) = contextra::deletion_proof(&db, &name, &source).await? {
+                    found = Some(bytes);
+                    break;
+                }
+            }
+            found
+        } else {
+            None
+        };
+        Ok::<_, ContextraError>((report, proof_bytes))
+    }
+    .await;
+    let ((report, proof_bytes), close_err) = finish_db_preserving(db, result).await?;
+    if let Some(proof_path) = &args.proof_out {
+        let Some(bytes) = proof_bytes else {
+            if let Some(close) = &close_err {
+                tracing::error!(
+                    error = %close.message(),
+                    "Abschluss vor fehlendem Beleg-Export ebenfalls gescheitert"
+                );
+            }
+            return Err(CliError::from_contextra(&ContextraError::NotFound(
+                "Kein signierter Löschnachweis (DeletionProofV4) für diese Quelle vorhanden".into(),
+            )));
+        };
+        std::fs::write(proof_path, bytes).map_err(|e| {
+            if let Some(close) = &close_err {
+                tracing::error!(
+                    error = %close.message(),
+                    "Abschluss vor fehlgeschlagenem Beleg-Export ebenfalls gescheitert"
+                );
+            }
+            CliError::internal(
+                format!(
+                    "Löschnachweis nicht schreibbar ({}): {e}",
+                    proof_path.display()
+                ),
+                "Zielpfad und Schreibrechte prüfen".into(),
+            )
+        })?;
+    }
     let out = output::format_verify_erased(&report, args.json)?;
     let external = !report.hardlinked_files.is_empty()
         || report.exceptions.as_deref().is_some_and(external_copy);
@@ -458,6 +508,98 @@ pub async fn verify_erased(
         _ => EXIT_FINDING,
     };
     apply_close_error(out, code, close_err)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn decode_hex_fixed<const N: usize>(raw: &str) -> Option<[u8; N]> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != N * 2 {
+        return None;
+    }
+    let mut out = [0u8; N];
+    for (dst, pair) in out.iter_mut().zip(bytes.chunks_exact(2)) {
+        let &[hi, lo] = pair.first_chunk::<2>()?;
+        let hi = hex_nibble(hi)?;
+        let lo = hex_nibble(lo)?;
+        *dst = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn load_pubkey(spec: &str) -> Result<[u8; 32], CliError> {
+    let trimmed = spec.trim();
+    if let Some(key) = decode_hex_fixed::<32>(trimmed) {
+        return Ok(key);
+    }
+    let raw = std::fs::read(spec).map_err(|e| {
+        CliError::input(
+            format!("Prüfschlüssel weder gültiger 64-Hex-Wert noch lesbare Datei ({spec}): {e}"),
+            "64 Hex-Zeichen oder Pfad zu einer Datei mit 32 Rohbytes bzw. 64 Hex-Zeichen angeben"
+                .into(),
+        )
+    })?;
+    if raw.len() == 32 {
+        if let Ok(key) = <[u8; 32]>::try_from(raw.as_slice()) {
+            return Ok(key);
+        }
+    }
+    if let Ok(text) = std::str::from_utf8(&raw) {
+        if let Some(key) = decode_hex_fixed::<32>(text.trim()) {
+            return Ok(key);
+        }
+    }
+    Err(CliError::input(
+        format!(
+            "Prüfschlüsseldatei ({spec}) hat weder 32 Rohbytes noch 64 Hex-Zeichen ({} Bytes)",
+            raw.len()
+        ),
+        "Öffentlichen Ed25519-Prüfschlüssel aus `contextra doctor --json` verwenden".into(),
+    ))
+}
+
+/// Führt `contextra verify-proof` offline ohne Datenbank aus (`B-851`, `SPEC §9.3`, `D-230`).
+///
+/// # Errors
+/// Exit `2` bei ungültigen Argumenten (`--pubkey`/`--store-id`), Exit `3` bei fehlender
+/// Beleg-Datei, Exit `8` (`EXIT_PROOF_INVALID`) bei Manipulation, falschem Schlüssel, falscher
+/// `store_id`, ungültigem TLV-Format oder unbekanntem Algorithmus.
+pub fn verify_proof(args: &VerifyProofArgs) -> Result<String, CliError> {
+    let pubkey = load_pubkey(&args.pubkey)?;
+    let store_id = decode_hex_fixed::<16>(args.store_id.trim()).ok_or_else(|| {
+        CliError::input(
+            format!(
+                "Ungültige --store-id (erwartet 32 Hex-Zeichen): {}",
+                args.store_id
+            ),
+            "Store-ID aus `contextra doctor --json` als 32 Hex-Zeichen übergeben".into(),
+        )
+    })?;
+    let bytes = std::fs::read(&args.proof_file).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            CliError::from_contextra(&ContextraError::NotFound(
+                format!("Beleg-Datei nicht gefunden: {}", args.proof_file.display()).into(),
+            ))
+        } else {
+            CliError::from_contextra(&ContextraError::from(e))
+        }
+    })?;
+    let proof = contextra::verify_deletion_proof(&bytes, &pubkey, &store_id).map_err(|e| {
+        CliError::finding(
+            EXIT_PROOF_INVALID,
+            format!("Löschnachweis ungültig: {e}"),
+            "Beleg-Datei, öffentlichen Schlüssel (--pubkey) und Store-ID (--store-id) prüfen"
+                .into(),
+        )
+    })?;
+    output::format_verify_proof(&proof, args.json)
 }
 
 /// Exit-Code bei degradiertem Embedder (`ErrorClass::Degraded`).

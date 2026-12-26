@@ -1320,7 +1320,8 @@ mod tests {
         );
         let doc_key = DocKey::try_new(b"ttl-beleg-doc".to_vec()).unwrap();
         col.insert(doc).await.unwrap();
-        col.erase_with_marks(doc_key.clone(), AwaitLevel::Purged)
+        let (_out, _marks) = col
+            .erase_with_marks(doc_key.clone(), AwaitLevel::Purged)
             .await
             .unwrap();
 
@@ -1375,7 +1376,8 @@ mod tests {
         );
         let doc_key = DocKey::try_new(b"proof-v4-doc".to_vec()).unwrap();
         col.insert(doc).await.unwrap();
-        col.erase_with_marks(doc_key.clone(), AwaitLevel::Purged)
+        let (_out, _marks) = col
+            .erase_with_marks(doc_key.clone(), AwaitLevel::Purged)
             .await
             .unwrap();
 
@@ -1390,6 +1392,7 @@ mod tests {
         assert_eq!(claim.store_id, store_id);
         assert_ne!(claim.guarantee_flags & GUARANTEE_GATED, 0);
         assert_ne!(claim.guarantee_flags & GUARANTEE_PURGED, 0);
+        assert_ne!(claim.guarantee_flags & GUARANTEE_CRYPTO_ERASED, 0);
         assert!(claim.gated_seq <= claim.purged_seq);
         let expected_subject = proof_subject_hash(
             &col.install_key,
@@ -1405,5 +1408,371 @@ mod tests {
 
         drop(col);
         engine.close().await.unwrap();
+    }
+
+    fn copy_dir_without_locks(src: &std::path::Path, dst: &std::path::Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for entry in std::fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            if name == ".dirlock" || name == "LOCK" {
+                continue;
+            }
+            let from = entry.path();
+            let to = dst.join(name);
+            if from.is_dir() {
+                copy_dir_without_locks(&from, &to);
+            } else {
+                std::fs::copy(&from, &to).unwrap();
+            }
+        }
+    }
+
+    /// `B-314` / `T-03` (`AP5`): Im verschlüsselten `SEALED_SINCE_GENESIS`-Store widerruft
+    /// `erase(A, Purged)` den Dokument-DEK von A (`crypto_erased == true`), erzeugt einen
+    /// prüfbaren `DeletionProofV4` (>= 271 Bytes) und macht die vor dem Löschen gesicherte
+    /// SSTable-/WAL-Kopie von A mit dem aktuellen Schlüsselmedium unentschlüsselbar, während
+    /// Nachbar B weiterhin lesbar bleibt.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ap5_end_to_end_crypto_shred_widerruft_dek_und_erzeugt_pruefbaren_proof() {
+        const PASS: &str = "ap5-e2e-crypto-shred-passphrase";
+        const CANARY_A: &str = "streng-geheime-kanarie-ap5-a-9f8e7d";
+        const NEIGHBOR_B: &str = "oeffentlicher-nachbar-ap5-b-1a2b3c";
+
+        let dir = tempfile::tempdir().unwrap();
+        let pre_erase_dir = tempfile::tempdir().unwrap();
+        let name = CollectionName::try_new("default").unwrap();
+        let doc_a = DocKey::try_new(b"kanarie-doc-a".to_vec()).unwrap();
+        let doc_b = DocKey::try_new(b"nachbar-doc-b".to_vec()).unwrap();
+
+        let (store_id, pubkey, col_id, key_a, key_b) = {
+            let engine =
+                Engine::open(EngineConfig::at_path(dir.path()).with_passphrase(PASS.into()))
+                    .await
+                    .unwrap();
+            assert!(engine.is_sealed_since_genesis());
+            assert!(engine.supports_crypto_erased());
+            let store_id = engine.store_id();
+            let pubkey = engine.proof_verifying_key().await.unwrap();
+
+            let col = engine
+                .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+                .await
+                .unwrap();
+            col.insert(test_write(&name, "kanarie-doc-a", CANARY_A, "mem://a"))
+                .await
+                .unwrap();
+            col.insert(test_write(&name, "nachbar-doc-b", NEIGHBOR_B, "mem://b"))
+                .await
+                .unwrap();
+
+            let recs_a = col.current_records(&doc_a).await.unwrap();
+            let recs_b = col.current_records(&doc_b).await.unwrap();
+            let key_a = recs_a.keys.first().unwrap().clone();
+            let key_b = recs_b.keys.first().unwrap().clone();
+            let col_id = col.col_id();
+
+            drop(col);
+            engine.close().await.unwrap();
+            (store_id, pubkey, col_id, key_a, key_b)
+        };
+
+        // SSTable-/WAL-Kopie von vor dem Löschen sichern.
+        copy_dir_without_locks(dir.path(), pre_erase_dir.path());
+
+        let proof_bytes = {
+            let engine =
+                Engine::open(EngineConfig::at_path(dir.path()).with_passphrase(PASS.into()))
+                    .await
+                    .unwrap();
+            let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+            let (outcome, _marks) = col
+                .erase_with_marks(doc_a.clone(), AwaitLevel::Purged)
+                .await
+                .unwrap();
+            assert_eq!(outcome.stage, crate::EraseStage::Purged);
+            assert!(
+                outcome.crypto_erased,
+                "SEALED_SINCE_GENESIS-Store muss crypto_erased == true melden"
+            );
+
+            let proof_bytes = col
+                .deletion_proof(&doc_a)
+                .await
+                .unwrap()
+                .expect("DeletionProofV4 muss nach Purged vorliegen");
+            assert!(
+                proof_bytes.len() >= 271,
+                "DeletionProofV4 zu kurz: {} Bytes",
+                proof_bytes.len()
+            );
+
+            let verified = contextra_crypto::DeletionProofV4::decode_and_verify(
+                &proof_bytes,
+                &pubkey,
+                &store_id,
+            )
+            .unwrap();
+            let claim = verified.claim();
+            assert_eq!(claim.store_id, store_id);
+            assert_ne!(claim.guarantee_flags & GUARANTEE_GATED, 0);
+            assert_ne!(claim.guarantee_flags & GUARANTEE_PURGED, 0);
+            assert_ne!(claim.guarantee_flags & GUARANTEE_CRYPTO_ERASED, 0);
+            assert!(claim.key_epoch >= 1);
+
+            // Manipulationen: gekipptes Byte, fremder Schlüssel, fremde store_id scheitern.
+            let mut flipped = proof_bytes.clone();
+            let last = flipped.len() - 1;
+            flipped[last] ^= 0x01;
+            assert!(
+                contextra_crypto::DeletionProofV4::decode_and_verify(&flipped, &pubkey, &store_id)
+                    .is_err(),
+                "gekipptes Signatur-Byte muss abgelehnt werden"
+            );
+            let mut flipped_body = proof_bytes.clone();
+            flipped_body[10] ^= 0x80;
+            assert!(
+                contextra_crypto::DeletionProofV4::decode_and_verify(
+                    &flipped_body,
+                    &pubkey,
+                    &store_id
+                )
+                .is_err(),
+                "gekipptes Body-Byte muss abgelehnt werden"
+            );
+            let mut foreign_key = pubkey;
+            foreign_key[0] ^= 0xFF;
+            assert!(
+                contextra_crypto::DeletionProofV4::decode_and_verify(
+                    &proof_bytes,
+                    &foreign_key,
+                    &store_id
+                )
+                .is_err(),
+                "fremder Prüfschlüssel muss abgelehnt werden"
+            );
+            let mut foreign_store = store_id;
+            foreign_store[0] ^= 0xFF;
+            assert!(
+                contextra_crypto::DeletionProofV4::decode_and_verify(
+                    &proof_bytes,
+                    &pubkey,
+                    &foreign_store
+                )
+                .is_err(),
+                "fremde store_id muss abgelehnt werden"
+            );
+
+            // Nachbar B bleibt im Live-Store lesbar.
+            let loaded_b = col
+                .get(
+                    &doc_b,
+                    &crate::Principal::for_tenant(TenantId::SYSTEM),
+                    crate::ScopeOpts::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(loaded_b.chunks[0].text, NEIGHBOR_B);
+
+            drop(col);
+            engine.close().await.unwrap();
+            proof_bytes
+        };
+        assert!(proof_bytes.len() >= 271);
+
+        // Aktuelles Schlüsselmedium (nach Widerruf + overwrite_previous) auf die vorher gezogene
+        // SSTable-/WAL-Kopie anwenden: A ist kryptografisch unlesbar, B bleibt entschlüsselbar.
+        std::fs::copy(
+            dir.path().join("keys.hdr"),
+            pre_erase_dir.path().join("keys.hdr"),
+        )
+        .unwrap();
+        let backup_keys_dir = pre_erase_dir.path().join("keys");
+        if backup_keys_dir.exists() {
+            std::fs::remove_dir_all(&backup_keys_dir).unwrap();
+        }
+        copy_dir_without_locks(&dir.path().join("keys"), &backup_keys_dir);
+
+        let backup_storage = contextra_store::LsmStorage::open(LsmConfig {
+            path: pre_erase_dir.path().to_path_buf(),
+            encryption_passphrase: Some(std::sync::Arc::new(contextra_crypto::SecretString::new(
+                PASS.to_string(),
+            ))),
+            ..LsmConfig::default()
+        })
+        .await
+        .unwrap();
+
+        let raw_a = backup_storage
+            .get_tracked(TxId::new(0), &key_a)
+            .await
+            .unwrap()
+            .expect("Pre-Erase-Kopie muss versiegelten Datensatz A noch enthalten");
+        let raw_b = backup_storage
+            .get_tracked(TxId::new(0), &key_b)
+            .await
+            .unwrap()
+            .expect("Pre-Erase-Kopie muss versiegelten Datensatz B noch enthalten");
+
+        let dec_a =
+            crate::sealed::decode_record(&backup_storage, TenantId::SYSTEM, col_id, raw_a).await;
+        assert!(
+            dec_a.is_err(),
+            "Entschlüsselung der Pre-Erase-Kopie von A muss nach DEK-Widerruf scheitern"
+        );
+
+        let dec_b = crate::sealed::decode_record(&backup_storage, TenantId::SYSTEM, col_id, raw_b)
+            .await
+            .unwrap();
+        assert_eq!(dec_b.text, NEIGHBOR_B);
+
+        backup_storage.close().await.unwrap();
+    }
+
+    /// `AP5`: Absturz zwischen `complete()` und `finish_completed()` mit vorgerückter Uhr —
+    /// `resume_erasures()` erzeugt bit-exakt denselben `DeletionProofV4`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ap5_proof_ist_nach_absturz_vor_receipt_bitgleich_reproduzierbar() {
+        const PASS: &str = "ap5-crash-repro-passphrase";
+        const T0_NS: u64 = 1_700_000_000_000_000_000;
+
+        let dir = tempfile::tempdir().unwrap();
+        let crash_copy = tempfile::tempdir().unwrap();
+        let name = CollectionName::try_new("default").unwrap();
+        let doc_a = DocKey::try_new(b"crash-repro-doc".to_vec()).unwrap();
+
+        let (store_id, pubkey) = {
+            let clock = std::sync::Arc::new(contextra_testkit::sim_clock::SimClock::new(T0_NS, 1));
+            let mut cfg = EngineConfig::at_path(dir.path()).with_passphrase(PASS.into());
+            cfg.lsm.env.clock =
+                std::sync::Arc::clone(&clock) as std::sync::Arc<dyn contextra_ports::Clock>;
+            let engine = Engine::open(cfg).await.unwrap();
+            engine.resume_erasures().await.unwrap();
+
+            let store_id = engine.store_id();
+            let pubkey = engine.proof_verifying_key().await.unwrap();
+            let col = engine
+                .create_collection(TenantId::SYSTEM, name.clone(), 0, &[])
+                .await
+                .unwrap();
+            col.insert(test_write(
+                &name,
+                "crash-repro-doc",
+                "vertraulicher inhalt fuer absturz reproduzierbarkeit",
+                "mem://crash-repro",
+            ))
+            .await
+            .unwrap();
+
+            // Retire + Auftrag annehmen + bis `Completed` treiben, aber VOR `finish_completed`
+            // abbrechen.
+            let _run = col.erasure.run.lock().await;
+            col.retire_documents(
+                std::slice::from_ref(&doc_a),
+                AwaitLevel::Purged,
+                &EraseOptions::default(),
+            )
+            .await
+            .unwrap();
+            let records = col.current_records(&doc_a).await.unwrap();
+            let exact = vec![
+                manifest_key(col.tenant, col.col, &doc_a),
+                intent_key(col.tenant, col.col, &doc_a),
+            ];
+            let patterns = kernel::scope_patterns(&records.keys, exact);
+            let id = kernel::erasure_id(&col.install_key, col.tenant, 77, &patterns).unwrap();
+            let key_targets = [contextra_ports::erasure::KeyRevocationTarget {
+                kind: contextra_ports::erasure::KeyRevocationTarget::KIND_DOCUMENT,
+                id_hash: col
+                    .storage
+                    .document_key_hash(col.tenant, col.col, &doc_a)
+                    .unwrap(),
+            }];
+            let opts = EraseOptions::default();
+            let job = kernel::NewJob {
+                id,
+                target: PortEraseTarget::Document {
+                    tenant: col.tenant,
+                    collection: name.as_str().to_string(),
+                    key: hex_key(&doc_a),
+                },
+                patterns,
+                options: &opts,
+            };
+            kernel::accept_job_with_keys(&col.storage, job, &key_targets)
+                .await
+                .unwrap();
+            kernel::drive_job(&col.storage, id, &col.erasure)
+                .await
+                .unwrap();
+
+            // Zwischen `complete()` und `finish_completed()` liegt weder Beleg noch Proof vor.
+            assert!(col.erasure_receipt(&doc_a).await.unwrap().is_none());
+            assert!(col.deletion_proof(&doc_a).await.unwrap().is_none());
+            drop(_run);
+            drop(col);
+            engine.close().await.unwrap();
+            (store_id, pubkey)
+        };
+
+        // Exakten Absturzzustand zwischen `complete()` und `finish_completed()` klonen.
+        copy_dir_without_locks(dir.path(), crash_copy.path());
+
+        // Lauf 1: Wiederaufnahme bei T0 + 5 s.
+        let proof_1 = {
+            let clock = std::sync::Arc::new(contextra_testkit::sim_clock::SimClock::new(
+                T0_NS + 5_000_000_000,
+                1,
+            ));
+            let mut cfg = EngineConfig::at_path(dir.path()).with_passphrase(PASS.into());
+            cfg.lsm.env.clock =
+                std::sync::Arc::clone(&clock) as std::sync::Arc<dyn contextra_ports::Clock>;
+            let engine = Engine::open(cfg).await.unwrap();
+            engine.resume_erasures().await.unwrap();
+            let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+            let bytes = col
+                .deletion_proof(&doc_a)
+                .await
+                .unwrap()
+                .expect("Lauf 1 muss DeletionProofV4 erzeugen");
+            drop(col);
+            engine.close().await.unwrap();
+            bytes
+        };
+
+        // Lauf 2: Wiederaufnahme nach vorgerückter Uhr (+ 1 Stunde).
+        let proof_2 = {
+            let clock = std::sync::Arc::new(contextra_testkit::sim_clock::SimClock::new(
+                T0_NS + 3_600_000_000_000,
+                1,
+            ));
+            let mut cfg = EngineConfig::at_path(crash_copy.path()).with_passphrase(PASS.into());
+            cfg.lsm.env.clock =
+                std::sync::Arc::clone(&clock) as std::sync::Arc<dyn contextra_ports::Clock>;
+            let engine = Engine::open(cfg).await.unwrap();
+            engine.resume_erasures().await.unwrap();
+            let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+            let bytes = col
+                .deletion_proof(&doc_a)
+                .await
+                .unwrap()
+                .expect("Lauf 2 muss DeletionProofV4 erzeugen");
+            drop(col);
+            engine.close().await.unwrap();
+            bytes
+        };
+
+        assert_eq!(
+            proof_1, proof_2,
+            "DeletionProofV4 muss nach Absturz vor Receipt bit-exakt reproduzierbar sein"
+        );
+        assert!(proof_1.len() >= 271);
+        let verified =
+            contextra_crypto::DeletionProofV4::decode_and_verify(&proof_1, &pubkey, &store_id)
+                .unwrap();
+        assert_ne!(
+            verified.claim().guarantee_flags & GUARANTEE_CRYPTO_ERASED,
+            0
+        );
     }
 }

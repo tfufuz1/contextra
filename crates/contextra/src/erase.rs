@@ -29,13 +29,14 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use contextra_engine::{
-    BatchEraseItem, CollectionHandle, DerivedPolicy, DiskFinding, EraseOptions, EraseOutcome,
-    ErasePreview, EraseStage, ErasureEvidence, ErasureMarks, ExpectedVersion, Principal,
-    PurgeBasis, MAX_ERASE_BATCH_DOCS,
+    BatchEraseItem, CollectionHandle, DeletionProofV4, DerivedPolicy, DiskFinding, EraseOptions,
+    EraseOutcome, ErasePreview, EraseStage, ErasureEvidence, ErasureMarks, ExpectedVersion,
+    Principal, PurgeBasis, MAX_ERASE_BATCH_DOCS,
 };
 use contextra_ports::clock::{Clock, SystemClock};
 use contextra_types::{
-    AwaitLevel, ContextraError, DocKey, ErasureException, ErasurePolicy, ErasureReason,
+    AwaitLevel, CollectionName, ContextraError, DocKey, ErasureException, ErasurePolicy,
+    ErasureReason,
 };
 
 /// Blockgröße für den speicherbegrenzten Plattenscan (1 MiB).
@@ -238,6 +239,63 @@ pub struct ByteScanReport {
     pub timestamp: u64,
     /// Geprüfte Dateien mit mehr als einem Hardlink (`D-193`; außerhalb Unix leer).
     pub hardlinked_files: Vec<PathBuf>,
+}
+
+/// Eindeutige 16-Byte-Kennung dieses Stores aus dem `MANIFEST` (`AP5`).
+#[must_use]
+pub fn store_id(db: &crate::Contextra) -> [u8; 16] {
+    db.engine.store_id()
+}
+
+/// Öffentlicher Ed25519-Prüfschlüssel dieses Stores für [`DeletionProofV4`] (`AP5`).
+///
+/// # Fehler
+/// `CapabilityUnsupported` ohne Schlüsselregistratur (unverschlüsselt oder `keys.hdr` v1);
+/// sonst Store- oder Kryptofehler.
+pub async fn proof_verifying_key(db: &crate::Contextra) -> Result<[u8; 32], ContextraError> {
+    db.engine.proof_verifying_key().await
+}
+
+/// Liefert den signierten kryptografischen Löschnachweis ([`DeletionProofV4`], kanonische
+/// TLV-Bytes) für `source` in `collection`, falls vorhanden (`AP5`).
+///
+/// Löst `source` analog zu [`Contextra::verify_erased`](crate::Contextra::verify_erased) über
+/// alle Schlüsselkandidaten (einschließlich MAC-`DocKey` bei `SEALED_SINCE_GENESIS`) auf.
+///
+/// # Fehler
+/// `InvalidInput` bei leerer Quelle, `NotFound` bei fehlender Collection, sonst Store-Fehler.
+pub async fn deletion_proof(
+    db: &crate::Contextra,
+    collection: &CollectionName,
+    source: &str,
+) -> Result<Option<Vec<u8>>, ContextraError> {
+    if source.is_empty() {
+        return Err(ContextraError::InvalidInput(
+            "deletion_proof: Quelle darf nicht leer sein".into(),
+        ));
+    }
+    let col = db.collection(collection).await?;
+    for key in candidates(&col, source).await? {
+        if let Some(proof) = col.deletion_proof(&key).await? {
+            return Ok(Some(proof));
+        }
+    }
+    Ok(None)
+}
+
+/// Prüft die kanonischen TLV-Bytes eines [`DeletionProofV4`] offline gegen `expected_key` und
+/// `expected_store_id`, ohne dass eine Datenbank geöffnet sein muss (`AP5`, `D-216`).
+///
+/// # Fehler
+/// `Crypto` / `InvalidInput` bei Manipulation, falschem Schlüssel, falscher `store_id`,
+/// ungültigem TLV-Format oder unbekanntem Signaturalgorithmus.
+pub fn verify_deletion_proof(
+    bytes: &[u8],
+    expected_key: &[u8; 32],
+    expected_store_id: &[u8; 16],
+) -> Result<DeletionProofV4, ContextraError> {
+    DeletionProofV4::decode_and_verify(bytes, expected_key, expected_store_id)
+        .map_err(ContextraError::from)
 }
 
 /// Aktueller Unix-Zeitstempel in Sekunden über den `Clock`-Port.
@@ -694,6 +752,10 @@ pub(crate) async fn purge(scan: ScanContext<'_>) -> Result<EraseReport, Contextr
                 report.stage = report.stage.map(|s| lower_stage(s, EraseStage::Purging));
             }
         }
+    }
+    // `B-764`: Abgelaufene Löschbelege und Löschnachweise im Fristlauf physisch entfernen.
+    for col in &scan.collections {
+        col.purge_expired_receipts().await?;
     }
     Ok(report)
 }

@@ -28,8 +28,9 @@ Nutzung:
   contextra erase --resume [--data-dir <PFAD>] [--json]
   contextra purge [--data-dir <PFAD>] [--json]
   contextra delete <QUELLE> [--cascade|--keep-derived] [--data-dir <PFAD>] [--collection <NAME>] [--report <DATEI.json>] [--json]
-  contextra verify-erased <QUELLE> [--collection <NAME>] [--data-dir <PFAD>] [--json]
+  contextra verify-erased <QUELLE> [--collection <NAME>] [--proof-out <PFAD>] [--data-dir <PFAD>] [--json]
   contextra verify-erased --bytes <BYTEFOLGE> [--data-dir <PFAD>] [--json]
+  contextra verify-proof <BELEG-DATEI> --pubkey <PFAD-ODER-HEX> --store-id <HEX> [--json]
   contextra doctor [--data-dir <PFAD>] [--json] [--embedder ollama|openai|none] [--embed-url <URL>] [--embed-model <NAME>]
   contextra wal inspect [--data-dir <PFAD>] [--json]
   contextra wal repair [--data-dir <PFAD>] [--confirm]
@@ -64,8 +65,12 @@ Hinweis zum Löschen:
   von selbst im Abstand der halben Löschfrist (7 Tage, im Profil regulated 24 Stunden).
   disk_check=sample_clean heißt: Der Plattenscan fand keine Stichprobe der gelöschten Texte.
   verify-erased belegt die Löschung einer Quelle aus Löschjournal und Bestand: 0 belegt
-  gelöscht, 3 unbekannt, 7 nicht (vollständig) gelöscht. --bytes sucht nur eine Bytefolge und
-  belegt keine Löschung: 0 kein Treffer, 7 Treffer oder nicht prüfbar (verschlüsselt).
+  gelöscht, 3 unbekannt, 7 nicht (vollständig) gelöscht. --proof-out exportiert den
+  signierten DeletionProofV4 (TLV). --bytes sucht nur eine Bytefolge und belegt keine
+  Löschung: 0 kein Treffer, 7 Treffer oder nicht prüfbar (verschlüsselt).
+  verify-proof prüft eine DeletionProofV4-Datei offline ohne geöffnete Datenbank gegen
+  --pubkey (64 Hex-Zeichen oder Pfad zu 32-Byte-/64-Hex-Datei) und --store-id (32 Hex-Zeichen):
+  0 gültig, 8 ungültig oder manipuliert.
   Garantie gilt für die Dateien im data_dir, nicht für Sicherungen oder Dateisystem-Snapshots.";
 
 /// Gemeinsame Embedding-Optionen für `mcp`, `ingest` und `search`.
@@ -203,10 +208,25 @@ pub struct VerifyErasedArgs {
     pub target: VerifyTarget,
     /// Collection der Quelle; ohne Angabe alle.
     pub collection: Option<String>,
+    /// Optionaler Ausgabepfad für den signierten `DeletionProofV4` (kanonisches TLV).
+    pub proof_out: Option<PathBuf>,
     /// Datenverzeichnis.
     pub data_dir: Option<PathBuf>,
     /// Optionales Betriebsprofil (`micro`, `edge`, `standard`, `regulated`).
     pub profile: Option<String>,
+    /// Ausgabe als JSON.
+    pub json: bool,
+}
+
+/// Argumente von `contextra verify-proof`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct VerifyProofArgs {
+    /// Pfad zur kanonischen `DeletionProofV4`-Datei.
+    pub proof_file: PathBuf,
+    /// Öffentlicher Ed25519-Prüfschlüssel (64 Hex-Zeichen oder Pfad zu 32-Byte-/64-Hex-Datei).
+    pub pubkey: String,
+    /// Erwartete 16-Byte-`store_id` als 32 Hex-Zeichen.
+    pub store_id: String,
     /// Ausgabe als JSON.
     pub json: bool,
 }
@@ -281,6 +301,8 @@ pub enum Command {
     Purge(PurgeArgs),
     /// `contextra verify-erased`.
     VerifyErased(VerifyErasedArgs),
+    /// `contextra verify-proof`.
+    VerifyProof(VerifyProofArgs),
     /// `contextra doctor`.
     Doctor(DoctorArgs),
     /// `contextra wal inspect`.
@@ -365,6 +387,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, &'static s
         Some("erase") => parse_erase(args, profile).map(Command::Erase),
         Some("purge") => parse_purge(args, profile).map(Command::Purge),
         Some("verify-erased") => parse_verify_erased(args, profile).map(Command::VerifyErased),
+        Some("verify-proof") => parse_verify_proof(args).map(Command::VerifyProof),
         Some("doctor") => parse_doctor(args, profile).map(Command::Doctor),
         Some("wal") => parse_wal(args),
         Some("reembed") => parse_reembed(args).map(Command::Reembed),
@@ -728,6 +751,7 @@ fn parse_verify_erased(
 ) -> Result<VerifyErasedArgs, &'static str> {
     let mut target: Option<VerifyTarget> = None;
     let mut collection: Option<String> = None;
+    let mut proof_out: Option<PathBuf> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut json = false;
 
@@ -736,6 +760,7 @@ fn parse_verify_erased(
             Some("--data-dir") => data_dir = Some(args.next().ok_or(USAGE)?.into()),
             Some("--json") => json = true,
             Some("--collection") => collection = Some(next_text(&mut args)?),
+            Some("--proof-out") => proof_out = Some(args.next().ok_or(USAGE)?.into()),
             Some("--bytes") => {
                 let marker = next_text(&mut args)?;
                 if target.replace(VerifyTarget::Bytes(marker)).is_some() {
@@ -753,14 +778,53 @@ fn parse_verify_erased(
     }
 
     let target = target.ok_or(USAGE)?;
-    if collection.is_some() && matches!(target, VerifyTarget::Bytes(_)) {
+    if (collection.is_some() || proof_out.is_some()) && matches!(target, VerifyTarget::Bytes(_)) {
         return Err(USAGE);
     }
     Ok(VerifyErasedArgs {
         target,
         collection,
+        proof_out,
         data_dir,
         profile,
+        json,
+    })
+}
+
+fn parse_verify_proof(
+    mut args: impl Iterator<Item = OsString>,
+) -> Result<VerifyProofArgs, &'static str> {
+    let mut proof_file: Option<PathBuf> = None;
+    let mut pubkey: Option<String> = None;
+    let mut store_id: Option<String> = None;
+    let mut json = false;
+
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--pubkey") => {
+                if pubkey.replace(next_text(&mut args)?).is_some() {
+                    return Err(USAGE);
+                }
+            }
+            Some("--store-id") => {
+                if store_id.replace(next_text(&mut args)?).is_some() {
+                    return Err(USAGE);
+                }
+            }
+            Some("--json") => json = true,
+            _ if is_flag(&arg) => return Err(USAGE),
+            _ => {
+                if proof_file.replace(arg.into()).is_some() {
+                    return Err(USAGE);
+                }
+            }
+        }
+    }
+
+    Ok(VerifyProofArgs {
+        proof_file: proof_file.ok_or(USAGE)?,
+        pubkey: pubkey.ok_or(USAGE)?,
+        store_id: store_id.ok_or(USAGE)?,
         json,
     })
 }
@@ -1021,10 +1085,19 @@ mod tests {
     #[test]
     fn parses_verify_erased_subcommand() {
         assert_eq!(
-            run(&["verify-erased", "canary-uuid", "--data-dir", "/d", "--json"]),
+            run(&[
+                "verify-erased",
+                "canary-uuid",
+                "--proof-out",
+                "/tmp/proof.tlv",
+                "--data-dir",
+                "/d",
+                "--json",
+            ]),
             Ok(Command::VerifyErased(VerifyErasedArgs {
                 target: VerifyTarget::Source("canary-uuid".to_string()),
                 collection: None,
+                proof_out: Some(PathBuf::from("/tmp/proof.tlv")),
                 data_dir: Some(PathBuf::from("/d")),
                 profile: None,
                 json: true,
@@ -1033,6 +1106,7 @@ mod tests {
         assert_eq!(run(&["verify-erased"]), Err(USAGE));
         assert_eq!(run(&["verify-erased", "a", "b"]), Err(USAGE));
         assert_eq!(run(&["verify-erased", "a", "--data-dir"]), Err(USAGE));
+        assert_eq!(run(&["verify-erased", "a", "--proof-out"]), Err(USAGE));
         assert!(matches!(
             run(&["verify-erased", "--bytes", "x"]),
             Ok(Command::VerifyErased(VerifyErasedArgs { target: VerifyTarget::Bytes(b), .. })) if b == "x"
@@ -1040,6 +1114,50 @@ mod tests {
         assert_eq!(run(&["verify-erased", "a", "--bytes", "x"]), Err(USAGE));
         assert_eq!(
             run(&["verify-erased", "--bytes", "x", "--collection", "c"]),
+            Err(USAGE)
+        );
+        assert_eq!(
+            run(&["verify-erased", "--bytes", "x", "--proof-out", "/tmp/p"]),
+            Err(USAGE)
+        );
+    }
+
+    #[test]
+    fn parses_verify_proof_subcommand() {
+        assert_eq!(
+            run(&[
+                "verify-proof",
+                "/tmp/proof.tlv",
+                "--pubkey",
+                "/tmp/pub.bin",
+                "--store-id",
+                "0123456789abcdef0123456789abcdef",
+                "--json",
+            ]),
+            Ok(Command::VerifyProof(VerifyProofArgs {
+                proof_file: PathBuf::from("/tmp/proof.tlv"),
+                pubkey: "/tmp/pub.bin".to_string(),
+                store_id: "0123456789abcdef0123456789abcdef".to_string(),
+                json: true,
+            }))
+        );
+        assert_eq!(run(&["verify-proof"]), Err(USAGE));
+        assert_eq!(run(&["verify-proof", "p.tlv"]), Err(USAGE));
+        assert_eq!(run(&["verify-proof", "p.tlv", "--pubkey", "k"]), Err(USAGE));
+        assert_eq!(
+            run(&["verify-proof", "p.tlv", "--store-id", "s"]),
+            Err(USAGE)
+        );
+        assert_eq!(
+            run(&[
+                "verify-proof",
+                "a.tlv",
+                "b.tlv",
+                "--pubkey",
+                "k",
+                "--store-id",
+                "s",
+            ]),
             Err(USAGE)
         );
     }

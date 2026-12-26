@@ -512,7 +512,7 @@ mod tests {
 
         let driver = ErasureDriver::default();
         let exceptions = drive_job(&storage, id, &driver).await.unwrap();
-        assert!(exceptions.is_empty());
+        assert_eq!(exceptions, vec![ErasureException::OutOfScopeExternalCopies]);
 
         let completed = storage.completed_erasures().await;
         assert_eq!(completed.len(), 1);
