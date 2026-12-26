@@ -910,7 +910,19 @@ impl From<ErasureError> for ContextraError {
             ErasureError::InvalidTransition => {
                 ContextraError::Conflict("erasure invalid state transition".into())
             }
-            ErasureError::Layer { .. } => ContextraError::Internal("erasure layer failed".into()),
+            // Die Klasse des Layers bestimmt die Variante; der Text nennt Layer und Klasse
+            // (logische Namen, keine Zielinhalte).
+            layer_error @ ErasureError::Layer { kind, .. } => {
+                let text = format!("erasure {layer_error}").into();
+                match kind {
+                    LayerErrorKind::Retryable | LayerErrorKind::Poisoned => {
+                        ContextraError::Storage(text)
+                    }
+                    LayerErrorKind::Permanent => ContextraError::Internal(text),
+                    LayerErrorKind::ScopeViolation => ContextraError::PolicyViolation(text),
+                    LayerErrorKind::Cancelled => ContextraError::Conflict(text),
+                }
+            }
             ErasureError::Cancelled => ContextraError::Conflict("erasure cancelled".into()),
         }
     }
