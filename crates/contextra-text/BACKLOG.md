@@ -12,18 +12,14 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-411` | P3 | `k1` ist auf 1,2 vereinheitlicht (SPEC an den Code angeglichen). `de_mini` unterscheidet 1,2 und 1,5 nicht (beide nDCG@10 0,9839, Recall@10 0,985, 0 von 50 Fragen verschieden): Der Korpus ist gesättigt. Offen: Messung auf einem schweren Korpus mit langen Dokumenten (GermanQuAD oder deutsche BEIR-Daten, `tools/bench/eval_germanquad.py`, hier nicht geladen), auch für `b`. | Korpus | `D-179` | Verifiziert |
 | `B-412` | P2 | `Micro` ohne Postings im RAM: `TextTail` und `SegmentPostings` halten alle Listen im Speicher, ein blockweises Lesen über `KvRead` gibt es nicht. Erst mit Messung auf dem Zielprofil entscheiden. | Messung | `SPEC-IMPL-DR2` §2.4 | Statisch geprüft |
-| `B-413` | P1 | `analyzer.rs:paragraph_references`: Ein `§` mit wiederholtem „Abs. 1 Abs. 1 …“ verlängert die Kette je Wiederholung und kopiert sie; bei 1 MiB Eingabe wächst die Zwischenliste quadratisch (Größenordnung 50 GB), `max_terms` greift erst danach. | Prüflauf | `SPEC §4` | Statisch geprüft |
-| `B-414` | P3 | `analyzer.rs:analyze` (IBAN): Nach einem IBAN-Kopf werden beliebig viele Ziffergruppen zu einem Term verklebt (keine Grenze von 34 Zeichen). | Prüflauf | `B-404` | Statisch geprüft |
-| `B-415` | P3 | `search.rs:search_stoppable`: `k1` ist nach oben offen; ab etwa `f64::MAX` werden Werte `NaN` und die Rangfolge sinnlos. | Prüflauf | `D-100` | Statisch geprüft |
-| `B-416` | P3 | `tail.rs:SegmentPostings::from_decoded`: Ein Term mit leerer Liste bliebe samt Klartext im RAM (kein Schreiber erzeugt ihn heute). | Prüflauf | `SPEC §9.2.1` | Statisch geprüft |
 | `B-417` | P3 | `search.rs:search_stoppable`: Der Merge kostet Kandidaten × Terme; `analyze_query` lässt bis 100.000 Terme zu. Heap-Merge (Summanden weiter in Term-Reihenfolge) erst mit Messung an `tail_search_30k`. | Messung | `D-204` | Statisch geprüft |
-| `B-418` | P3 | `tests/`: Ohne Feature `domain-vocabs` übersetzen die Integrationstests nicht (ungeschützte Importe der Fachvokabulare). | Prüflauf | `D-195` | Verifiziert |
 
 ## Spezifikationen
 
 ## Übergaben an andere Crates
 
-- **`contextra-engine`:** `analyzer_fingerprint(&cfg)` und `search_stoppable` sind verdrahtet. Offen bleibt die Prüfung/Neubau-Strategie beim Öffnen alter Textindizes (`B-43e`/`B-713`); wegen `ANALYZER_VERSION = 4` müssen sie einmal neu gebaut werden.
+- **`contextra-engine`:** `analyzer_fingerprint(&cfg)` und `search_stoppable` sind verdrahtet. Offen bleibt die Prüfung/Neubau-Strategie beim Öffnen alter Textindizes (`B-43e`/`B-713`); wegen `ANALYZER_VERSION = 5` müssen sie neu gebaut werden.
+- **`contextra-store` / `contextra-engine`:** Ein Bestand mit älterem Abdruck wird beim Öffnen richtig erkannt und aus den Chunk-Texten neu gebaut (`apply/mod.rs:restore`). Die alte Segmentkette bleibt aber stehen: `lsm/ops/compaction.rs:ChainBase::from_manifest` hängt nur Deltas an, `csg2.rs:ViewAccumulator` meldet für gemischte Ketten dauerhaft keinen Abdruck. Folge: Neuaufbau bei jedem Öffnen, und die Terme alter Analyse bleiben bis zur Löschung in den Segmenten. Nötig wäre eine neue Kette aus dem Vollstand nach Abweichung. Statisch geprüft, nicht gemessen.
 
 ## Wissen für Änderungen
 
@@ -38,8 +34,10 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 - **Kein Block-Max-WAND, kein BM25F** (`SPEC` §8): `df`/`avgdl` gelten nur über `allowed`, jede Posting-Liste der Anfrage wird ohnehin ganz gelesen.
 - `search` nimmt `k` bis `LOCAL_MAX_SEARCH_K` (10.000), weil die Engine Fusionsfenster abfragt (`B-409`).
 - Unabhängige BM25-Referenz: `tests/bm25_referenz.rs`; Güte auf `benchmarks/data/de_mini`: `tests/de_mini_qualitaet.rs`. `tests/alloc_profiler.rs` stellt den zählenden Allokator für `tail_search.rs`.
-- Kennungen (`ERR-4021`, `base_link`, `/arm/joint`) bleiben als ganzes Token und werden zusätzlich zerlegt (`B-404`; aktuell `ANALYZER_VERSION = 4`). Jede weitere Änderung der Termbildung hebt die Version an und schreibt den Golden-Abdruck in `tests/analyzer_golden.rs` neu fest.
+- Kennungen (`ERR-4021`, `base_link`, `/arm/joint`) bleiben als ganzes Token und werden zusätzlich zerlegt (`B-404`; aktuell `ANALYZER_VERSION = 5`). Jede weitere Änderung der Termbildung hebt die Version an und schreibt den Golden-Abdruck in `tests/analyzer_golden.rs` neu fest.
 - `search_stoppable` prüft `should_stop` alle `DEADLINE_CHECK_STRIDE` (64) Kandidaten (`D-204`).
 - Ändert sich die Analyse, muss sich `analyzer_fingerprint()` ändern, sonst nutzt die Engine veraltete Textindex-Dateien.
 - `domain-vocabs` (`legal_de`, `medical_de`) ist optionales Feature (`D-195`).
 - Schnittstellen: `python3 tools/ctx.py kontext -c text --ebene api`. Das Fuzz-Ziel `fuzz_bm25_tokenize` prüft `analyze_query` (seit `B-405` nicht gebaut, Ungeprüft).
+- Prüflauf 2026-12-26 (`0c9f74b0a`, `7a414d25f`, `f9135ac06`): `B-413` bis `B-416` und `B-418` behoben (je Ebene ein Gliederungsteil je `§`, IBAN höchstens 34 Zeichen, `k1` höchstens 1e6, kein Term ohne Posting, Tests auch ohne `domain-vocabs`). Zeilenabdeckung (`cargo llvm-cov -p contextra-text`) 96,12 % vorher, 97,46 % nachher.
+- Nicht abgedeckt und so belassen: `encode_text_cache` über `MAX_INDEX_CACHE_BYTES` (bräuchte 256 MiB Testdaten); der Rest sind vor allem defensive `get`-Zweige in `compound_splitter.rs`, `trie.rs` und `domain/mod.rs` sowie die Fehlerzweige der Referenzsuche im Testmodul von `search.rs`.
