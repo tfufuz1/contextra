@@ -161,7 +161,7 @@ impl ContextChunk {
     /// Verwendet für Budget-Management in `contextra-engine/src/context.rs`.
     pub fn combined_token_count(&self) -> usize {
         match &self.contextual_prefix {
-            Some(p) if !p.is_empty() => self.token_count + p.len() / 4,
+            Some(p) if !p.is_empty() => self.token_count.saturating_add(p.len() / 4),
             _ => self.token_count,
         }
     }

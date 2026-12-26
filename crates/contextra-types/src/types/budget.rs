@@ -134,6 +134,12 @@ pub struct Reservation<'a> {
     settled: AtomicBool,
 }
 
+/// `floor(limit * zaehler / nenner)` für echte Anteile (`zaehler < nenner`) ohne Überlauf.
+fn anteil(limit: usize, zaehler: usize, nenner: usize) -> usize {
+    // Ganze Vielfache und Rest getrennt: beide Produkte bleiben unter `limit` bzw. `nenner²`.
+    (limit / nenner) * zaehler + (limit % nenner) * zaehler / nenner
+}
+
 impl TokenBudget {
     /// Creates a new token budget with an exact max limit and reserve tokens.
     pub fn new(max_tokens: usize, reserve_tokens: usize) -> Self {
@@ -160,8 +166,8 @@ impl TokenBudget {
     /// Calculates the effective token limit based on strategy.
     pub fn effective_limit(&self) -> usize {
         match self.strategy {
-            BudgetStrategy::Conservative => self.limit.saturating_mul(4) / 5,
-            BudgetStrategy::Aggressive => self.limit.saturating_mul(19) / 20,
+            BudgetStrategy::Conservative => anteil(self.limit, 4, 5),
+            BudgetStrategy::Aggressive => anteil(self.limit, 19, 20),
             BudgetStrategy::Exact(n) => n,
         }
     }
@@ -190,6 +196,9 @@ impl TokenBudget {
 
     /// Reserviert `amount` Tokens atomar. Schlägt fehl, wenn das verfügbare Budget
     /// (limit - reserved - consumed) unterschritten würde.
+    ///
+    /// # Errors
+    /// [`ContextraError::LimitExceeded`], wenn das Budget nicht reicht oder leer ist.
     pub fn reserve(&self, amount: usize) -> Result<Reservation<'_>> {
         loop {
             let current_consumed = self.consumed.load(Ordering::Acquire);
@@ -199,12 +208,9 @@ impl TokenBudget {
                 .saturating_sub(current_consumed);
 
             if avail == 0 || avail < amount {
-                return Err(ContextraError::Internal(
-                    format!(
-                        "Token budget exhausted before step execution (available: {}, required: {})",
-                        avail, amount
-                    )
-                    .into(),
+                return Err(ContextraError::limit_exceeded(
+                    effective,
+                    format!("token budget (available: {avail}, required: {amount})"),
                 ));
             }
 
@@ -326,14 +332,14 @@ impl ResourceTracker {
     pub fn consume_memory(&self, bytes: u64) -> Result<()> {
         loop {
             let current = self.memory_used.load(std::sync::atomic::Ordering::Acquire);
-            let next = current.saturating_add(bytes);
-
-            if next > self.budget.memory_limit {
+            // Ein Überlauf liegt immer über dem Limit, auch bei `u64::MAX`.
+            let next = current.checked_add(bytes);
+            let Some(next) = next.filter(|n| *n <= self.budget.memory_limit) else {
                 return Err(ContextraError::MemoryBudgetExceeded {
-                    used_mb: next / (1024 * 1024),
+                    used_mb: current.saturating_add(bytes) / (1024 * 1024),
                     limit_mb: self.budget.memory_limit / (1024 * 1024),
                 });
-            }
+            };
             if self
                 .memory_used
                 .compare_exchange(
@@ -387,7 +393,9 @@ impl ResourceTracker {
 
     /// Returns true if memory usage is below 95% of the limit.
     pub fn has_memory_capacity(&self) -> bool {
-        let threshold = self.budget.memory_limit.saturating_mul(95) / 100;
+        let limit = self.budget.memory_limit;
+        // Wie `anteil`, in `u64`: 95 % ohne Überlauf.
+        let threshold = (limit / 100) * 95 + (limit % 100) * 95 / 100;
         self.memory_used() < threshold
     }
 }
