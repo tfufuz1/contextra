@@ -12,6 +12,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 | --- | --- | --- | --- | --- | --- |
 | `B-411` | P3 | `k1` ist auf 1,2 vereinheitlicht (SPEC an den Code angeglichen). `de_mini` unterscheidet 1,2 und 1,5 nicht (beide nDCG@10 0,9839, Recall@10 0,985, 0 von 50 Fragen verschieden): Der Korpus ist gesättigt. Offen: Messung auf einem schweren Korpus mit langen Dokumenten (GermanQuAD oder deutsche BEIR-Daten, `tools/bench/eval_germanquad.py`, hier nicht geladen), auch für `b`. | Korpus | `D-179` | Verifiziert |
 | `B-412` | P2 | `Micro` ohne Postings im RAM: `TextTail` und `SegmentPostings` halten alle Listen im Speicher, ein blockweises Lesen über `KvRead` gibt es nicht. Erst mit Messung auf dem Zielprofil entscheiden. | Messung | `SPEC-IMPL-DR2` §2.4 | Statisch geprüft |
+| `B-413` | P1 | `analyzer.rs:paragraph_references`: Ein `§` mit wiederholtem „Abs. 1 Abs. 1 …“ verlängert die Kette je Wiederholung und kopiert sie; bei 1 MiB Eingabe wächst die Zwischenliste quadratisch (Größenordnung 50 GB), `max_terms` greift erst danach. | Prüflauf | `SPEC §4` | Statisch geprüft |
+| `B-414` | P3 | `analyzer.rs:analyze` (IBAN): Nach einem IBAN-Kopf werden beliebig viele Ziffergruppen zu einem Term verklebt (keine Grenze von 34 Zeichen). | Prüflauf | `B-404` | Statisch geprüft |
+| `B-415` | P3 | `search.rs:search_stoppable`: `k1` ist nach oben offen; ab etwa `f64::MAX` werden Werte `NaN` und die Rangfolge sinnlos. | Prüflauf | `D-100` | Statisch geprüft |
+| `B-416` | P3 | `tail.rs:SegmentPostings::from_decoded`: Ein Term mit leerer Liste bliebe samt Klartext im RAM (kein Schreiber erzeugt ihn heute). | Prüflauf | `SPEC §9.2.1` | Statisch geprüft |
+| `B-417` | P3 | `search.rs:search_stoppable`: Der Merge kostet Kandidaten × Terme; `analyze_query` lässt bis 100.000 Terme zu. Heap-Merge (Summanden weiter in Term-Reihenfolge) erst mit Messung an `tail_search_30k`. | Messung | `D-204` | Statisch geprüft |
 
 ## Spezifikationen
 
