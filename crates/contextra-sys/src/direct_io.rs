@@ -3,7 +3,7 @@
 //! Kapselt 4-KiB-ausgerichtete Heap-Puffer ([`AlignedBuffer`]), `O_DIRECT`-Nur-Lese-Zugriffe
 //! sowie `POSIX_FADV_DONTNEED` in sicheren Rust-Schnittstellen.
 
-use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
+use std::alloc::{alloc_zeroed, dealloc, Layout};
 use std::fs::File;
 use std::io;
 use std::ops::{Deref, DerefMut};
@@ -32,8 +32,11 @@ impl AlignedBuffer {
     /// Legt einen genullten, [`IO_ALIGN`]-ausgerichteten Puffer mit `len` Nutzbytes an.
     ///
     /// Bei `len == 0` erfolgt keine Heap-Allokation; der Zeiger wird dann nie herausgegeben.
-    /// Gibt [`io::ErrorKind::InvalidInput`] zurück, wenn `len` beim Aufrunden auf [`IO_ALIGN`]
-    /// überläuft.
+    ///
+    /// # Errors
+    /// [`io::ErrorKind::InvalidInput`], wenn `len` beim Aufrunden auf [`IO_ALIGN`] überläuft;
+    /// [`io::ErrorKind::OutOfMemory`], wenn der Allokator ablehnt. Kein Abbruch: `len` kann aus
+    /// einem beschädigten Längenfeld auf der Platte stammen.
     pub fn new_zeroed(len: usize) -> io::Result<Self> {
         if len == 0 {
             let layout = Layout::from_size_align(0, IO_ALIGN)
@@ -57,7 +60,7 @@ impl AlignedBuffer {
         // SAFETY: `layout.size() > 0` und `layout.align() == IO_ALIGN` (Zweierpotenz).
         let raw = unsafe { alloc_zeroed(layout) };
         let Some(ptr) = NonNull::new(raw) else {
-            handle_alloc_error(layout);
+            return Err(io::ErrorKind::OutOfMemory.into());
         };
         Ok(Self { ptr, len, layout })
     }
@@ -188,36 +191,31 @@ pub fn open_direct_readonly(_path: &Path) -> io::Result<File> {
     ))
 }
 
-/// Liest an einem [`IO_ALIGN`]-ausgerichteten `offset` in die volle ausgerichtete Kapazität von `buf`.
-#[cfg(unix)]
+/// Liest an einem [`IO_ALIGN`]-ausgerichteten `offset` in die volle ausgerichtete Kapazität von
+/// `buf`; Kurzlesungen und `EINTR` wie bei [`pread_aligned_slice`].
+///
+/// # Errors
+/// Siehe [`pread_aligned_slice`].
 pub fn pread_aligned(file: &File, offset: u64, buf: &mut AlignedBuffer) -> io::Result<usize> {
-    use std::os::unix::fs::FileExt;
-
-    if offset % (IO_ALIGN as u64) != 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "pread_aligned erfordert ein 4-KiB-ausgerichtetes Offset",
-        ));
-    }
-    let slice = buf.as_aligned_mut_slice();
-    if slice.is_empty() {
-        return Ok(0);
-    }
-    file.read_at(slice, offset)
+    let kapazitaet = buf.capacity();
+    pread_aligned_slice(file, offset, buf, 0, kapazitaet)
 }
 
-/// Liest an einem [`IO_ALIGN`]-ausgerichteten `offset` in die volle ausgerichtete Kapazität von `buf`.
-#[cfg(not(unix))]
-pub fn pread_aligned(_file: &File, _offset: u64, _buf: &mut AlignedBuffer) -> io::Result<usize> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "pread_aligned nur unter Unix unterstützt",
-    ))
-}
-
-/// Obergrenze aufeinanderfolgender `EINTR` (`SPEC Anhang A: MAX_EINTR_RETRIES`).
+/// Obergrenze der Wiederholungen nach `EINTR` in Folge (`SPEC Anhang A: MAX_EINTR_RETRIES`).
 #[cfg(unix)]
 const MAX_EINTR_RETRIES: u32 = 16;
+
+/// Führt `aufruf` aus und wiederholt ihn nach `EINTR` höchstens [`MAX_EINTR_RETRIES`]-mal.
+#[cfg(unix)]
+fn mit_eintr_grenze<T>(mut aufruf: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..MAX_EINTR_RETRIES {
+        match aufruf() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            sonst => return sonst,
+        }
+    }
+    aufruf()
+}
 
 /// Liest `[file_offset, file_offset + len)` in `buf[buf_offset .. buf_offset + len]`, ohne
 /// Speicher anzulegen.
@@ -279,25 +277,14 @@ fn lies_bis_dateiende(
     mut read_at: impl FnMut(&mut [u8], u64) -> io::Result<usize>,
 ) -> io::Result<usize> {
     let mut gelesen = 0usize;
-    let mut unterbrochen = 0u32;
     while let Some(rest) = ziel.get_mut(gelesen..).filter(|rest| !rest.is_empty()) {
         let ab = offset
             .checked_add(gelesen as u64)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "offset overflow"))?;
-        match read_at(rest, ab) {
-            Ok(n) => {
-                unterbrochen = 0;
-                gelesen = gelesen.saturating_add(n);
-                if n == 0 || n % IO_ALIGN != 0 {
-                    break;
-                }
-            }
-            Err(e)
-                if e.kind() == io::ErrorKind::Interrupted && unterbrochen < MAX_EINTR_RETRIES =>
-            {
-                unterbrochen += 1;
-            }
-            Err(e) => return Err(e),
+        let n = mit_eintr_grenze(|| read_at(rest, ab))?;
+        gelesen = gelesen.saturating_add(n);
+        if n == 0 || n % IO_ALIGN != 0 {
+            break;
         }
     }
     Ok(gelesen)
@@ -305,6 +292,9 @@ fn lies_bis_dateiende(
 
 /// Meldet dem Kernel (`POSIX_FADV_DONTNEED`), dass Seiten im Bereich `[offset, offset + len)`
 /// nach dem Versiegeln aus dem Page Cache verdrängt werden dürfen.
+///
+/// `len == 0` heißt nach POSIX „bis zum Dateiende“. Noch nicht zurückgeschriebene Seiten bleiben
+/// im Cache; wer sie loswerden will, synchronisiert vorher.
 #[cfg(target_os = "linux")]
 pub fn fadvise_dontneed(file: &File, offset: u64, len: u64) -> io::Result<()> {
     use std::os::unix::io::AsRawFd;
@@ -370,21 +360,22 @@ fn fallocate_mode(file: &File, mode: libc::c_int, offset: u64, len: u64) -> io::
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset overflow"))?;
     let length = libc::off_t::try_from(len)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "len overflow"))?;
-    loop {
+    mit_eintr_grenze(|| {
         // SAFETY: `file.as_raw_fd()` ist ein gültiger, geöffneter Dateideskriptor für die Dauer des Aufrufs.
         let rc = unsafe { libc::fallocate(file.as_raw_fd(), mode, off, length) };
         if rc == 0 {
-            return Ok(());
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
         }
-        let err = io::Error::last_os_error();
-        if err.kind() == io::ErrorKind::Interrupted {
-            continue;
-        }
+    })
+    .map_err(|err| {
         if matches!(err.raw_os_error(), Some(libc::EOPNOTSUPP | libc::ENOSYS)) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, err));
+            io::Error::new(io::ErrorKind::Unsupported, err)
+        } else {
+            err
         }
-        return Err(err);
-    }
+    })
 }
 
 /// Fallback auf Nicht-Linux-Plattformen.
@@ -412,8 +403,9 @@ fn pwritev2_flags(
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset overflow"))?;
     let iovcnt = libc::c_int::try_from(iovs.len())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "iovec count overflow"))?;
-    loop {
-        // SAFETY: `file.as_raw_fd()` ist gültig und `iovs` zeigt auf `iovcnt` gültige `IoSlice`-Einträge (ABI-kompatibel zu `libc::iovec`).
+    mit_eintr_grenze(|| {
+        // SAFETY: `file.as_raw_fd()` ist gültig und `iovs` zeigt auf `iovcnt` gültige
+        // `IoSlice`-Einträge (ABI-kompatibel zu `libc::iovec`); der Kernel liest nur.
         let n = unsafe {
             libc::pwritev2(
                 file.as_raw_fd(),
@@ -423,22 +415,19 @@ fn pwritev2_flags(
                 flags,
             )
         };
-        if n >= 0 {
-            return usize::try_from(n)
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "write count overflow"));
-        }
-        let err = io::Error::last_os_error();
-        if err.kind() == io::ErrorKind::Interrupted {
-            continue;
-        }
+        // Negativ ist genau der Fehlerfall -1.
+        usize::try_from(n).map_err(|_| io::Error::last_os_error())
+    })
+    .map_err(|err| {
         if matches!(
             err.raw_os_error(),
             Some(libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL)
         ) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, err));
+            io::Error::new(io::ErrorKind::Unsupported, err)
+        } else {
+            err
         }
-        return Err(err);
-    }
+    })
 }
 
 /// Positional-Vectored-Write mit `RWF_DSYNC` (`B-205`, für `O_DIRECT | RWF_DSYNC` Log-Writes).
@@ -532,6 +521,15 @@ mod tests {
         assert_eq!(buf[0], 0x12);
         assert_eq!(buf[IO_ALIGN], 0x34);
         assert_eq!(buf[IO_ALIGN * 3 + 16], 0x56);
+    }
+
+    /// Eine Länge aus einem beschädigten Feld darf den Prozess nicht beenden.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri bricht bei Speichererschöpfung ab")]
+    fn abgelehnte_allokation_ist_ein_fehler() {
+        let riesig = 1usize << (usize::BITS - 2);
+        let fehler = AlignedBuffer::new_zeroed(riesig).err().unwrap();
+        assert_eq!(fehler.kind(), io::ErrorKind::OutOfMemory);
     }
 
     #[cfg(target_os = "linux")]
@@ -697,6 +695,40 @@ mod tests {
                     "unexpected open_direct_readonly error: {e}"
                 );
             }
+        }
+    }
+
+    /// Jeder Syscall-Fehler erreicht den Aufrufer; „kann das Dateisystem nicht“ ist `Unsupported`.
+    #[cfg(target_os = "linux")]
+    #[cfg_attr(miri, ignore)]
+    #[test]
+    fn syscall_fehler_werden_gemeldet() {
+        // `procfs` kennt kein `O_DIRECT`.
+        let ohne = open_direct_readonly(Path::new("/proc/version")).unwrap_err();
+        assert_eq!(ohne.kind(), io::ErrorKind::Unsupported);
+        let fehlt = open_direct_readonly(Path::new("/proc/fehlt")).unwrap_err();
+        assert_eq!(fehlt.kind(), io::ErrorKind::NotFound);
+
+        let (_leser, schreiber) = io::pipe().unwrap();
+        let pipe = File::from(std::os::fd::OwnedFd::from(schreiber));
+        let block = [1u8; 8];
+        let iov = [io::IoSlice::new(&block)];
+        for fehler in [
+            fadvise_dontneed(&pipe, 0, 8).unwrap_err(),
+            fallocate_reserve(&pipe, 0, 8).unwrap_err(),
+            pwritev2_dsync(&pipe, &iov, 0).unwrap_err(),
+        ] {
+            assert_eq!(fehler.raw_os_error(), Some(libc::ESPIPE), "{fehler}");
+        }
+        // Leere Aufträge erreichen den Kernel nicht.
+        fallocate_reserve(&pipe, 0, 0).unwrap();
+        assert_eq!(pwritev2_dsync(&pipe, &[], 0).unwrap(), 0);
+        for fehler in [
+            fallocate_reserve(&pipe, u64::MAX, 1).unwrap_err(),
+            fallocate_reserve(&pipe, 0, u64::MAX).unwrap_err(),
+            pwritev2_dsync(&pipe, &iov, u64::MAX).unwrap_err(),
+        ] {
+            assert_eq!(fehler.kind(), io::ErrorKind::InvalidInput);
         }
     }
 
