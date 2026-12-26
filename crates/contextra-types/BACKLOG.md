@@ -10,16 +10,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 | ID | Prio | Aufgabe | Wartet auf | Grundlage | Evidenz |
 | --- | --- | --- | --- | --- | --- |
-| `B-102` | P2 | Rest: (1) Fusionsgewichte (E2), erst Recall messen. (2) `MemoryLink` samt Feld `ContextChunk::links` und `LinkRelation` prüfen und entfernen: Kein Crate liest das Feld, aber `contextra-text/src/inverted/tests/search_tests.rs` setzt `links: Vec::new()`; beides muss in einem Commit fallen. Gespeicherte JSON-Formen mit `links` müssen lesbar bleiben. | Recall-Messung; (2) Fenster ohne parallele Arbeit an `text` | `D-202`, `D-179` | Statisch geprüft |
+| `B-102` | P2 | Rest: (1) Fusionsgewichte (E2), erst Recall messen. (2) `MemoryLink` samt Feld `ContextChunk::links` und `LinkRelation` entfernen: Außerhalb von `types` gibt es seit den `text`-Änderungen keinen Nutzer mehr (`rg`, Stand `6402b3589`). Gespeicherte JSON-Formen mit `links` müssen lesbar bleiben. | (1) Recall-Messung; (2) Erlaubnis, eine öffentliche Schnittstelle zu entfernen | `D-202`, `D-179` | Statisch geprüft |
 | `B-103` | P2 | Rest der Store-Kern-Typen: `SegmentId`, `SourceId`, `ByteLen`, `Lsn` erst mit benanntem Aufrufer anlegen; `ExpectedVersion`/`EraseStage` in `contextra-engine` durch die Typen hier ersetzen (`B-105`). | `B-105` | `D-207`, `D-209`, `D-211` | Soll |
 | `B-105` | P2 | Engine übernimmt `contextra_types::{EraseStage, ExpectedVersion}` und streicht die eigenen: `erasure/mod.rs` (`EraseStage`, JSON bleibt gleich; `match` braucht `CryptoErased`), `commit/mod.rs` (`ExpectedVersion::Exactly(u64)` wird `Exactly(KeyVersion)`, `0` an der Eingabe als `InvalidInput` ablehnen). | — | `D-101`, `D-201` | Statisch geprüft |
-| `B-108` | P3 | `src/budget.rs` an `D-186` Nr. 1 angleichen: `DegradedSignal` ist nicht `#[non_exhaustive]`, `Graph` und `IndexCatchingUp` fehlen; `SearchBudget` hat weder `signal_expired` noch `cancel()`. Die Engine rechnet die Signalgrenze deshalb selbst (`search/deadline.rs`). | — | `D-186` | Statisch geprüft |
-| `B-109` | P2 | `From<ErasureError>` (`src/erasure.rs`) macht jeden `Layer`-Fehler zu `Internal("erasure layer failed")`: Layer-Name und `LayerErrorKind` gehen verloren, ein Scope-Verstoß zählt nicht als `PolicyViolation`. | — | `D-208`, `R-6` | Statisch geprüft |
-| `B-110` | P2 | `Debug` von `FilterExpr`, `Embedding`, `Entity` und `Edge` druckt Vergleichswerte, Vektoren, Namen und Attribute in Protokolle und Panikmeldungen. | — | `D-119` | Statisch geprüft |
-| `B-111` | P2 | `ProfileId` leitet `Deserialize` ungeprüft ab: `99` wird angenommen und von `DeploymentProfile::from` still als `Regulated` gelesen (`src/profile.rs`). | — | `D-192` | Statisch geprüft |
-| `B-112` | P3 | Grenzwerte: `ContextChunk::combined_token_count` kann überlaufen (Panic im Debug-Bau); `TokenBudget::effective_limit` und `ResourceTracker::has_memory_capacity` rechnen mit sättigender Multiplikation falsch; `ResourceTracker::consume_memory` nimmt bei Limit `u64::MAX` einen Überlauf an; `TokenBudget::reserve` meldet ein erschöpftes Budget als `Internal`. | — | `R-9` | Statisch geprüft |
-| `B-113` | P3 | `WorkflowState::graph_hash`: die Hex-Deserialisierung nimmt `+5` als Byte an (`u8::from_str_radix` erlaubt ein Vorzeichen). | — | — | Statisch geprüft |
-| `B-114` | P3 | Ohne Bench: `DistanceMetric::compute`, `Embedding::normalize`, `DetMap`-Zugriff, `EraseTarget::target_hash`, `TokenBudget::reserve`. | — | — | Statisch geprüft |
 
 ## Spezifikationen
 
@@ -31,6 +24,9 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 
 ## Wissen für Änderungen
 
+- `Debug` ohne Inhalte gilt auch für `FilterExpr`, `Embedding`, `Entity` und `Edge` (`B-110`).
+- `SearchBudget::signal_expired` und `cancel()` gibt es seit `B-108`; `contextra-engine` (`search/deadline.rs`, `signals_expired`) rechnet die Signalgrenze noch selbst und kann darauf umgestellt werden. `DegradedSignal::{Graph, IndexCatchingUp}` erzeugt noch niemand.
+- Abdeckung: Ein `llvm-cov`-Target, das mehrere Worktrees teilen, mischt fremde Quelldateien (0 %) in Bericht und `TOTAL`. Nur Zeilen des eigenen Worktrees summieren.
 - `ErrorClass::Deadline` (B-104): `Timeout`, `SandboxTimeout`, `TransactionTimeout`. `CommitTimeout` ist `OutcomeUnknown`, weil der Commit trotz abgelaufener Wartezeit dauerhaft werden kann. `contextra-cli` muss `Deadline` auf Exit `9` abbilden (heute über den Platzhalterarm Exit `1`).
 - `ContextChunk`, `QueryRewriteOutput`, `ScoredEntry` (und in `ports` `WalOp`, `StagedOp`, `FrozenCollectionView`) haben handgeschriebene `Debug`-Ausgaben ohne Inhalte; neue Felder dort mit Bedacht ergänzen.
 - Konstanten aus `constants.rs` sind die einzige Definition (`RECALL_EF_FLOOR`, `ERASE_RESERVE_MIN_*`); `vector` und `store` verweisen darauf (B-100 erledigt).
@@ -44,3 +40,11 @@ Offene Arbeit dieses Crates (`D-194`). Regeln und Verträge über mehrere Crates
 ## Erledigt (types-Prüfung)
 
 S1 `ErasureError::kind()`, S2 Erasure-Pfad ohne Gate, S3 validierende Deserialisierung, S4 `DetMap`-Reihenfolge ohne `+aes`-Abhängigkeit, S5 exakter Zahlvergleich (types und Engine-`MetadataIndex`), S6 Prüfung von `FusionWeights`/`ImportanceScore`/Feldnamen, S7 `EntityId` ohne `From<&str>`, S8 `Busy` → `Overloaded`, `InsufficientSpace` → `ReadOnlyDegraded`, S9 JSON-Fehler ohne Eingabewerte, S10 f64-Akkumulation in `DistanceMetric::compute` und `Embedding::normalize`, S11 `MAX_FILTER_VALUES`.
+
+## Erledigt (Durchsicht 2026-12-26)
+
+`B-108` `a198c2695`, `B-109` `0ab8b5ccf`, `B-110`/`B-113` `66d2df8ed`, `B-111` `2a8a36bde`, `B-112` `9b57122f1`, `B-114` `581e78443`, Tests `6402b3589`. Verhaltensänderung: `TokenBudget::reserve` meldet `LimitExceeded` statt `Internal`; `Layer`-Löschfehler tragen Layer und Klasse.
+
+Geprüft: Crate-Tests (134 + 3 + 144 + 5), `cargo check --workspace --all-targets`, `clippy -D warnings`, Zero-Panic-Lauf, `fmt`, Benches im Testmodus (ohne Messung). Rot-Probe: 8 von 8 Tests in `tests/grenzen_und_redaktion_suite.rs` scheitern ohne die Korrekturen.
+
+Zeilenabdeckung `src/`: 90,48 % auf 97,74 % (90 von 3988 offen, Tests in `src` mitgezählt). Offen sind überwiegend `panic!`-Arme und Meldungstexte der Tests in `src`. In Produktionscode: nicht auslösbare Zweige (`write!` in einen `String` in `types/domain/misc.rs`, `Category::Io` in `json_error_summary`, `ProvenanceSignalKind::EdgeReinforcement.as_str` nur im Sortiergleichstand).
