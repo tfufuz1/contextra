@@ -90,6 +90,15 @@ pub enum WalOp {
         /// Vollständiger physischer Schlüssel.
         key: Bytes,
     },
+    /// Atomares Entfernen einer Collection aus Katalog und RAM-Sichten (`AP6`).
+    ///
+    /// Behält `next_col_ids` strikt unverändert (kein ABA bei Neuanlage gleichen Namens).
+    DropCollection {
+        /// Mandanten-ID.
+        tenant: TenantId,
+        /// Dichte Collection-ID der zu löschenden Collection.
+        col: CatalogColId,
+    },
 }
 
 /// Slot-lose vorbereitete Operation aus Schritt 1 (außerhalb des Aktors, `I-2`).
@@ -250,6 +259,11 @@ impl std::fmt::Debug for WalOp {
                 .debug_struct("KvDelete")
                 .field("key_len", &key.len())
                 .finish(),
+            Self::DropCollection { tenant, col } => f
+                .debug_struct("DropCollection")
+                .field("tenant", tenant)
+                .field("col", col)
+                .finish(),
         }
     }
 }
@@ -399,6 +413,20 @@ pub enum CommitRequest {
         /// Letzte Mutation der Collection, auf der Phase A aufbaut (WPS-10). Hat sich die
         /// Collection seitdem geändert, weist der Aktor den Cutover ab.
         expected_mutation: CommitSeq,
+    },
+    /// Atomares Entfernen einer Collection samt persistenter Löschabsicht im selben WAL-Batch (`AP6`).
+    ///
+    /// Emittiert `WalOp::DropCollection { tenant, col }`, den Tombstone auf dem Katalogschlüssel
+    /// sowie `WalOp::KvPut { key: intent_key, value: intent_value }` für Crash-Recovery.
+    DropCollection {
+        /// Mandant.
+        tenant: TenantId,
+        /// Validierter Collection-Name.
+        name: CollectionName,
+        /// Persistenter Absichtsschlüssel (`erase-col-intent:{tenant}:{col}`) für Crash-Recovery.
+        intent_key: Bytes,
+        /// Serialisierter Absichtswert (Optionen und Name).
+        intent_value: Bytes,
     },
 }
 

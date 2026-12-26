@@ -425,6 +425,11 @@ pub fn encode_batch_payload(batch: &DurableBatch) -> Result<Vec<u8>> {
                 out.extend_from_slice(&dim.to_le_bytes());
                 write_bytes_u32(&mut out, sealed_bytes)?;
             }
+            WalOp::DropCollection { tenant, col } => {
+                out.push(0x08);
+                out.extend_from_slice(&tenant.as_u64().to_le_bytes());
+                out.extend_from_slice(&col.as_u32().to_le_bytes());
+            }
         }
     }
 
@@ -559,6 +564,11 @@ pub fn decode_batch_payload(data: &[u8], frame_offset: u64) -> Result<DurableBat
                     dim,
                     sealed_bytes,
                 }
+            }
+            0x08 => {
+                let tenant = TenantId(cur.read_u64_le()?);
+                let col = CatalogColId(cur.read_u32_le()?);
+                WalOp::DropCollection { tenant, col }
             }
             other => {
                 return Err(ContextraError::wal_corruption(
@@ -3035,6 +3045,27 @@ mod tests {
             applied_bytes: 0,
         };
         let encoded = encode_batch_payload(&batch).unwrap();
+        let decoded = decode_batch_payload(&encoded, 0).unwrap();
+        assert_eq!(decoded.commit_seq, batch.commit_seq);
+        assert_eq!(decoded.commit_unix_ms, batch.commit_unix_ms);
+        assert_eq!(decoded.ops, batch.ops);
+    }
+
+    #[test]
+    fn drop_collection_payload_roundtrip() {
+        let batch = DurableBatch {
+            commit_seq: CommitSeq::from_wire(19),
+            commit_unix_ms: 1_700_000_000_123,
+            ops: vec![WalOp::DropCollection {
+                tenant: TenantId(42),
+                col: CatalogColId(7),
+            }],
+            applied_bytes: 0,
+        };
+        let encoded = encode_batch_payload(&batch).unwrap();
+        // 20-Byte-Kopf + 13-Byte-DropCollection (Tag 0x08 + u64le + u32le)
+        assert_eq!(encoded.len(), 20 + 13);
+        assert_eq!(encoded.get(20).copied(), Some(0x08));
         let decoded = decode_batch_payload(&encoded, 0).unwrap();
         assert_eq!(decoded.commit_seq, batch.commit_seq);
         assert_eq!(decoded.commit_unix_ms, batch.commit_unix_ms);

@@ -133,6 +133,33 @@ pub(crate) fn source_owner(key: &[u8]) -> Option<Bytes> {
     }
 }
 
+/// Eigentümerschlüssel einer Katalogzeile (`0x02` Collection, `0x03` Quelle, `0x06` Retired),
+/// dessen Löschung diese Katalogzeile physisch mit entfernt (`B-585`, `AP6`):
+///
+/// - `0x02` (`Collection(t, c)`) → `t:{t}:c:{c}:` (wird von Collection- und Mandanten-Löschung
+///   erfasst, nie von einzelnen Dokumentlöschungen; verhindert Reste des Klartext-Namens),
+/// - `0x03` (`Source(t, c, doc)`) → `t:{t}:c:{c}:dm:{doc}`,
+/// - `0x06` (`Retired(t, c, g, s)`) → `t:{t}:c:{c}:g:{g}:r:{slot_be32}`.
+pub(crate) fn catalog_owner(key: &[u8]) -> Option<Bytes> {
+    // Vorprüfung ohne Allokation: Das Gate fragt für jeden gelesenen Schlüssel.
+    match key.first().copied()? {
+        PREFIX_SOURCE => source_owner(key),
+        PREFIX_COLLECTION => match CatalogKey::decode(key) {
+            Ok(CatalogKey::Collection((tenant, col))) => Some(Bytes::from(
+                format!("t:{}:c:{}:", tenant.as_u64(), col.as_u32()).into_bytes(),
+            )),
+            Ok(_) | Err(_) => None,
+        },
+        PREFIX_RETIRED => match CatalogKey::decode(key) {
+            Ok(CatalogKey::Retired((tenant, col), gen, slot)) => {
+                Some(crate::record::record_key(tenant, col, gen, slot))
+            }
+            Ok(_) | Err(_) => None,
+        },
+        _ => None,
+    }
+}
+
 /// Anfang der Quellenzeilen, die ein Löschmuster über Manifeste mit erfasst. Endet ein Präfix
 /// mitten in einer Zahl, trifft es vorsichtshalber alle Zeilen der nächstgrößeren Einheit.
 pub(crate) fn source_sibling_prefix(pattern: &KeyPattern) -> Option<Vec<u8>> {
@@ -156,6 +183,127 @@ pub(crate) fn source_sibling_prefix(pattern: &KeyPattern) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// Alle Katalog-Präfixe (`0x02`, `0x03`, `0x06`), die ein Löschmuster direkt oder über
+/// [`catalog_owner`] erfassen kann (`AP6`). Konservativ für `scope_touches_sstable`:
+/// falsch-positiv erlaubt, falsch-negativ verboten.
+pub(crate) fn catalog_sibling_prefixes(pattern: &KeyPattern) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let bytes = pattern.bytes();
+    if is_reserved(bytes) {
+        out.push(bytes.to_vec());
+    }
+    if let Some(source_pfx) = source_sibling_prefix(pattern) {
+        out.push(source_pfx);
+    }
+    if let Some(col_pfx) = collection_sibling_prefix(pattern) {
+        out.push(col_pfx);
+    }
+    if let Some(ret_pfx) = retired_sibling_prefix(pattern) {
+        out.push(ret_pfx);
+    }
+    out
+}
+
+/// Anfang der `0x02`-Collection-Zeilen, deren Eigentümer `t:{t}:c:{c}:` von `pattern`
+/// getroffen werden kann.
+fn collection_sibling_prefix(pattern: &KeyPattern) -> Option<Vec<u8>> {
+    let bytes = pattern.bytes();
+    match pattern {
+        KeyPattern::Exact(_) => {
+            let (tenant, rest) = terminated_number(bytes, b"t:")?;
+            let (col, rest) = terminated_number(rest, b"c:")?;
+            if !rest.is_empty() {
+                return None;
+            }
+            let Ok(col) = u32::try_from(col) else {
+                return None;
+            };
+            Some(CatalogKey::Collection((TenantId(tenant), CatalogColId(col))).encode())
+        }
+        KeyPattern::Prefix(_) => {
+            if !bytes.starts_with(b"t:") && !b"t:".starts_with(bytes) {
+                return None;
+            }
+            let mut out = vec![PREFIX_COLLECTION];
+            let Some((tenant, rest)) = terminated_number(bytes, b"t:") else {
+                return Some(out);
+            };
+            out.extend_from_slice(&tenant.to_be_bytes());
+            if rest.is_empty() {
+                return Some(out);
+            }
+            if let Some((col, tail)) = terminated_number(rest, b"c:") {
+                if !tail.is_empty() {
+                    // Länger als `t:{t}:c:{c}:` (z. B. `:g:0:r:` oder `:dm:`): trifft nie `0x02`.
+                    return None;
+                }
+                let Ok(col) = u32::try_from(col) else {
+                    return None;
+                };
+                out.extend_from_slice(&col.to_be_bytes());
+                return Some(out);
+            }
+            // Präfix endet innerhalb von `c:{num}` (z. B. `t:1:c:` oder `t:1:c:1`): konservativ alle
+            // Collections des Mandanten. Alles andere (z. B. `t:1:cat:`) trifft nie `t:1:c:`.
+            if rest.starts_with(b"c:") || b"c:".starts_with(rest) {
+                Some(out)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Anfang der `0x06`-Retired-Zeilen, deren Eigentümer `t:{t}:c:{c}:g:{g}:r:{slot_be32}` von
+/// `pattern` getroffen werden kann.
+fn retired_sibling_prefix(pattern: &KeyPattern) -> Option<Vec<u8>> {
+    let bytes = pattern.bytes();
+    match pattern {
+        KeyPattern::Exact(_) => {
+            let (tenant, col, gen, slot) = crate::record::decode_record_key(bytes)?;
+            Some(CatalogKey::Retired((tenant, col), gen, slot).encode())
+        }
+        KeyPattern::Prefix(_) => {
+            if !bytes.starts_with(b"t:") && !b"t:".starts_with(bytes) {
+                return None;
+            }
+            let mut out = vec![PREFIX_RETIRED];
+            let Some((tenant, rest)) = terminated_number(bytes, b"t:") else {
+                return Some(out);
+            };
+            out.extend_from_slice(&tenant.to_be_bytes());
+            if rest.is_empty() {
+                return Some(out);
+            }
+            let Some((col, rest)) = terminated_number(rest, b"c:") else {
+                return (rest.starts_with(b"c:") || b"c:".starts_with(rest)).then_some(out);
+            };
+            let Ok(col) = u32::try_from(col) else {
+                return None;
+            };
+            out.extend_from_slice(&col.to_be_bytes());
+            if rest.is_empty() {
+                return Some(out);
+            }
+            let Some((gen, rest)) = terminated_number(rest, b"g:") else {
+                return (rest.starts_with(b"g:") || b"g:".starts_with(rest)).then_some(out);
+            };
+            out.extend_from_slice(&gen.to_be_bytes());
+            if rest.is_empty() {
+                return Some(out);
+            }
+            if let Some(slot_prefix) = rest.strip_prefix(b"r:") {
+                if slot_prefix.len() > 4 {
+                    return None;
+                }
+                out.extend_from_slice(slot_prefix);
+                return Some(out);
+            }
+            b"r:".starts_with(rest).then_some(out)
+        }
+    }
 }
 
 /// Liest `{tag}{zahl}:` und liefert Zahl und Rest.

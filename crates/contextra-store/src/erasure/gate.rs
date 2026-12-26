@@ -110,7 +110,8 @@ pub(crate) fn scope_overlaps_range(scope: &KeyScope, min: &[u8], max: &[u8]) -> 
         })
 }
 
-/// Ob `sst` Schlüssel aus `scope` tragen kann, samt Vektoren und Quellenzeilen (`B-585`).
+/// Ob `sst` Schlüssel aus `scope` tragen kann, samt Vektoren und Katalogzeilen
+/// (`0x02` Collection, `0x03` Quelle, `0x06` Retired; `B-585`, `AP6`).
 /// Falsch-positiv erlaubt, falsch-negativ nie; ein Lesefehler zählt als Treffer.
 #[cfg(not(contextra_loom))]
 pub(crate) fn scope_touches_sstable(scope: &KeyScope, sst: &crate::sstable::SstableReader) -> bool {
@@ -127,8 +128,9 @@ pub(crate) fn scope_touches_sstable(scope: &KeyScope, sst: &crate::sstable::Ssta
         || (crate::catalog_key::is_reserved(first)
             && scope.rules().iter().any(|(pattern, verdict)| {
                 *verdict == Verdict::In
-                    && crate::catalog_key::source_sibling_prefix(pattern)
-                        .is_some_and(|p| sst.holds_prefix(&p).unwrap_or(true))
+                    && crate::catalog_key::catalog_sibling_prefixes(pattern)
+                        .into_iter()
+                        .any(|p| sst.holds_prefix(&p).unwrap_or(true))
             }))
 }
 
@@ -835,6 +837,59 @@ mod tests {
                 RangeGate::EntirelyOpen
             );
         }
+    }
+
+    /// `AP6`: Ein Collection- oder Mandanten-Löschauftrag erfasst auch die Katalogzeilen
+    /// `0x02` (Collection samt Klartextname), `0x03` (Quelle) und `0x06` (Retired), ohne
+    /// benachbarte Collections oder Mandanten zu treffen.
+    #[test]
+    fn collection_and_tenant_scope_cover_catalog_rows_0x02_0x03_0x06() {
+        use crate::catalog_key::{catalog_sibling_prefixes, CatalogKey};
+        use contextra_types::{CatalogColId, ChunkSlot, DocKey, GenerationId};
+
+        let t1 = TenantId::try_new(1).unwrap();
+        let t2 = TenantId::try_new(2).unwrap();
+        let c1 = CatalogColId(1);
+        let c2 = CatalogColId(2);
+        let dk = DocKey::try_new(b"secret-doc".to_vec()).unwrap();
+
+        let col_row_1 = CatalogKey::Collection((t1, c1)).encode();
+        let src_row_1 = CatalogKey::Source((t1, c1), dk.clone()).encode();
+        let ret_row_1 = CatalogKey::Retired((t1, c1), GenerationId(0), ChunkSlot(3)).encode();
+        let col_row_other_col = CatalogKey::Collection((t1, c2)).encode();
+        let col_row_other_tenant = CatalogKey::Collection((t2, c1)).encode();
+
+        let col_pat = KeyPattern::Prefix(b"t:1:c:1:".to_vec());
+        let col_scope = KeyScope::new(vec![(col_pat.clone(), Verdict::In)]).unwrap();
+        assert!(scope_contains(&col_scope, &col_row_1));
+        assert!(scope_contains(&col_scope, &src_row_1));
+        assert!(scope_contains(&col_scope, &ret_row_1));
+        assert!(!scope_contains(&col_scope, &col_row_other_col));
+        assert!(!scope_contains(&col_scope, &col_row_other_tenant));
+
+        let prefixes = catalog_sibling_prefixes(&col_pat);
+        assert!(prefixes.iter().any(|p| col_row_1.starts_with(p)));
+        assert!(prefixes.iter().any(|p| src_row_1.starts_with(p)));
+        assert!(prefixes.iter().any(|p| ret_row_1.starts_with(p)));
+        assert!(!prefixes.iter().any(|p| col_row_other_col.starts_with(p)));
+
+        // Dokumentlöschung darf die 0x02-Collection-Zeile niemals erfassen.
+        let doc_scope = KeyScope::new(vec![(
+            KeyPattern::Exact(b"t:1:c:1:dm:secret-doc".to_vec()),
+            Verdict::In,
+        )])
+        .unwrap();
+        assert!(!scope_contains(&doc_scope, &col_row_1));
+        assert!(scope_contains(&doc_scope, &src_row_1));
+
+        // Mandanten-Löschung erfasst alle Katalogzeilen von t1, nie t2.
+        let tenant_pat = KeyPattern::Prefix(b"t:1:".to_vec());
+        let tenant_scope = KeyScope::new(vec![(tenant_pat.clone(), Verdict::In)]).unwrap();
+        assert!(scope_contains(&tenant_scope, &col_row_1));
+        assert!(scope_contains(&tenant_scope, &col_row_other_col));
+        assert!(scope_contains(&tenant_scope, &src_row_1));
+        assert!(scope_contains(&tenant_scope, &ret_row_1));
+        assert!(!scope_contains(&tenant_scope, &col_row_other_tenant));
     }
 
     /// Unter Miri: wenige Fälle, keine Datei-Persistenz (kein `getcwd`).

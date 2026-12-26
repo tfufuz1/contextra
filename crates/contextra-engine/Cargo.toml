@@ -114,6 +114,11 @@ path = "tests/erase_generations.rs"
 required-features = ["test-utils"]
 
 [[test]]
+name = "drop_collection"
+path = "tests/drop_collection.rs"
+required-features = ["test-utils"]
+
+[[test]]
 name = "key_provider"
 path = "tests/key_provider.rs"
 

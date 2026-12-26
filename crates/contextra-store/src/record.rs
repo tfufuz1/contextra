@@ -227,6 +227,9 @@ pub fn wal_op_key(op: &contextra_ports::WalOp) -> Option<Bytes> {
             ..
         } => Some(manifest_key(*tenant, *col, doc_key)),
         WalOp::KvPut { key, .. } | WalOp::KvDelete { key } => Some(key.clone()),
+        WalOp::DropCollection { tenant, col } => Some(Bytes::from(
+            crate::catalog_key::CatalogKey::Collection((*tenant, *col)).encode(),
+        )),
         WalOp::PutVector { .. } | WalOp::PutSealedVector { .. } => None,
     }
 }
@@ -419,10 +422,11 @@ pub(crate) fn is_slot_key_prefix(bytes: &[u8]) -> bool {
     slot_kind_offset(bytes).is_some()
 }
 
-/// Schlüssel, dessen Löschung `key` mit erfasst: der Datensatz eines Vektors oder das Manifest
-/// einer Quellenzeile. `None` für jeden anderen Schlüssel.
+/// Schlüssel, dessen Löschung `key` mit erfasst: der Datensatz eines Vektors oder der
+/// Eigentümer einer Katalogzeile (`0x02` Collection, `0x03` Quelle, `0x06` Retired).
+/// `None` für jeden anderen Schlüssel.
 pub(crate) fn owner_key(key: &[u8]) -> Option<Bytes> {
-    crate::catalog_key::source_owner(key).or_else(|| owner_record_key(key).map(Bytes::from))
+    crate::catalog_key::catalog_owner(key).or_else(|| owner_record_key(key).map(Bytes::from))
 }
 
 /// Schlüssel des Datensatzes, zu dem ein Vektorschlüssel gehört; `None` für jeden anderen.
@@ -1398,6 +1402,12 @@ mod tests {
                 None,
             ]
         );
+
+        let drop_op = WalOp::DropCollection { tenant: t, col: c };
+        let expected_cat = Bytes::from(crate::catalog_key::CatalogKey::Collection((t, c)).encode());
+        assert_eq!(wal_op_key(&drop_op), Some(expected_cat.clone()));
+        let drop_keys: Vec<_> = frame_keys(&[drop_op]).map(|(_, k)| k).collect();
+        assert_eq!(drop_keys, [Some(expected_cat)]);
     }
 
     #[test]

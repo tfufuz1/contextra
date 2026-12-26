@@ -811,6 +811,12 @@ impl EngineApplier {
                     }
                 }
                 WalOp::KvPut { .. } => {}
+                WalOp::DropCollection { tenant, col } => {
+                    let removed = self.views.write().remove(&(*tenant, *col));
+                    if let Some(slot) = removed {
+                        slot.current().cancel_hnsw_build();
+                    }
+                }
             }
         }
 
@@ -1058,6 +1064,37 @@ mod decode_tests {
         assert_eq!(err.op_index, 0);
         // Die Sicht bleibt unberührt.
         assert!(applier.view(TenantId::SYSTEM, CatalogColId(1)).is_none());
+    }
+
+    #[test]
+    fn drop_collection_removes_view_immediately() {
+        let applier = EngineApplier::new();
+        let tenant = TenantId::SYSTEM;
+        let col = CatalogColId(1);
+        let put = DurableBatch {
+            commit_seq: CommitSeq::from_wire(1),
+            commit_unix_ms: 1,
+            ops: vec![WalOp::PutRecord {
+                tenant,
+                col,
+                gen: GenerationId(0),
+                slot: contextra_types::ChunkSlot(0),
+                record_bytes: test_record_bytes(),
+            }],
+            applied_bytes: 0,
+        };
+        applier.apply_batch(&put).unwrap();
+        assert!(applier.view(tenant, col).is_some());
+
+        let drop_batch = DurableBatch {
+            commit_seq: CommitSeq::from_wire(2),
+            commit_unix_ms: 2,
+            ops: vec![WalOp::DropCollection { tenant, col }],
+            applied_bytes: 0,
+        };
+        applier.apply_batch(&drop_batch).unwrap();
+        assert!(applier.view(tenant, col).is_none());
+        assert_eq!(applier.applied_seq(), CommitSeq::from_wire(2));
     }
 
     #[test]

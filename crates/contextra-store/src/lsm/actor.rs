@@ -1077,6 +1077,36 @@ impl WalWriterActorCtx {
                     },
                 )?;
             }
+            CommitRequest::DropCollection {
+                tenant,
+                name,
+                intent_key,
+                intent_value,
+            } => {
+                // `EraseTarget::Collection { collection: "default" }.validate()` schützt `"default"`
+                // beim einzelnen `drop_collection`; der Aktor selbst lässt das Entfernen zu, damit
+                // `erase_tenant` auch `"default"` eines Mandanten vollständig bereinigen kann (`AP6`).
+                reject_system_key(&intent_key)?;
+                let col = txn.state().col_id(tenant, &name).ok_or_else(|| {
+                    ContextraError::NotFound(
+                        format!("collection not found: {}", name.as_str()).into(),
+                    )
+                })?;
+                push(&mut txn, WalOp::DropCollection { tenant, col })?;
+                push(
+                    &mut txn,
+                    WalOp::KvDelete {
+                        key: crate::record::catalog_key(tenant, name.as_str()),
+                    },
+                )?;
+                push(
+                    &mut txn,
+                    WalOp::KvPut {
+                        key: intent_key,
+                        value: intent_value,
+                    },
+                )?;
+            }
             CommitRequest::SubmitBatch { ops: staged } => {
                 let mut assigned_chunks: Vec<(TenantId, CatalogColId, ChunkSlot)> = Vec::new();
                 for op in staged {
@@ -1767,7 +1797,10 @@ fn last_mutation(
     reason = "D-93/none-is-meaning: None heißt \"Schlüssel ohne Collection-Präfix\", der Parsefehler trägt keine weitere Information"
 )]
 fn op_collection(op: &WalOp) -> Option<(TenantId, CatalogColId)> {
-    if let WalOp::PutVector { tenant, col, .. } | WalOp::PutSealedVector { tenant, col, .. } = op {
+    if let WalOp::PutVector { tenant, col, .. }
+    | WalOp::PutSealedVector { tenant, col, .. }
+    | WalOp::DropCollection { tenant, col } = op
+    {
         return Some((*tenant, *col));
     }
     let key = crate::record::wal_op_key(op)?;
@@ -1861,6 +1894,7 @@ fn is_delete_only(req: &CommitRequest) -> bool {
                     | StagedOp::DeleteManifest { .. }
             )
         }),
+        CommitRequest::DropCollection { .. } => true,
         CommitRequest::CreateCollection { .. }
         | CommitRequest::BindFingerprint { .. }
         | CommitRequest::CompactCutover { .. } => false,
@@ -2003,6 +2037,12 @@ fn estimate_request_bytes(req: &CommitRequest) -> u64 {
             }
             sum
         }
+        CommitRequest::DropCollection {
+            name,
+            intent_key,
+            intent_value,
+            ..
+        } => (64 + name.as_str().len() + intent_key.len() + intent_value.len()) as u64,
         CommitRequest::SubmitBatch { ops } => {
             let mut sum = 32u64;
             for op in ops {
@@ -2861,7 +2901,9 @@ pub(crate) fn apply_op_to_memtable(memtable: &MemTable, op: &WalOp, key: Bytes, 
             memtable.put(key, manifest_bytes.clone(), seq, seq);
         }
         WalOp::KvPut { value, .. } => memtable.put(key, value.clone(), seq, seq),
-        WalOp::KvDelete { .. } => memtable.put(key, Bytes::new(), seq | TOMBSTONE_BIT, seq),
+        WalOp::KvDelete { .. } | WalOp::DropCollection { .. } => {
+            memtable.put(key, Bytes::new(), seq | TOMBSTONE_BIT, seq);
+        }
         WalOp::Retire { .. } => {}
     }
 }

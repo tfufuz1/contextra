@@ -3,6 +3,7 @@
 //! **Zweck:** `Engine::open` / `Engine::close` — Komposition von `LsmStorage`,
 //! `EngineApplier`, `ErasureGate` und `CollectionHandle` (`SPEC §4`, `AP-4`).
 
+use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,17 +13,22 @@ use std::time::Duration;
 use bytes::Bytes;
 
 use contextra_crypto::{InstallKey, KeyProvider, KeyResolveContext, SameDevicePolicy};
-use contextra_ports::CommitRequest;
+use contextra_ports::erasure::{
+    DocScope, EraseRequest, ErasureError, KeyPattern, KeyRevocationTarget, KeyScope, ResolvedScope,
+    Verdict,
+};
+use contextra_ports::{CommitRequest, StorageEngine};
 use contextra_store::erasure::pending_signal::PendingSignal;
 #[cfg(test)]
 use contextra_store::record::decode_vector_key;
 use contextra_store::record::{
-    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, record_prefix,
-    vector_key, ChunkRecord, DocumentManifest, SealedDocumentManifest,
+    catalog_key, decode_catalog_key, decode_manifest_key, decode_record_key, manifest_prefix,
+    record_prefix, vector_key, ChunkRecord, DocumentManifest, SealedDocumentManifest,
 };
 use contextra_store::{LsmConfig, LsmStorage, OpenReport};
 use contextra_types::{
-    CatalogColId, ChunkSlot, CollectionName, ContextraError, GenerationId, ModelMismatchDetail,
+    CatalogColId, ChunkSlot, CollectionName, ContextraError, DocKey,
+    EraseTarget as PortEraseTarget, ErasureException, ErasureId, GenerationId, ModelMismatchDetail,
     Result, TenantId, TxId,
 };
 
@@ -32,9 +38,17 @@ use crate::apply::EngineApplier;
 use crate::collection::CollectionHandle;
 use crate::collection::DocLocks;
 use crate::compute_pool::{ComputePool, WorkClass};
-use crate::erasure::driver::ErasureDriver;
-use crate::erasure::{ErasureBacklog, ErasureConfig, ErasureGate};
+use crate::erasure::driver::{decode_intent, encode_intent, union_exceptions, ErasureDriver};
+use crate::erasure::kernel;
+use crate::erasure::{
+    EraseOptions, EraseOutcome, EraseStage, ErasureBacklog, ErasureConfig, ErasureGate,
+};
 use crate::relations::index::RelationIndex;
+
+/// Präfix der persistenten Collection-Löschabsichten (`erase-col-intent:{tenant}:{col}`, `AP6`).
+const COL_INTENT_PREFIX: &[u8] = b"erase-col-intent:";
+/// Maximale Zahl der Schlüsselwiderrufsziele je Journal-Auftrag (`MAX_KEY_REVOCATION_TARGETS`).
+const MAX_KEY_TARGETS_PER_JOB: usize = 4096;
 
 /// Konfiguration der `Engine`.
 #[derive(Clone)]
@@ -515,6 +529,14 @@ impl Engine {
             text_rebuild,
             text_tasks,
         };
+        // Setzt offene Collection-Löschabsichten (`erase-col-intent:`) nach einem Absturz
+        // zwischen `DropCollection`-Commit und `accept_job` fort (`AP6`).
+        if let Err(e) = engine.resume_col_intents().await {
+            tracing::warn!(
+                error = %e,
+                "Wiederaufnahme offener Collection-Löschabsichten beim Öffnen noch offen"
+            );
+        }
         // Setzt beim Öffnen fort, was ein Absturz oder ein Dateihalter offengelassen hat.
         engine.resume_worker =
             ResumeWorker::start(engine.maintenance_handle()?, Arc::clone(&engine.erasure));
@@ -799,7 +821,10 @@ impl Engine {
     /// # Errors
     /// Store-Fehler beim Lesen; `Closed` nach dem Schließen.
     pub async fn erasure_backlog(&self) -> Result<ErasureBacklog> {
-        self.maintenance_handle()?.erasure_backlog().await
+        let mut backlog = self.maintenance_handle()?.erasure_backlog().await?;
+        let col_intents = self.count_col_intents().await?;
+        backlog.pending_documents = backlog.pending_documents.saturating_add(col_intents);
+        Ok(backlog)
     }
 
     /// Setzt alle angenommenen Löschungen sofort fort und wartet auf das Ergebnis. Der
@@ -809,9 +834,538 @@ impl Engine {
     /// # Errors
     /// Der erste Grund, aus dem ein Auftrag offen bleibt; die übrigen wurden dennoch versucht.
     pub async fn resume_erasures(&self) -> Result<ErasureBacklog> {
+        self.resume_col_intents().await?;
         let handle = self.maintenance_handle()?;
         handle.resume_erasures().await?;
-        handle.erasure_backlog().await
+        self.erasure_backlog().await
+    }
+
+    /// Entfernt eine Collection dauerhaft und physisch aus Katalog, RAM-Sichten, WAL,
+    /// SSTables, `CSG2`-Segmenten und (bei Dokument-DEKs) der Schlüsselregistratur (`AP6`).
+    ///
+    /// Nach dem atomaren `DropCollection`-Commit ist die Collection sofort unsichtbar;
+    /// parallele `insert`/`upsert`-Aufrufe auf alten Handles scheitern deterministisch mit
+    /// [`ContextraError::NotFound`]. Die `CatalogColId` wird im laufenden Prozess nie
+    /// wiederverwendet (kein ABA).
+    ///
+    /// Die Standard-Collection `"default"` ist gegen einzelnes Löschen geschützt
+    /// ([`PortEraseTarget::validate`]) und kann nur über [`Self::erase_tenant`] im Zuge
+    /// eines vollständigen Mandanten-Offboardings entfernt werden.
+    ///
+    /// Alle innerhalb der Collection liegenden Ableitungen (`derived_from`) werden zusammen
+    /// mit ihren Quellen vollständig entfernt. Bei Verwendung von
+    /// [`DerivedPolicy::Keep`](crate::DerivedPolicy::Keep) ist zu beachten, dass behaltene
+    /// Ableitungen Personenbezug tragen können und nur bei Anonymität oder eigener
+    /// Rechtsgrundlage zulässig sind (`B-765`).
+    ///
+    /// # Errors
+    /// - [`ContextraError::InvalidInput`], wenn `name` `"default"` ist.
+    /// - [`ContextraError::NotFound`], wenn die Collection nicht existiert.
+    /// - [`ContextraError::DurabilityOutcomeUnknown`], wenn ein Teilauftrag nach dauerhafter
+    ///   Annahme offen bleibt (z. B. Dateihalter, Abbruch); der Auftrag wird beim Neustart
+    ///   bzw. über [`Self::resume_erasures`] fortgesetzt und meldet niemals vorzeitig `Purged`.
+    /// - [`ContextraError::Closed`] nach [`Self::close`].
+    pub async fn drop_collection(
+        &self,
+        tenant: TenantId,
+        name: &CollectionName,
+        options: &EraseOptions,
+    ) -> Result<EraseOutcome> {
+        let result = self
+            .drop_collection_inner(tenant, name, options, false)
+            .await;
+        if result.is_err() {
+            self.erasure.wake.notify_one();
+        }
+        result
+    }
+
+    /// Entfernt einen gesamten Mandanten dauerhaft und physisch aus dem Store (`AP6`).
+    ///
+    /// Löscht zunächst alle Collections des Mandanten (einschließlich `"default"`) und führt
+    /// abschließend einen mandantenweiten Löschauftrag (`KeyPattern::Prefix(b"t:{tenant}:")`)
+    /// über denselben Journalautomaten aus. Andere Mandanten bleiben vollständig unberührt.
+    ///
+    /// # Errors
+    /// - [`ContextraError::DurabilityOutcomeUnknown`], sobald ein Teilauftrag offen bleibt;
+    ///   in diesem Fall wird niemals [`EraseStage::Purged`] gemeldet.
+    /// - [`ContextraError::Closed`] nach [`Self::close`].
+    pub async fn erase_tenant(
+        &self,
+        tenant: TenantId,
+        options: &EraseOptions,
+    ) -> Result<EraseOutcome> {
+        if self.storage.is_closed() {
+            return Err(ContextraError::Closed);
+        }
+        let mut affected_slots = 0usize;
+        let mut exceptions: Vec<ErasureException> = Vec::new();
+        let cols = self.collections(tenant).await?;
+        let mut all_crypto_erased = self.storage.supports_crypto_erased() && !cols.is_empty();
+        for col_name in cols {
+            let outcome = match self
+                .drop_collection_inner(tenant, &col_name, options, true)
+                .await
+            {
+                Ok(outcome) => outcome,
+                Err(e) => {
+                    self.erasure.wake.notify_one();
+                    return Err(e);
+                }
+            };
+            affected_slots = affected_slots.saturating_add(outcome.affected_slots);
+            all_crypto_erased &= outcome.crypto_erased;
+            union_exceptions(&mut exceptions, &outcome.exceptions);
+        }
+
+        let target = PortEraseTarget::Tenant { tenant };
+        target.validate().map_err(ContextraError::from)?;
+        let patterns = vec![
+            KeyPattern::Prefix(format!("t:{}:", tenant.as_u64()).into_bytes()),
+            KeyPattern::Prefix(format!("erase-intent:{}:", tenant.as_u64()).into_bytes()),
+            KeyPattern::Prefix(format!("erase-col-intent:{}:", tenant.as_u64()).into_bytes()),
+        ];
+        let docs = vec![DocScope::Tenant { tenant }];
+
+        let (tail_exceptions, _tail_crypto, need_resume) = {
+            let _run = self.erasure.run.lock().await;
+            match self
+                .purge_scope_jobs_locked(tenant, &target, patterns, docs, options, Vec::new())
+                .await
+            {
+                Ok(res) => res,
+                Err(e) => {
+                    self.erasure.wake.notify_one();
+                    return Err(e);
+                }
+            }
+        };
+        union_exceptions(&mut exceptions, &tail_exceptions);
+        if need_resume {
+            self.maintenance_handle()?.resume_erasures().await?;
+        }
+        Ok(EraseOutcome {
+            stage: EraseStage::Purged,
+            affected_slots,
+            exceptions,
+            exceptions_unknown: false,
+            derived_kept: 0,
+            crypto_erased: all_crypto_erased,
+        })
+    }
+
+    /// Setzt persistente Collection-Löschabsichten (`erase-col-intent:{tenant}:{col}`) nach
+    /// einem Absturz zwischen `DropCollection`-Commit und `accept_job` über denselben
+    /// Journalautomaten bis `Completed` fort (`AP6`).
+    ///
+    /// Liefert die Anzahl der vollständig abgeschlossenen Collection-Löschabsichten.
+    pub async fn resume_col_intents(&self) -> Result<usize> {
+        if self.storage.is_closed() {
+            return Err(ContextraError::Closed);
+        }
+        const PAGE_SIZE: usize = 256;
+        let mut pending = Vec::new();
+        let mut cursor: Option<Bytes> = None;
+        loop {
+            let (page, next) = self
+                .storage
+                .scan_prefix_bounded(COL_INTENT_PREFIX, PAGE_SIZE, cursor.as_deref())
+                .await?;
+            for (k, v) in page {
+                pending.push((Bytes::copy_from_slice(&k), Bytes::copy_from_slice(&v)));
+            }
+            match next {
+                Some(c) => cursor = Some(c),
+                None => break,
+            }
+        }
+        let mut finished = 0usize;
+        for (intent_k, intent_v) in pending {
+            let (tenant, col) = decode_col_intent_key(&intent_k)?;
+            let (options, name) = decode_intent(&intent_v)?;
+            let (doc_keys, _) = self
+                .collect_collection_doc_keys_and_slots(tenant, col)
+                .await?;
+            let key_targets = self.build_key_targets(tenant, col, &doc_keys)?;
+            let port_target = if name.as_str() == "default" {
+                PortEraseTarget::Tenant { tenant }
+            } else {
+                PortEraseTarget::Collection {
+                    tenant,
+                    collection: name.as_str().to_string(),
+                }
+            };
+            let need_resume = {
+                let _run = self.erasure.run.lock().await;
+                if self
+                    .storage
+                    .get_tracked(TxId::new(0), &intent_k)
+                    .await?
+                    .is_none()
+                {
+                    continue;
+                }
+                let patterns = collection_erase_patterns(tenant, col, &name, &intent_k);
+                let docs = vec![DocScope::Collection {
+                    tenant,
+                    collection: name.as_str().to_string(),
+                }];
+                let (_, _, need_resume) = self
+                    .purge_scope_jobs_locked(
+                        tenant,
+                        &port_target,
+                        patterns,
+                        docs,
+                        &options,
+                        key_targets,
+                    )
+                    .await?;
+                need_resume
+            };
+            if need_resume {
+                self.maintenance_handle()?.resume_erasures().await?;
+            }
+            finished = finished.saturating_add(1);
+        }
+        Ok(finished)
+    }
+
+    async fn drop_collection_inner(
+        &self,
+        tenant: TenantId,
+        name: &CollectionName,
+        options: &EraseOptions,
+        allow_default: bool,
+    ) -> Result<EraseOutcome> {
+        if self.storage.is_closed() {
+            return Err(ContextraError::Closed);
+        }
+        let port_target = if allow_default && name.as_str() == "default" {
+            PortEraseTarget::Tenant { tenant }
+        } else {
+            PortEraseTarget::Collection {
+                tenant,
+                collection: name.as_str().to_string(),
+            }
+        };
+        port_target.validate().map_err(ContextraError::from)?;
+
+        let Some(col) = self.read_col_id(tenant, name).await? else {
+            return Err(ContextraError::NotFound(
+                format!("collection not found: {}", name.as_str()).into(),
+            ));
+        };
+
+        let (doc_keys, affected_slots) = self
+            .collect_collection_doc_keys_and_slots(tenant, col)
+            .await?;
+        let key_targets = self.build_key_targets(tenant, col, &doc_keys)?;
+
+        let intent_k = col_intent_key(tenant, col);
+        let intent_v = encode_intent(options, name)?;
+
+        let (exceptions, crypto_erased, need_resume) = {
+            let _run = self.erasure.run.lock().await;
+
+            // Atomarer Drop im Aktor: entfernt Collection aus Katalog und RAM-Sichten
+            // (sofort unsichtbar, paralleles `upsert` liefert `NotFound`, `next_col_ids`
+            // bleibt unverändert) und persistiert `erase-col-intent:{t}:{col}` im selben
+            // WAL-Frame für Crash-Recovery.
+            let drop_seq = self
+                .storage
+                .submit_commit(CommitRequest::DropCollection {
+                    tenant,
+                    name: name.clone(),
+                    intent_key: intent_k.clone(),
+                    intent_value: intent_v,
+                })
+                .await
+                .into_result()?;
+            let mut rx = self.storage.watch_visible_seq();
+            while rx.borrow_and_update().as_u64() < drop_seq.as_u64() {
+                if rx.changed().await.is_err() {
+                    break;
+                }
+            }
+
+            // Prozesslokale Caches der entfernten Collection sofort freigeben.
+            self.erasure.old_generations.lock().remove(&(tenant, col));
+            self.erasure.lineage.lock().remove(&(tenant, col));
+            self.erasure.deferred.lock().remove(&(tenant, col));
+            self.erasure
+                .retired_uris
+                .lock()
+                .retain(|(t, c, _), _| !(*t == tenant && *c == col));
+            self.erasure
+                .awaiting_scan
+                .lock()
+                .retain(|(t, c, _)| !(*t == tenant && *c == col));
+
+            let patterns = collection_erase_patterns(tenant, col, name, &intent_k);
+            let docs = vec![DocScope::Collection {
+                tenant,
+                collection: name.as_str().to_string(),
+            }];
+            self.purge_scope_jobs_locked(tenant, &port_target, patterns, docs, options, key_targets)
+                .await?
+        };
+        if need_resume {
+            self.maintenance_handle()?.resume_erasures().await?;
+        }
+        Ok(EraseOutcome {
+            stage: EraseStage::Purged,
+            affected_slots,
+            exceptions,
+            exceptions_unknown: false,
+            derived_kept: 0,
+            crypto_erased,
+        })
+    }
+
+    async fn count_col_intents(&self) -> Result<usize> {
+        const PAGE_SIZE: usize = 256;
+        let mut count = 0usize;
+        let mut cursor: Option<Bytes> = None;
+        loop {
+            let (page, next) = self
+                .storage
+                .scan_prefix_bounded(COL_INTENT_PREFIX, PAGE_SIZE, cursor.as_deref())
+                .await?;
+            count = count.saturating_add(page.len());
+            match next {
+                Some(c) => cursor = Some(c),
+                None => return Ok(count),
+            }
+        }
+    }
+
+    async fn read_max_generation(&self, tenant: TenantId, col: CatalogColId) -> Result<u64> {
+        let from_view = self.applier.view(tenant, col).map_or(0, |v| v.gen.as_u64());
+        let key = format!("t:{}:c:{}:gen", tenant.as_u64(), col.as_u32());
+        let from_kv = match self
+            .storage
+            .get_tracked(TxId::new(0), key.as_bytes())
+            .await?
+        {
+            Some(raw) => raw.first_chunk::<8>().map_or(0, |b| u64::from_le_bytes(*b)),
+            None => 0,
+        };
+        Ok(from_view.max(from_kv))
+    }
+
+    /// Sammelt seitenweise alle Dokumentschlüssel einer Collection (aus Manifesten und, falls
+    /// Dokument-DEKs aktiv sind, auch aus Datensätzen aller Generationen für bereits retired
+    /// Dokumente) sowie die Anzahl der gespeicherten Datensätze (`AP6`).
+    async fn collect_collection_doc_keys_and_slots(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+    ) -> Result<(BTreeSet<DocKey>, usize)> {
+        const PAGE_SIZE: usize = 256;
+        let mut doc_keys = BTreeSet::new();
+        let m_prefix = manifest_prefix(tenant, col);
+        let mut cursor: Option<Bytes> = None;
+        loop {
+            let (page, next) = self
+                .storage
+                .scan_prefix_bounded(&m_prefix, PAGE_SIZE, cursor.as_deref())
+                .await?;
+            for (key, _) in page {
+                if let Some((k_tenant, k_col, doc_key)) = decode_manifest_key(&key) {
+                    if k_tenant == tenant && k_col == col {
+                        doc_keys.insert(doc_key);
+                    }
+                }
+            }
+            match next {
+                Some(c) => cursor = Some(c),
+                None => break,
+            }
+        }
+
+        let max_gen = self.read_max_generation(tenant, col).await?;
+        let need_dek_keys = self.storage.uses_document_keys();
+        let mut affected_slots = 0usize;
+        for gen in 0..=max_gen {
+            let r_prefix = record_prefix(tenant, col, GenerationId(gen));
+            let mut r_cursor: Option<Bytes> = None;
+            loop {
+                let (page, next) = self
+                    .storage
+                    .scan_prefix_bounded(&r_prefix, PAGE_SIZE, r_cursor.as_deref())
+                    .await?;
+                affected_slots = affected_slots.saturating_add(page.len());
+                if need_dek_keys && !page.is_empty() {
+                    let values: Vec<Bytes> = page
+                        .into_iter()
+                        .map(|(_, v)| Bytes::copy_from_slice(&v))
+                        .collect();
+                    let decoded =
+                        crate::sealed::decode_records(&self.storage, tenant, col, values).await?;
+                    for rec in decoded {
+                        match rec {
+                            Ok(record) => {
+                                doc_keys.insert(record.doc_key);
+                            }
+                            // Bereits widerrufener DEK (z. B. Crash-Recovery): kein erneuter
+                            // Widerruf für dieses Dokument erforderlich.
+                            Err(ContextraError::Crypto(_)) => {}
+                            Err(e) => return Err(e),
+                        }
+                    }
+                }
+                match next {
+                    Some(c) => r_cursor = Some(c),
+                    None => break,
+                }
+            }
+        }
+        Ok((doc_keys, affected_slots))
+    }
+
+    fn build_key_targets(
+        &self,
+        tenant: TenantId,
+        col: CatalogColId,
+        doc_keys: &BTreeSet<DocKey>,
+    ) -> Result<Vec<KeyRevocationTarget>> {
+        if !self.storage.uses_document_keys() || doc_keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut targets = Vec::with_capacity(doc_keys.len());
+        for doc_key in doc_keys {
+            let id_hash = self.storage.document_key_hash(tenant, col, doc_key)?;
+            targets.push(KeyRevocationTarget {
+                kind: KeyRevocationTarget::KIND_DOCUMENT,
+                id_hash,
+            });
+        }
+        targets.sort_unstable();
+        targets.dedup();
+        Ok(targets)
+    }
+
+    /// Führt eine Menge von Löschmustern und optionalen `KeyRevocationTarget`s unter gehaltener
+    /// `erasure.run`-Sperre über den Journalautomaten aus. Teilt Muster über `split_patterns`
+    /// (> 4.096 Regeln / 1 MiB) und Schlüsselziele in Blöcke <= 4.096 auf; der letzte
+    /// Teilauftrag trägt den letzten Schlüsselblock sowie die Absichtsregel.
+    ///
+    /// Liefert `(exceptions, crypto_erased, need_resume_for_doc_receipts)`. Bei offenem
+    /// Teilauftrag kehrt die Methode immer mit `Err(DurabilityOutcomeUnknown)` zurück
+    /// (niemals `Purged`).
+    async fn purge_scope_jobs_locked(
+        &self,
+        tenant: TenantId,
+        port_target: &PortEraseTarget,
+        patterns: Vec<KeyPattern>,
+        docs: Vec<DocScope>,
+        options: &EraseOptions,
+        key_targets: Vec<KeyRevocationTarget>,
+    ) -> Result<(Vec<ErasureException>, bool, bool)> {
+        let first_pattern = patterns.first().cloned();
+        let pattern_parts = kernel::split_patterns(patterns);
+        let mut jobs: Vec<(Vec<KeyPattern>, Vec<KeyRevocationTarget>)> = Vec::new();
+        let had_key_targets = !key_targets.is_empty();
+
+        // Übersteigt die Zahl der DEKs `MAX_KEY_TARGETS_PER_JOB`, laufen vorbereitende
+        // Schlüsselblöcke vorab (ohne Absichtsschlüssel), und der letzte Schlüsselblock hängt
+        // am letzten regulären Teilauftrag.
+        let mut key_chunks: Vec<Vec<KeyRevocationTarget>> = key_targets
+            .chunks(MAX_KEY_TARGETS_PER_JOB)
+            .map(|c| c.to_vec())
+            .collect();
+        let last_key_chunk = key_chunks.pop().unwrap_or_default();
+        if let Some(prefix_pat) = first_pattern {
+            for extra_keys in key_chunks {
+                jobs.push((vec![prefix_pat.clone()], extra_keys));
+            }
+        }
+        let total_pattern_parts = pattern_parts.len();
+        for (idx, part) in pattern_parts.into_iter().enumerate() {
+            let keys_for_part = if idx.saturating_add(1) == total_pattern_parts {
+                last_key_chunk.clone()
+            } else {
+                Vec::new()
+            };
+            jobs.push((part, keys_for_part));
+        }
+
+        let mut exceptions = Vec::new();
+        let mut all_keys_crypto_erased = self.storage.supports_crypto_erased() && had_key_targets;
+        for (part_idx, (part_patterns, part_keys)) in jobs.into_iter().enumerate() {
+            let pin = self.storage.pin_current();
+            let seq_seed = pin.seq_no().saturating_add(part_idx as u64);
+            drop(pin);
+            let id = kernel::erasure_id(&self.install_key, tenant, seq_seed, &part_patterns)?;
+
+            match accept_scope_job(
+                &self.storage,
+                id,
+                port_target,
+                &part_patterns,
+                &docs,
+                options,
+                &part_keys,
+            )
+            .await
+            {
+                Err(ErasureError::Busy { .. }) => {
+                    // Journal voll: offene Aufträge abarbeiten und einmal erneut annehmen.
+                    for open in self.storage.erasure_kernel().open_jobs() {
+                        kernel::drive_job(&self.storage, open.id, &self.erasure).await?;
+                    }
+                    if !self.has_unreceipted_doc_erasure().await {
+                        self.storage
+                            .forget_completed_erasures()
+                            .await
+                            .map_err(ContextraError::from)?;
+                    }
+                    accept_scope_job(
+                        &self.storage,
+                        id,
+                        port_target,
+                        &part_patterns,
+                        &docs,
+                        options,
+                        &part_keys,
+                    )
+                    .await
+                    .map_err(ContextraError::from)?;
+                }
+                other => other.map_err(ContextraError::from)?,
+            }
+
+            let more = kernel::drive_job(&self.storage, id, &self.erasure).await?;
+            union_exceptions(&mut exceptions, &more);
+            if !part_keys.is_empty() && self.storage.supports_crypto_erased() {
+                let job_crypto = self
+                    .storage
+                    .completed_erasures()
+                    .await
+                    .iter()
+                    .any(|done| done.id == id && done.guarantee.crypto_erased);
+                all_keys_crypto_erased &= job_crypto;
+            }
+        }
+
+        let need_resume = self.has_unreceipted_doc_erasure().await;
+        if !need_resume {
+            self.storage
+                .forget_completed_erasures()
+                .await
+                .map_err(ContextraError::from)?;
+        }
+        Ok((exceptions, all_keys_crypto_erased, need_resume))
+    }
+
+    async fn has_unreceipted_doc_erasure(&self) -> bool {
+        self.storage.completed_erasures().await.iter().any(|job| {
+            job.scope
+                .keys
+                .rules()
+                .iter()
+                .any(|(p, _)| decode_manifest_key(p.bytes()).is_some())
+        })
     }
 
     /// Wartet höchstens `timeout` auf Hintergrundarbeit (Textindex, Vektorindex, Löschung) und
@@ -889,6 +1443,75 @@ pub(crate) async fn read_binding(
             "fingerprint entry too short".into(),
         )),
     }
+}
+
+fn col_intent_key(tenant: TenantId, col: CatalogColId) -> Bytes {
+    Bytes::from(format!("erase-col-intent:{}:{}", tenant.as_u64(), col.as_u32()).into_bytes())
+}
+
+fn decode_col_intent_key(key: &[u8]) -> Result<(TenantId, CatalogColId)> {
+    let bad =
+        || ContextraError::Serialization("Collection-Löschabsichtsschlüssel nicht lesbar".into());
+    let rest = key.strip_prefix(COL_INTENT_PREFIX).ok_or_else(bad)?;
+    let text = std::str::from_utf8(rest).map_err(|_| bad())?;
+    let (t_str, c_str) = text.split_once(':').ok_or_else(bad)?;
+    let tenant = TenantId(t_str.parse::<u64>().map_err(|_| bad())?);
+    let col = CatalogColId(c_str.parse::<u32>().map_err(|_| bad())?);
+    Ok((tenant, col))
+}
+
+/// Schlüsselregeln eines Collection-Löschauftrags (`AP6`):
+/// 1. Collection-Präfix `t:{tenant}:c:{col}:` (Datensätze, Vektoren, Manifeste, `:fp`, `:gen`,
+///    Katalogzeilen `0x02`/`0x03`/`0x06`, `CSG2`-Segmente),
+/// 2. etwaige offene Dokument-Löschabsichten `erase-intent:{tenant}:{col}:`,
+/// 3. Katalog-Mapping `t:{tenant}:cat:{name}` (Klartextname),
+/// 4. Collection-Löschabsicht `erase-col-intent:{tenant}:{col}` (zuletzt, damit sie bei
+///    geteilten Plänen bis zum letzten Teilauftrag stehen bleibt).
+fn collection_erase_patterns(
+    tenant: TenantId,
+    col: CatalogColId,
+    name: &CollectionName,
+    intent_key: &Bytes,
+) -> Vec<KeyPattern> {
+    vec![
+        KeyPattern::Prefix(collection_prefix(tenant, col)),
+        KeyPattern::Prefix(
+            format!("erase-intent:{}:{}:", tenant.as_u64(), col.as_u32()).into_bytes(),
+        ),
+        KeyPattern::Exact(catalog_key(tenant, name.as_str()).to_vec()),
+        KeyPattern::Exact(intent_key.to_vec()),
+    ]
+}
+
+async fn accept_scope_job(
+    storage: &LsmStorage,
+    id: ErasureId,
+    target: &PortEraseTarget,
+    patterns: &[KeyPattern],
+    docs: &[DocScope],
+    options: &EraseOptions,
+    key_targets: &[KeyRevocationTarget],
+) -> std::result::Result<(), ErasureError> {
+    let rules = patterns.iter().cloned().map(|p| (p, Verdict::In)).collect();
+    let scope = ResolvedScope::new(
+        id,
+        target.kind(),
+        target,
+        KeyScope::new(rules)?,
+        docs.to_vec(),
+        0,
+    );
+    let req = EraseRequest {
+        id,
+        target: target.clone(),
+        reason: options.reason,
+        policy: options.policy.clone(),
+    };
+    storage
+        .erasure_kernel()
+        .accept_with_keys(&req, &scope, key_targets)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]

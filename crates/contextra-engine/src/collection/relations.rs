@@ -224,6 +224,35 @@ impl CollectionHandle {
             return Ok(BTreeSet::new());
         }
         let replacements = self.surviving_sources(sources);
+        // `B-737`: Bevor `derived_from`-Kanten aus Ableitungen entfernt werden, werden noch
+        // lebende Quellen dauerhaft zurückgezogen (`Retire` + `erase-intent:` + `erase-slots:`
+        // im selben WAL-Commit). Ein Absturz zwischen `detach_sources` und dem nachfolgenden
+        // `erase_batch_impl` hinterlässt damit niemals eine verwaiste lebende Quelle ohne
+        // Ableitungskante; nach Neustart bereinigt `resume_erasures` sie automatisch.
+        let mut live_sources = Vec::new();
+        for source in sources {
+            if self
+                .read_existing_manifest_under_pin(source)
+                .await?
+                .is_some()
+            {
+                live_sources.push(source.clone());
+            }
+        }
+        if !live_sources.is_empty() {
+            let _source_docs = self
+                .doc_locks
+                .purge_many(self.tenant, self.col, live_sources.iter())
+                .await;
+            let retired = self
+                .retire_documents(&live_sources, AwaitLevel::Purged, options)
+                .await?;
+            for (doc_key, manifest) in live_sources.iter().zip(retired) {
+                if let Some(manifest) = manifest {
+                    self.remember_uri(doc_key, &manifest.source.uri);
+                }
+            }
+        }
         let intent = encode_intent(options, &self.name)?;
         let mut gone = BTreeSet::new();
         for chunk in dependents.chunks(MAX_ERASE_BATCH_DOCS) {
@@ -728,5 +757,111 @@ mod tests {
             )));
         let plan = col.cascade_plan(&root, &BTreeMap::new()).unwrap();
         assert_eq!(plan, vec![derived]);
+    }
+
+    /// `B-737`: Bricht ein `DerivedPolicy::Keep`-Lauf direkt nach `detach_sources` und vor dem
+    /// abschließenden Purge der Quelle ab, lebt die Quelle nicht ohne Ableitungskante weiter:
+    /// Sie ist bereits dauerhaft retired mit `erase-intent:` und wird nach Neustart über
+    /// `resume_erasures` physisch bereinigt.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn b737_keep_crash_after_detach_sources_leaves_no_live_orphan_source() {
+        use crate::erasure::{DerivedPolicy, EraseOptions, ErasureEvidence};
+
+        let dir = tempfile::tempdir().unwrap();
+        let name = CollectionName::try_new("b737".to_string()).unwrap();
+        let root = DocKey::try_new(b"quelle-b737".to_vec()).unwrap();
+        let derived = DocKey::try_new(b"ableitung-b737".to_vec()).unwrap();
+
+        {
+            let engine = Engine::open(EngineConfig::new(LsmConfig {
+                path: dir.path().to_path_buf(),
+                ..LsmConfig::default()
+            }))
+            .await
+            .unwrap();
+            let col = engine
+                .create_collection(TenantId::SYSTEM, name.clone(), 0, b"")
+                .await
+                .unwrap();
+
+            for (key, relations) in [
+                (&root, ChunkRelations::default()),
+                (
+                    &derived,
+                    ChunkRelations {
+                        derived_from: vec![root.clone()],
+                        ..ChunkRelations::default()
+                    },
+                ),
+            ] {
+                let mut chunk = IngestChunk {
+                    chunk_index: 0,
+                    section_id: "s".to_string(),
+                    text: format!("inhalt-{}", String::from_utf8_lossy(key.as_bytes())),
+                    vector: None,
+                    metadata: BTreeMap::new(),
+                    flags: RecordFlags::new(false, 0),
+                };
+                relations.attach(&mut chunk).unwrap();
+                col.insert(DocumentWrite {
+                    collection: name.clone(),
+                    doc_key: key.clone(),
+                    chunks: vec![chunk],
+                    source: ManifestSource {
+                        uri: format!("mem://{}", String::from_utf8_lossy(key.as_bytes())),
+                        mime: "text/plain".to_string(),
+                        pages: 1,
+                    },
+                    acl_labels: BTreeSet::new(),
+                    expected_version: ExpectedVersion::Any,
+                    embedding_fingerprint: Vec::new(),
+                    ingested_at_ms: 1_700_000_000_000,
+                })
+                .await
+                .unwrap();
+            }
+
+            let keep_opts = EraseOptions {
+                derived: DerivedPolicy::Keep,
+                ..EraseOptions::default()
+            };
+            // Simuliert Absturz exakt nach `detach_sources` (ohne nachfolgendes `erase_batch_impl`).
+            let sources = BTreeSet::from([root.clone()]);
+            let gone = col.detach_sources(&sources, &keep_opts).await.unwrap();
+            assert!(gone.is_empty());
+
+            // Quelle lebt nicht mehr weiter, sondern steht bereits mit Absicht auf `Pending`.
+            assert_eq!(
+                col.erasure_evidence(&root).await.unwrap(),
+                ErasureEvidence::Pending
+            );
+            assert_eq!(
+                col.erasure_evidence(&derived).await.unwrap(),
+                ErasureEvidence::Active
+            );
+            drop(col);
+            engine.close().await.unwrap();
+        }
+
+        // Neustart + Wiederaufnahme bereinigt die zurückgezogene Quelle automatisch physisch.
+        let engine = Engine::open(EngineConfig::new(LsmConfig {
+            path: dir.path().to_path_buf(),
+            ..LsmConfig::default()
+        }))
+        .await
+        .unwrap();
+        let backlog = engine.resume_erasures().await.unwrap();
+        assert!(backlog.is_empty(), "{backlog:?}");
+        let col = engine.collection(TenantId::SYSTEM, &name).await.unwrap();
+        assert!(matches!(
+            col.erasure_evidence(&root).await.unwrap(),
+            ErasureEvidence::Purged { .. } | ErasureEvidence::Unscanned
+        ));
+        assert_eq!(
+            col.erasure_evidence(&derived).await.unwrap(),
+            ErasureEvidence::Active
+        );
+        drop(col);
+        engine.close().await.unwrap();
     }
 }

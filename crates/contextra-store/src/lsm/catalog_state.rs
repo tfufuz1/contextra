@@ -286,6 +286,8 @@ enum Undo {
     RetiredRemoved(GenerationId, Vec<(SlotKey, CommitSeq)>),
     /// Vorherige `cutover_seq` einer Collection vor einem Generationswechsel (`B-599`).
     Cutover(ColKey, Option<CommitSeq>),
+    /// Entfernte `cutover_seq` einer gedroppten Collection (`AP6`).
+    CutoverRemoved(ColKey, CommitSeq),
     NextColId(TenantId, Option<u32>),
 }
 
@@ -482,16 +484,18 @@ impl CatalogState {
         let mut rows = Vec::with_capacity(self.changed.0.len());
         for (key, seq) in &self.changed.0 {
             let value = match key {
-                CatalogKey::Collection(col) => {
-                    let (Some(name), Some(meta)) = (names.get(col), self.cols.get(col)) else {
-                        return Err(not_found(col.0, col.1));
-                    };
-                    let row = CollectionRow {
-                        name: (*name).clone(),
-                        meta: meta.clone(),
-                    };
-                    Some(row.encode()?)
-                }
+                CatalogKey::Collection(col) => match (names.get(col), self.cols.get(col)) {
+                    (Some(name), Some(meta)) => {
+                        let row = CollectionRow {
+                            name: (*name).clone(),
+                            meta: meta.clone(),
+                        };
+                        Some(row.encode()?)
+                    }
+                    // Gedroppte Collection (`AP6`): Grabstein, damit `0x02` nach Flush/Reload fehlt.
+                    (None, None) => None,
+                    _ => return Err(not_found(col.0, col.1)),
+                },
                 CatalogKey::Source((tenant, col), doc_key) => {
                     match self.docs.get(&(*tenant, *col, doc_key.clone())) {
                         Some(doc) => Some(super::catalog_kv::encode_source(doc)?),
@@ -530,15 +534,22 @@ impl CatalogState {
             }
             CatalogRow::Source((tenant, col), doc_key, doc) => {
                 if !self.cols.contains_key(&(tenant, col)) {
-                    return Err(not_found(tenant, col));
+                    // Nach einem Absturz zwischen `DropCollection` (`0x02`-Grabstein) und der
+                    // physischen Bereinigung durch `resume_col_intents` können noch `0x03`-Zeilen
+                    // in SSTables stehen (`AP6`). Sie werden ignoriert und blockieren die ID
+                    // gegen ABA-Wiederverwendung bis zur Bereinigung.
+                    let next = self.next_col_ids.entry(tenant).or_insert(1);
+                    *next = (*next).max(col.as_u32().saturating_add(1));
+                    return Ok(());
                 }
                 self.docs.insert((tenant, col, doc_key), doc);
             }
             CatalogRow::Retired((tenant, col), gen, slot, seq) => {
-                let meta = self
-                    .cols
-                    .get(&(tenant, col))
-                    .ok_or_else(|| not_found(tenant, col))?;
+                let Some(meta) = self.cols.get(&(tenant, col)) else {
+                    let next = self.next_col_ids.entry(tenant).or_insert(1);
+                    *next = (*next).max(col.as_u32().saturating_add(1));
+                    return Ok(());
+                };
                 if meta.generation == gen {
                     self.retired.insert((tenant, col, slot), seq);
                 }
@@ -595,7 +606,7 @@ impl CatalogTxn<'_> {
                     state.cutover_seqs.0.insert(*col, seq);
                 }
                 // Der Name steht in der Collection-Zeile, die nächste freie Kennung folgt daraus.
-                Undo::Name(..) | Undo::NextColId(..) => {}
+                Undo::Name(..) | Undo::NextColId(..) | Undo::CutoverRemoved(..) => {}
             }
         }
     }
@@ -771,6 +782,58 @@ impl CatalogTxn<'_> {
                 );
                 Ok(())
             }
+            WalOp::DropCollection { tenant, col } => {
+                let col_key = (*tenant, *col);
+                let old_meta = self
+                    .state
+                    .cols
+                    .remove(&col_key)
+                    .ok_or_else(|| not_found(*tenant, *col))?;
+                self.undo.push(Undo::Col(col_key, Some(old_meta.clone())));
+
+                let matching_name =
+                    self.state.names.iter().find_map(|((t, name), &c)| {
+                        (*t == *tenant && c == *col).then(|| name.clone())
+                    });
+                if let Some(name) = matching_name {
+                    self.set_name((*tenant, name), None);
+                }
+
+                // Alle Quellen dieser Collection entfernen; `next_col_ids` bleibt strikt unverändert
+                // (kein ABA bei Neuanlage gleichen Namens).
+                let doc_keys: Vec<DocMapKey> = self
+                    .state
+                    .docs
+                    .keys()
+                    .filter(|(t, c, _)| *t == *tenant && *c == *col)
+                    .cloned()
+                    .collect();
+                for dk in doc_keys {
+                    if let Some(prev) = self.state.docs.remove(&dk) {
+                        self.undo.push(Undo::Doc(dk, Some(prev)));
+                    }
+                }
+
+                // Alle retirten Slots der aktiven Generation entfernen.
+                let removed_retired: Vec<(SlotKey, CommitSeq)> = self
+                    .state
+                    .retired
+                    .range((*tenant, *col, ChunkSlot(0))..=(*tenant, *col, ChunkSlot(u32::MAX)))
+                    .map(|(k, s)| (*k, *s))
+                    .collect();
+                for (k, _) in &removed_retired {
+                    self.state.retired.remove(k);
+                }
+                if !removed_retired.is_empty() {
+                    self.undo
+                        .push(Undo::RetiredRemoved(old_meta.generation, removed_retired));
+                }
+
+                if let Some(prev_cutover) = self.state.cutover_seqs.0.remove(&col_key) {
+                    self.undo.push(Undo::CutoverRemoved(col_key, prev_cutover));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -890,6 +953,12 @@ impl CatalogTxn<'_> {
             );
             return Ok(());
         }
+        if let Some((tenant, name)) = decode_catalog_key(key) {
+            if self.state.names.contains_key(&(tenant, name.clone())) {
+                self.set_name((tenant, name), None);
+            }
+            return Ok(());
+        }
         if is_system_key(key) {
             return Err(ContextraError::invalid_input(
                 "system keys other than manifests cannot be deleted",
@@ -933,6 +1002,9 @@ impl Drop for CatalogTxn<'_> {
                 }
                 Undo::Cutover(k, None) => {
                     self.state.cutover_seqs.0.remove(&k);
+                }
+                Undo::CutoverRemoved(k, v) => {
+                    self.state.cutover_seqs.0.insert(k, v);
                 }
                 Undo::NextColId(t, Some(v)) => {
                     self.state.next_col_ids.insert(t, v);
@@ -1341,5 +1413,92 @@ mod tests {
             back.active_generations().get(&(t(), col)),
             Some(&(GenerationId(1), applied))
         );
+    }
+
+    #[test]
+    fn drop_collection_clears_state_keeps_next_col_id_and_emits_tombstone() {
+        let mut s = created();
+        let col = CatalogColId(1);
+        let name = CollectionName::try_new("docs").unwrap();
+        s.apply_batch(
+            SEQ,
+            &[
+                WalOp::PutRecord {
+                    tenant: t(),
+                    col,
+                    gen: GenerationId::INITIAL,
+                    slot: ChunkSlot(0),
+                    record_bytes: Bytes::new(),
+                },
+                WalOp::Retire {
+                    tenant: t(),
+                    col,
+                    gen: GenerationId::INITIAL,
+                    slot: ChunkSlot(0),
+                },
+                put_manifest(&[0], None),
+            ],
+        )
+        .unwrap();
+        assert_eq!(s.next_col_id(t()).unwrap(), CatalogColId(2));
+
+        // Fehlgeschlagener Batch nach DropCollection rollt vollständig zurück.
+        let before = s.clone();
+        let bad_batch = [
+            WalOp::DropCollection { tenant: t(), col },
+            WalOp::Retire {
+                tenant: t(),
+                col,
+                gen: GenerationId::INITIAL,
+                slot: ChunkSlot(0),
+            },
+        ];
+        assert!(s.apply_batch(CommitSeq::from_wire(2), &bad_batch).is_err());
+        assert_eq!(s, before);
+
+        // Atomarer Drop entfernt Name, ColMeta, Docs, Retired, behält aber `next_col_ids`.
+        let drop_seq = CommitSeq::from_wire(3);
+        s.apply_batch(
+            drop_seq,
+            &[
+                WalOp::DropCollection { tenant: t(), col },
+                WalOp::KvDelete {
+                    key: catalog_key(t(), name.as_str()),
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(s.col_id(t(), &name), None);
+        assert!(s.col(t(), col).is_none());
+        assert!(s.source(t(), col, &dk()).is_none());
+        assert_eq!(s.retired_seq(t(), col, ChunkSlot(0)), None);
+        assert_eq!(s.next_col_id(t()).unwrap(), CatalogColId(2));
+
+        // Schreibzugriff auf die alte Collection-ID scheitert mit NotFound.
+        let stale_put = WalOp::PutRecord {
+            tenant: t(),
+            col,
+            gen: GenerationId::INITIAL,
+            slot: ChunkSlot(1),
+            record_bytes: Bytes::new(),
+        };
+        assert!(matches!(
+            s.apply_batch(CommitSeq::from_wire(4), &[stale_put]),
+            Err(ContextraError::NotFound(_))
+        ));
+
+        // `take_changed_rows` liefert einen Grabstein (`None`) für `0x02 | t | col`.
+        let rows = s.take_changed_rows().unwrap();
+        let col_row_key = CatalogKey::Collection((t(), col)).encode();
+        let col_row = rows.iter().find(|r| r.key == col_row_key).unwrap();
+        assert_eq!(col_row.value, None);
+        assert_eq!(col_row.seq, drop_seq);
+
+        // Neuanlage gleichen Namens bekommt `col_id = 2` (kein ABA).
+        let new_id = s.next_col_id(t()).unwrap();
+        assert_eq!(new_id, CatalogColId(2));
+        s.apply_batch(CommitSeq::from_wire(5), &[catalog_put(t(), &name, new_id)])
+            .unwrap();
+        assert_eq!(s.col_id(t(), &name), Some(CatalogColId(2)));
     }
 }

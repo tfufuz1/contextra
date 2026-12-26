@@ -64,7 +64,7 @@ pub(crate) fn check_replayable(ops: &[WalOp], commit_seq: u64) -> Result<()> {
             WalOp::KvPut { value, .. } => value.len(),
             WalOp::PutVector { values, .. } => crate::record::vector_encoded_len(values.len()),
             WalOp::PutSealedVector { sealed_bytes, .. } => sealed_bytes.len(),
-            WalOp::Retire { .. } | WalOp::KvDelete { .. } => 0,
+            WalOp::Retire { .. } | WalOp::KvDelete { .. } | WalOp::DropCollection { .. } => 0,
         };
         if key_len > MAX_KEY_SIZE || value_len > MAX_STORED_VALUE_SIZE {
             return Err(ContextraError::UnsupportedStoreVersion {
@@ -95,6 +95,7 @@ fn encoded_op_len(op: &WalOp) -> usize {
             .saturating_add(28),
         WalOp::KvPut { key, value } => key.len().saturating_add(value.len()).saturating_add(9),
         WalOp::KvDelete { key } => key.len().saturating_add(5),
+        WalOp::DropCollection { .. } => 13,
     }
 }
 
@@ -115,7 +116,7 @@ pub(crate) fn validate_ops(ops: &[WalOp]) -> Result<()> {
                 validate_value_len(crate::record::vector_encoded_len(values.len()))?;
             }
             WalOp::PutSealedVector { sealed_bytes, .. } => validate_value(sealed_bytes)?,
-            WalOp::Retire { .. } | WalOp::KvDelete { .. } => {}
+            WalOp::Retire { .. } | WalOp::KvDelete { .. } | WalOp::DropCollection { .. } => {}
         }
         payload = payload.saturating_add(encoded_op_len(op));
     }
@@ -180,6 +181,7 @@ mod tests {
                 value: bytes.clone(),
             },
             WalOp::KvDelete { key: bytes },
+            WalOp::DropCollection { tenant, col },
         ];
         let expected = FRAME_PAYLOAD_PREFIX + ops.iter().map(encoded_op_len).sum::<usize>();
         let batch = DurableBatch {
